@@ -74,7 +74,7 @@ const studioMetaParts = computed(() => {
     </div>
 
     <p v-if="showRegions && visibleRegions.length > 0" class="mt-4 text-xs flex flex-wrap gap-2">
-      <span v-for="region in visibleRegions" class="badge-side">
+      <span v-for="region in visibleRegions" :key="region" class="badge-side">
         {{ region }}
       </span>
     </p>

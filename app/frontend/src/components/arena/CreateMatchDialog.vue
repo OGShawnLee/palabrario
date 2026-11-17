@@ -105,7 +105,7 @@ async function handleSubmit() {
   }
 }
 
-const segment = (active: boolean) => (active ? "button-main" : "button-side-light")
+const segment = (active: boolean) => (active ? "button-main" : "button-side--light")
 </script>
 
 <template>

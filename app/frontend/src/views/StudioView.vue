@@ -293,7 +293,7 @@ function handleCollectionCreated(collection: Collection) {
             <template v-if="deck.is_saved_from_community" #actions>
               <button
                 type="button"
-                class="button-side--light button--small"
+                class="button-side--light button--small cursor-pointer"
                 :disabled="Boolean(unsavingDeckIds[deck.id_deck])"
                 @click="handleUnsaveDeck(deck.id_deck)"
               >
@@ -366,7 +366,7 @@ function handleCollectionCreated(collection: Collection) {
             <template v-if="!isOwnedCollection(collection)" #actions>
               <button
                 type="button"
-                class="button-side--light button--small"
+                class="button-side--light button--small cursor-pointer"
                 :disabled="Boolean(unsavingCollectionIds[collection.id_collection])"
                 @click="handleUnsaveCollection(collection.id_collection)"
               >

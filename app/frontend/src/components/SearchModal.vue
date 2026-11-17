@@ -193,9 +193,9 @@ function selectDictionaryResult(item: WordSearchResult) {
   router.push(`/dictionary/word/${item.id_word}`)
 }
 
-function selectDeckResult(_deck: DeckSearchResult) {
+function selectDeckResult(deck: DeckSearchResult) {
   open.value = false
-  router.push("/studio")
+  router.push(`/decks/${deck.id_deck}`)
 }
 
 function selectCollectionResult(col: CollectionSearchResult) {

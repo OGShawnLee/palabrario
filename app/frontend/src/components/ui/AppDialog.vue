@@ -41,7 +41,7 @@ const sizeClass = computed(() => SIZE_CLASSES[props.size as DialogSize] ?? props
     <DialogPortal>
       <AppDialogOverlay />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded--none border border-light bg-white shadow-2xl"
+        class="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-none border border-light bg-white shadow-2xl"
         :class="sizeClass"
       >
         <div class="header">

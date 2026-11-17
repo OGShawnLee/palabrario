@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue"
-import { useRoute, useRouter } from "vue-router"
+import { RouterLink, useRoute, useRouter } from "vue-router"
 import { api } from "@/api"
 import CollectionAdminBar from "@/components/collections/CollectionAdminBar.vue"
 import CollectionDeckItem from "@/components/collections/CollectionDeckItem.vue"
@@ -11,12 +11,16 @@ import { useAuth } from "@/composables/useAuth"
 import { AccountRole } from "@bindings/palabrario/pkg/models/index.js"
 import type { Collection, Deck } from "@bindings/palabrario/pkg/models/index.js"
 
+type LoadErrorKind = "not-found" | "forbidden" | "network"
+
 const route = useRoute()
 const router = useRouter()
 const { currentUser, isAuthenticated } = useAuth()
 
 const collection = ref<Collection | null>(null)
 const isLoading = ref(true)
+const errorKind = ref<LoadErrorKind | null>(null)
+const errorMessage = ref<string | null>(null)
 const isSaved = ref(false)
 const isSaving = ref(false)
 const actionError = ref<string | null>(null)
@@ -26,6 +30,28 @@ const isDeleting = ref(false)
 const deleteError = ref<string | null>(null)
 
 let latestLoadId = 0
+
+function isForbiddenError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase()
+  return (
+    msg.includes("403") ||
+    msg.includes("forbidden") ||
+    msg.includes("rn04") ||
+    msg.includes("private") ||
+    msg.includes("no tienes acceso") ||
+    msg.includes("privad")
+  )
+}
+
+function parseCollectionId(param: unknown): number | null {
+  const raw = Array.isArray(param) ? param[0] : param
+  if (typeof raw !== "string") return null
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null
+  return parsed
+}
 
 async function hydrateSavedState(collectionId: number) {
   if (!isAuthenticated.value) {
@@ -43,22 +69,60 @@ async function hydrateSavedState(collectionId: number) {
 
 async function load() {
   const requestId = ++latestLoadId
-  isLoading.value = true
+  const id = parseCollectionId(route.params.id)
+
   actionError.value = null
+  isSaved.value = false
+
+  if (!id) {
+    collection.value = null
+    errorKind.value = "not-found"
+    errorMessage.value = "The requested collection identifier is not valid."
+    breadcrumbLeafLabel.value = null
+    isLoading.value = false
+    return
+  }
+
+  isLoading.value = true
+  errorKind.value = null
+  errorMessage.value = null
+
   try {
-    const id = Number(route.params.id)
-    const [col] = await Promise.all([
+    const [colResult] = await Promise.allSettled([
       api.studio.getCollection(id),
       hydrateSavedState(id),
     ])
     if (requestId !== latestLoadId) return
-    collection.value = col
-  } catch {
-    if (requestId !== latestLoadId) return
-    collection.value = null
+
+    if (colResult.status === "rejected") {
+      collection.value = null
+      breadcrumbLeafLabel.value = null
+      if (isForbiddenError(colResult.reason)) {
+        errorKind.value = "forbidden"
+        errorMessage.value =
+          "This collection is private and only accessible to its owner or an administrator."
+      } else {
+        errorKind.value = "network"
+        errorMessage.value =
+          colResult.reason instanceof Error && colResult.reason.message
+            ? colResult.reason.message
+            : "Unable to load this collection. Please try again."
+      }
+      return
+    }
+
+    if (!colResult.value) {
+      collection.value = null
+      breadcrumbLeafLabel.value = null
+      errorKind.value = "not-found"
+      errorMessage.value = "This learning collection could not be found or may have been removed."
+      return
+    }
+
+    collection.value = colResult.value
+    breadcrumbLeafLabel.value = colResult.value.title
   } finally {
     if (requestId === latestLoadId) {
-      breadcrumbLeafLabel.value = collection.value?.title ?? null
       isLoading.value = false
     }
   }
@@ -146,9 +210,46 @@ async function confirmDeleteCollection() {
 
 <template>
   <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8 sm:py-12 flex flex-col gap-9">
-    <div v-if="isLoading" class="border border-light bg-ground p-6 text-sm text-dull">Loading collection...</div>
-    <div v-else-if="!collection" class="border border-light bg-ground p-6 text-sm text-dull">
-      This collection could not be found.
+    <div v-if="isLoading" class="border border-light bg-ground p-8 text-sm text-dull">Loading collection...</div>
+    <div
+      v-else-if="errorKind || !collection"
+      :role="!errorKind || errorKind === 'not-found' ? undefined : 'alert'"
+      class="border border-main bg-white p-8 flex flex-col items-start gap-4"
+    >
+      <div class="section-label !mb-0">
+        {{
+          errorKind === "forbidden"
+            ? "403 · Private Collection"
+            : errorKind === "network"
+              ? "Connection Error"
+              : "404 · Not Found"
+        }}
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-black text-main tracking-tight">
+        {{
+          errorKind === "forbidden"
+            ? "You cannot access this private collection"
+            : errorKind === "network"
+              ? "Unable to load collection"
+              : "Collection not found"
+        }}
+      </h1>
+      <p class="text-sm text-side max-w-xl leading-relaxed">
+        {{ errorMessage || "This learning collection could not be found." }}
+      </p>
+      <div class="flex flex-wrap items-center gap-3 pt-2">
+        <button
+          v-if="errorKind === 'network'"
+          type="button"
+          class="button-main button--small cursor-pointer"
+          @click="load"
+        >
+          Retry
+        </button>
+        <RouterLink to="/collections" class="button-side button--small">
+          ← Back to Collections
+        </RouterLink>
+      </div>
     </div>
     <template v-else>
       <CollectionHeader
