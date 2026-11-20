@@ -1,13 +1,9 @@
-# 019 — Spec checklist
+# 019 — Spec: Arena Match History & 3NF Replay (`/arena/history`)
 
-Run by the router before accepting the ticket. All items must pass.
-
-- [ ] Route `/arena/history` registered in `app/frontend/src/router/index.ts` under `AppLayout`.
-- [ ] `ArenaHistoryView.vue` consumes match history from `api.arena.listMatchHistory()` via `import { api } from "@/api"`. Zero hardcoded mock match history arrays in views.
-- [ ] `"View Replay"` triggers `MatchReplayDialog.vue` which fetches detail via `api.arena.getMatchReplay(matchId)`. Zero hardcoded round replays in the component.
-- [ ] `IArenaAPI` contract and adapters (Wails and Mock) properly support `listMatchHistory` and `getMatchReplay`.
-- [ ] Replay modal shows podium summary and round-by-round replay with participant responses and timings.
-- [ ] Zero flag emojis, full country names used.
-- [ ] Monochrome design tokens strictly observed.
-- [ ] Typecheck passes: `cd app && wails3 task check` exits with code 0.
-- [ ] `.tickets/019-build-arena-history-route/changelog.md` exists and is populated.
+- [x] Route `/arena/history` is registered in `app/frontend/src/router/index.ts` pointing to `ArenaHistoryView.vue` with `meta: { requiresAuth: true }` and the `Home / Arena / Match History` breadcrumb.
+- [x] `IArenaAPI`, `WailsArenaAdapter`, and `MockArenaAPI` implement `listMatchHistory` and `getMatchReplay` using `@bindings/palabrario/pkg/models/index.js` DTOs.
+- [x] `ArenaHistoryView.vue` loads data strictly via `api.arena.listMatchHistory()` (zero hardcoded history arrays) and implements loading, empty, and `role="alert"` error states.
+- [x] `MatchReplayDialog.vue` loads `api.arena.getMatchReplay(matchId)` cleanly, displays podium standings (`RN10`/`RN11`), and steps through all `MatchRoundReplay` rounds (`options`, `correct_option`, `explanation`, `ParticipantRoundAnswer` timings and points).
+- [x] Zero `@bindings/palabrario/app/app` imports exist in views/components, zero `flag_emoji` or raw dialect codes are rendered, and full `DESIGN.md` monochrome rules are respected.
+- [x] `wails3 task check` (from `app/`) exits with code `0`.
+- [x] `.tickets/019-build-arena-history-route/changelog.md` exists and is populated.

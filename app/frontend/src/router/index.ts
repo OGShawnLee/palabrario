@@ -78,7 +78,7 @@ const router = createRouter({
         {
           path: "arena/history",
           name: "arena-history",
-          component: () => import("@/views/ArenaView.vue"),
+          component: () => import("@/views/ArenaHistoryView.vue"),
           meta: {
             requiresAuth: true,
             breadcrumb: [

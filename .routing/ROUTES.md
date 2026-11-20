@@ -16,7 +16,7 @@ Canonical inventory of active and planned routes in app/. Read this file only wh
 | `/decks` | `decks` | `views/DecksView.vue` | `app` | public | built | 011, 041 |
 | `/decks/:id` | `deck-detail` | `views/DeckDetailView.vue` | `app` | public | built | 043 |
 | `/arena` | `arena` | `views/ArenaView.vue` | `app` | public | built | 017, 033, 041 |
-| `/arena/history` | `arena-history` | `views/ArenaView.vue` | `app` | requireAuth | placeholder | 017, 033 (impl: 019) |
+| `/arena/history` | `arena-history` | `views/ArenaHistoryView.vue` | `app` | requireAuth | built | 017, 033, 019 |
 | `/studio` | `studio` | `views/StudioView.vue` | `app` | requireAuth | built | 007, 033, 036, 037, 038 |
 | `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | requireAuth | built | 037 |
 | `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | requireAuth | built | 038 |

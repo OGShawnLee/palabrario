@@ -22,6 +22,8 @@ import {
   MasteryDashboard,
   MasteryStage,
   MatchPackage,
+  MatchReplayDetail,
+  MatchSummary,
   PublicMatchItem,
   PublicUserProfile,
   type Region,
@@ -51,7 +53,11 @@ import {
   mockMasteryByUser,
   mockXPLedgerByUser,
 } from "./fixtures/mastery.fixture"
-import { mockPublicWaitingMatches } from "./fixtures/arena.fixture"
+import {
+  mockMatchHistorySummaries,
+  mockMatchReplayDetails,
+  mockPublicWaitingMatches,
+} from "./fixtures/arena.fixture"
 import { mockRegions, mockWords } from "./fixtures/words.fixture"
 import {
   MOCK_DEMO_PASSWORD,
@@ -1781,6 +1787,20 @@ class MockArenaAPI implements IArenaAPI {
     const privateRoom = this.privateRooms.get(code)
     if (privateRoom) return clone(privateRoom)
     throw new Error("Room not found")
+  }
+
+  async listMatchHistory(limit = 20): Promise<MatchSummary[]> {
+    requireActiveSession()
+    await delay()
+    const bounded = Math.max(1, Math.min(50, limit || 20))
+    return clone(mockMatchHistorySummaries.slice(0, bounded))
+  }
+
+  async getMatchReplay(matchId: string): Promise<MatchReplayDetail | null> {
+    requireActiveSession()
+    await delay()
+    const match = mockMatchReplayDetails.find((candidate) => candidate.id_match === matchId)
+    return match ? clone(match) : null
   }
 }
 

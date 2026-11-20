@@ -49,11 +49,14 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/043-build-public-deck-detail-route/` (`completed`): registered public `/decks/:id` (`Home / Decks / <Deck Title>`), built `DeckDetailView.vue` with guest-safe `getDeck`, authenticated `listStudioDecks` hydration, `Save to Studio` sign-in redirect for guests, `"Open in Studio →"` for owners/`ADMIN`, and `"Play in Arena →"` for `8+` card decks; passed `wails3 task check` (`0`).
 - [x] `.tickets/041-wire-public-to-studio-flows/` (`completed`): created `AddToDeckModal.vue` (`WordOfTheDayCard.vue`), wired live save hydration & `/decks/:id` links across `DecksView.vue`, `FeaturedDeckCard.vue`, `DeckGridItem.vue`, `CollectionDetailView.vue`, `CollectionAdminBar.vue`, and `ProfileLibrarySection.vue` (leaving `"Study ..."` labels untouched until `039`), updated `CreateMatchDialog.vue` with auth-safe Studio+public decks (+ user `CollectionGridItem.vue` alignment); passed `wails3 task check` (`0`).
 - [x] `.tickets/042-verify-and-review-studio-flows/` (`completed`): read-only Reviewer gate `APPROVED` in `review.md` for active Studio/Decks routes (`035`–`038`, `043`, `041`); verified Vagrant `:5433` `core-service` `-race`, `app` `-race`, and `wails3 task check` (`0`); applied 6 post-review polish fixes (`SearchModal.vue` `/decks/:id`, `CollectionDetailView.vue` `403`/network error panels, `CollectionGridItem.vue` `:key`, `StudioView.vue` `cursor-pointer`, `AppDialog.vue` `rounded-none`, `CreateMatchDialog.vue` `button-side--light`) with `vue-tsc` & Vite build (`0`).
+- [x] `.tickets/019-build-arena-history-route/` (`completed`): added `listMatchHistory` & `getMatchReplay` across `IArenaAPI`, `WailsArenaAdapter`, and `MockArenaAPI` (Spanish fixtures incl. `WORD_TO_IMAGE` SVG), built `/arena/history` (`ArenaHistoryView.vue`) and reusable `MatchReplayDialog.vue` with `border-light` surfaces and mapped full region names; passed `wails3 task check` (`0`).
 
 ## In progress
 
 ## Draft tickets
-- [ ] `.tickets/019-build-arena-history-route/` (`draft`): expand `IArenaAPI` and build dedicated `/arena/history` route and 3NF round-by-round replay modal (`MatchReplayDialog.vue`) backed by `api.arena`.
+- [ ] `.tickets/044-arena-live-contracts-bff-and-mock-sim/` (`draft`): wire live `realtime-service` WS bridge (`connectRoom`, `startMatch`, `submitAnswer`, `leaveRoom`, `onRoomEvent`, `onRoomClosed`) into `IArenaAPI` / `WailsArenaAdapter`, add `app/app_arena_test.go`, and implement offline stateful bot match simulator (`mock.arena-socket.ts`).
+- [ ] `.tickets/045-build-arena-live-room-route/` (`draft`): register `/arena/room/:roomCode` (`requiresAuth`), auth-gate `/arena` join flows into live rooms, and build the 5-stage multiplayer UI (`WAITING`, `COUNTDOWN`, `QUESTION`, `ROUND_RESULT`, `PODIUM`).
+- [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
 
 ## Deferred tickets (Spaced Repetition Redesign)
 - [ ] `.tickets/039-build-studio-study-session/` (`deferred`): interactive study session runner (`/studio/study`) deferred until SM-2 is replaced with a more engaging spaced-repetition mechanic.
@@ -62,7 +65,7 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 ## Next steps
 - [x] Run `task test:up` (Vagrant) and `go test -race ./internal/service/...` in `core-service/` to verify DB-backed `TestStudioService_DynamicRegionDetection` against `:5433` (verified in `042`).
 - [ ] Optionally rebuild/sync `core-service` on the running Vagrant VM (`task rebuild:core`) if testing live desktop flows against it.
-- [ ] Continue the Arena route (`/arena/history` in `.tickets/019-build-arena-history-route/` or live WebSocket match room `ConnectArenaRoom`), build `/settings`, or revisit the spaced-repetition redesign (`039`/`040`).
+- [ ] Execute the Arena End-to-End suite (`019`, `044`, `045`, `046`), then build `/settings` or revisit the spaced-repetition redesign (`039`/`040`).
 - [x] Surface `region_names` metadata badges in Collection/Deck UI cards once desired (completed across `036`–`038`, `041`, and `043`).
 - [ ] Decide what happens to the Capacitor adapter (`live/http/`) during the frontend rebuild (prepared cleanly by `IAuthAPI` changes in Ticket `033`).
 
