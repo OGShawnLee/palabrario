@@ -1,12 +1,17 @@
-import type { IArenaAPI } from "@/api/contract/arena.contract"
+import type { ArenaRoomEvent, IArenaAPI } from "@/api/contract/arena.contract"
+import { isWailsRuntime } from "@/api/config"
 import * as Wails from "@bindings/palabrario/app/app.js"
-import type {
-  CreateMatchRequest,
-  MatchPackage,
-  MatchReplayDetail,
+import {
+  ArenaQuestion,
+  ArenaRoomState,
+  type CreateMatchRequest,
+  type MatchPackage,
+  type MatchReplayDetail,
   MatchSummary,
-  PublicMatchItem,
+  type PublicMatchItem,
+  RoundResultPayload,
 } from "@bindings/palabrario/pkg/models/index.js"
+import { Events } from "@wailsio/runtime"
 
 function isNotFoundError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "")
@@ -18,6 +23,56 @@ function isNotFoundError(err: unknown): boolean {
     lower.includes("not_found") ||
     lower.includes("404")
   )
+}
+
+function normalizeRoomEvent(raw: unknown): ArenaRoomEvent | null {
+  if (!raw || typeof raw !== "object") return null
+  const evt = raw as { type?: unknown; payload?: unknown }
+  if (typeof evt.type !== "string") return null
+
+  switch (evt.type) {
+    case "ROOM_STATE":
+      return {
+        type: "ROOM_STATE",
+        payload: ArenaRoomState.createFrom(evt.payload),
+      }
+    case "COUNTDOWN": {
+      const p = evt.payload as { seconds?: unknown } | undefined
+      return {
+        type: "COUNTDOWN",
+        payload: { seconds: typeof p?.seconds === "number" ? p.seconds : 3 },
+      }
+    }
+    case "QUESTION":
+      return {
+        type: "QUESTION",
+        payload: ArenaQuestion.createFrom(evt.payload),
+      }
+    case "ROUND_RESULT":
+      return {
+        type: "ROUND_RESULT",
+        payload: RoundResultPayload.createFrom(evt.payload),
+      }
+    case "PODIUM":
+      return {
+        type: "PODIUM",
+        payload: MatchSummary.createFrom(evt.payload),
+      }
+    case "ERROR": {
+      const p = evt.payload as { error?: unknown } | undefined
+      return {
+        type: "ERROR",
+        payload: {
+          error:
+            typeof p?.error === "string" && p.error.trim().length > 0
+              ? p.error
+              : "Unexpected arena room error.",
+        },
+      }
+    }
+    default:
+      return null
+  }
 }
 
 export class WailsArenaAdapter implements IArenaAPI {
@@ -54,5 +109,49 @@ export class WailsArenaAdapter implements IArenaAPI {
       }
       throw err
     }
+  }
+
+  async connectRoom(roomCode: string): Promise<void> {
+    await Wails.ConnectArenaRoom(roomCode)
+  }
+
+  async startMatch(): Promise<void> {
+    await Wails.StartArenaMatch()
+  }
+
+  async submitAnswer(roundNumber: number, selectedOption: string): Promise<void> {
+    await Wails.SubmitArenaAnswer(roundNumber, selectedOption)
+  }
+
+  async leaveRoom(): Promise<void> {
+    await Wails.LeaveArenaRoom()
+  }
+
+  onRoomEvent(callback: (event: ArenaRoomEvent) => void): () => void {
+    if (!isWailsRuntime()) {
+      return () => {}
+    }
+    return Events.On("arena:ws_message", (ev) => {
+      const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data
+      const normalized = normalizeRoomEvent(raw)
+      if (normalized) {
+        callback(normalized)
+      }
+    })
+  }
+
+  onRoomClosed(callback: (reason: string) => void): () => void {
+    if (!isWailsRuntime()) {
+      return () => {}
+    }
+    return Events.On("arena:ws_closed", (ev) => {
+      const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data
+      const payload = raw as { error?: unknown } | undefined
+      const reason =
+        typeof payload?.error === "string" && payload.error.trim().length > 0
+          ? payload.error
+          : "Connection to the arena room closed."
+      callback(reason)
+    })
   }
 }

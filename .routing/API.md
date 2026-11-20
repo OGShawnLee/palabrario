@@ -263,3 +263,39 @@ export interface IMasteryAPI {
 2. **SM-2 Review Submission (`submitReview`):** Accepts `quality_rating` in `1..4` (mapped to SM-2 qualities `1, 3, 4, 5`). Rating `1` resets `consecutive_correct` to `0`, `current_interval_days` to `1`, awards `+5` XP, and reduces `easiness_factor` (floor `1.3`). Ratings `2..4` advance intervals (`1 -> 6 -> ceil(I * EF)`), transition stages (`LEARNING` -> `REVIEWING` -> `MASTERED`), and award `+15` XP (`2..3`) or `+20` XP (`4`).
 3. **Session & Profile Sync:** `submitReview` persists updated mastery, XP transactions, streaks, level (`floor(total_xp / 1000) + 1`), and unlocked achievements into the active mock session and account store so `api.auth.getMe()` and `api.auth.getPublicProfileByUsername()` immediately reflect earned XP and streaks.
 4. **Mastery Items (`listMasteryItems`):** Returns `StudyCardItem[]` (including nested `current_mastery` and `examples`), optionally filtered by `MasteryStage` (`"LEARNING"`, `"REVIEWING"`, `"MASTERED"`).
+
+---
+
+## 9. Arena Contract & Live WebSocket Simulator (`IArenaAPI`)
+
+`api.arena` covers both REST match discovery/history (`listPublicWaitingMatches`, `prepareMatch`, `findMatchRoom`, `joinMatch`, `listMatchHistory`, `getMatchReplay`) and the live WebSocket room lifecycle (`connectRoom`, `startMatch`, `submitAnswer`, `leaveRoom`, `onRoomEvent`, `onRoomClosed`):
+
+```ts
+// app/frontend/src/api/contract/arena.contract.ts
+export type ArenaRoomEvent =
+  | { type: "ROOM_STATE"; payload: ArenaRoomState }
+  | { type: "COUNTDOWN"; payload: { seconds: number } }
+  | { type: "QUESTION"; payload: ArenaQuestion }
+  | { type: "ROUND_RESULT"; payload: RoundResultPayload }
+  | { type: "PODIUM"; payload: MatchSummary }
+  | { type: "ERROR"; payload: { error: string } }
+
+export interface IArenaAPI {
+  listPublicWaitingMatches(limit?: number): Promise<PublicMatchItem[]>
+  prepareMatch(req: CreateMatchRequest): Promise<MatchPackage>
+  findMatchRoom(roomCode: string): Promise<PublicMatchItem | null>
+  joinMatch(roomCode: string): Promise<MatchPackage>
+  listMatchHistory(limit?: number): Promise<MatchSummary[]>
+  getMatchReplay(matchId: string): Promise<MatchReplayDetail | null>
+  connectRoom(roomCode: string): Promise<void>
+  startMatch(): Promise<void>
+  submitAnswer(roundNumber: number, selectedOption: string): Promise<void>
+  leaveRoom(): Promise<void>
+  onRoomEvent(callback: (event: ArenaRoomEvent) => void): () => void
+  onRoomClosed(callback: (reason: string) => void): () => void
+}
+```
+
+### Live Wails Bridge & Stateful Mock Simulator (`mock.arena-socket.ts`)
+1. **`WailsArenaAdapter` (`live/wails/arena.wails.ts`):** Delegates room lifecycle calls to `ConnectArenaRoom`, `StartArenaMatch`, `SubmitArenaAnswer`, and `LeaveArenaRoom` in `app/app_arena.go`, and subscribes to `"arena:ws_message"` and `"arena:ws_closed"` via `@wailsio/runtime` `Events.On` (returning unsubscribe callbacks). `ConnectArenaRoom` maps HTTP `404` (`"Room not found or no longer available."`) and `403` (`"Origin or access rejected for this arena room."`) cleanly while preserving `401` single-flight refresh and `"auth:expired"` eviction.
+2. **Stateful Mock Simulator (`mock/mock.arena-socket.ts`):** `MockArenaAPI` enforces `requireActiveSession()` in `prepareMatch`, `joinMatch`, and `connectRoom`, generates `8..20` unique Spanish `InternalArenaQuestion[]` rounds (from deck items + `mockWords` + curated Spanish bank, supporting `WORD_TO_IMAGE` when 4+ unique images exist per `RN13`, with zero flag emojis or raw dialect codes), and drives `ROOM_STATE` $\to$ `COUNTDOWN` $\to$ `QUESTION` $\to$ `ROUND_RESULT` $\to$ `PODIUM` with staggered bot timing, `RN10` `500..1000` speed scoring, `RN11` XP awards (`+150/+100/+75/+40`), `localStorage` match history/replay persistence, and deterministic timer cleanup on `leaveRoom()`.

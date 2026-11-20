@@ -225,9 +225,8 @@ func (s *arenaCatalogService) PrepareMatch(ctx context.Context, hostUserID strin
 				// Degradación Elegante (RN13): Si len(visualPool) < 4 o el sentido no tiene imagen,
 				// degrada automáticamente esa ronda a WORD_TO_DEFINITION usando sense.ShortDefinition y 3 distractores del mazo.
 				modality = "WORD_TO_DEFINITION"
-				prompt = fmt.Sprintf("¿Cuál es la definición correcta de «%s» (%s %s)?", sense.Lemma, sense.FlagEmoji, sense.RegionName)
+				prompt, explanation = FormatFallbackWordToDefinition(sense.Lemma, sense.RegionName, sense.PartOfSpeech, sense.Definition)
 				correctOption = sense.ShortDefinition
-				explanation = fmt.Sprintf("En %s (%s), «%s» (%s) significa: %s", sense.RegionName, sense.RegionCode, sense.Lemma, sense.PartOfSpeech, sense.Definition)
 				if hasCurated {
 					qID := int(q.IDQuestion)
 					idQuestion = &qID
@@ -275,9 +274,8 @@ func (s *arenaCatalogService) PrepareMatch(ctx context.Context, hostUserID strin
 		} else {
 			// Fallback dinámico obligatorio (WORD_TO_DEFINITION)
 			modality = "WORD_TO_DEFINITION"
-			prompt = fmt.Sprintf("¿Cuál es la definición correcta de «%s» (%s %s)?", sense.Lemma, sense.FlagEmoji, sense.RegionName)
+			prompt, explanation = FormatFallbackWordToDefinition(sense.Lemma, sense.RegionName, sense.PartOfSpeech, sense.Definition)
 			correctOption = sense.ShortDefinition
-			explanation = fmt.Sprintf("En %s (%s), «%s» (%s) significa: %s", sense.RegionName, sense.RegionCode, sense.Lemma, sense.PartOfSpeech, sense.Definition)
 			idQuestion = nil
 
 			// Seleccionar 3 distractores distintos de la misma baraja
@@ -1025,4 +1023,12 @@ func (s *arenaCatalogService) GetWaitingMatchByRoomCode(ctx context.Context, raw
 		ParticipantCount: int(r.ParticipantCount),
 	}
 	return &item, nil
+}
+
+// FormatFallbackWordToDefinition formats the dynamic WORD_TO_DEFINITION prompt and
+// explanation using only the full region name (never flag emojis or region codes).
+func FormatFallbackWordToDefinition(lemma, regionName, partOfSpeech, definition string) (string, string) {
+	prompt := fmt.Sprintf("¿Cuál es la definición correcta de «%s» (%s)?", lemma, regionName)
+	explanation := fmt.Sprintf("En %s, «%s» (%s) significa: %s", regionName, lemma, partOfSpeech, definition)
+	return prompt, explanation
 }

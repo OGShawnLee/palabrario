@@ -140,6 +140,9 @@ func (a *App) ConnectArenaRoom(roomCode string) error {
 	headers := http.Header{"Authorization": {"Bearer " + token}}
 	conn, resp, err := websocket.DefaultDialer.DialContext(a.context(), wsURL, headers)
 	if err != nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && a.getRefreshToken() != "" {
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		if _, _, refreshErr := a.refreshSessionIfStale(a.context(), token); refreshErr == nil {
 			newToken := a.getAccessToken()
 			if newToken != "" {
@@ -150,10 +153,20 @@ func (a *App) ConnectArenaRoom(roomCode string) error {
 			return refreshErr
 		}
 	}
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
-		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
-			a.clearSession()
-			a.emitAuthExpired("UNAUTHORIZED", "Your session has expired. Please sign in again.")
+		if resp != nil {
+			switch resp.StatusCode {
+			case http.StatusUnauthorized:
+				a.clearSession()
+				a.emitAuthExpired("UNAUTHORIZED", "Your session has expired. Please sign in again.")
+			case http.StatusNotFound:
+				return errors.New("Room not found or no longer available.")
+			case http.StatusForbidden:
+				return errors.New("Origin or access rejected for this arena room.")
+			}
 		}
 		return fmt.Errorf("failed to connect to the arena room: %w", err)
 	}

@@ -6,6 +6,7 @@ import type {
   IPalabrarioAPI,
   IStudioAPI,
 } from "@/api/contract"
+import type { ArenaRoomEvent } from "@/api/contract/arena.contract"
 import {
   AccountRole,
   AchievementStatus,
@@ -54,10 +55,10 @@ import {
   mockXPLedgerByUser,
 } from "./fixtures/mastery.fixture"
 import {
-  mockMatchHistorySummaries,
   mockMatchReplayDetails,
   mockPublicWaitingMatches,
 } from "./fixtures/arena.fixture"
+import { buildMockMatchQuestions, MockArenaSocket } from "./mock.arena-socket"
 import { mockRegions, mockWords } from "./fixtures/words.fixture"
 import {
   MOCK_DEMO_PASSWORD,
@@ -77,6 +78,7 @@ const MOCK_SAVED_COLLECTIONS_KEY = "palabrario_mock_saved_collections"
 const MOCK_MASTERY_KEY = "palabrario_mock_mastery"
 const MOCK_XP_LEDGER_KEY = "palabrario_mock_xp_ledger"
 const MOCK_UNLOCKED_ACHIEVEMENTS_KEY = "palabrario_mock_unlocked_achievements"
+const MOCK_MATCH_REPLAYS_KEY = "palabrario_mock_match_replays"
 
 const VALID_DIALECTS = new Set(["MX", "ES", "AR", "CO", "CL", "CU", "CAM", "PAN"])
 const USERNAME_REGEX = /^[a-z0-9][a-z0-9_-]{2,49}$/
@@ -1685,11 +1687,38 @@ function mockHostName(): string {
   return readStorage()?.user_name ?? "you"
 }
 
+function readMatchReplaysStorage(): MatchReplayDetail[] {
+  try {
+    const raw = localStorage.getItem(MOCK_MATCH_REPLAYS_KEY)
+    if (!raw) return clone(mockMatchReplayDetails)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockMatchReplayDetails)
+    return parsed.map((item) => MatchReplayDetail.createFrom(item))
+  } catch {
+    return clone(mockMatchReplayDetails)
+  }
+}
+
+function writeMatchReplaysStorage(replays: MatchReplayDetail[]): void {
+  try {
+    localStorage.setItem(MOCK_MATCH_REPLAYS_KEY, JSON.stringify(replays))
+  } catch {
+    // Storage unavailable
+  }
+}
+
 class MockArenaAPI implements IArenaAPI {
   private rooms: PublicMatchItem[] = clone(mockPublicWaitingMatches)
   private privateRooms = new Map<string, MatchPackage>()
+  private preparedPackages = new Map<string, MatchPackage>()
+  private socket = new MockArenaSocket()
 
-  private toPackage(room: PublicMatchItem): MatchPackage {
+  private buildPackageForWaitingRoom(room: PublicMatchItem): MatchPackage {
+    const decks = readDecksStorage()
+    const deck = decks.find((candidate) => candidate.id_deck === room.id_deck) ?? decks[0]
+    const totalRounds = Math.max(8, Math.min(20, room.total_rounds || 8))
+    const roundTimeSec = Math.max(10, Math.min(30, room.round_time_sec || 15))
+    const questions = buildMockMatchQuestions(deck, totalRounds, roundTimeSec)
     return new MatchPackage({
       id_match: room.id_match,
       room_code: room.room_code,
@@ -1697,10 +1726,53 @@ class MockArenaAPI implements IArenaAPI {
       id_deck: room.id_deck,
       deck_title: room.deck_title,
       is_public: true,
-      total_rounds: room.total_rounds,
-      round_time_sec: room.round_time_sec,
-      questions: [],
+      total_rounds: totalRounds,
+      round_time_sec: roundTimeSec,
+      questions,
     })
+  }
+
+  private consolidateSimulatedMatch(
+    user: UserProfile,
+    replay: MatchReplayDetail,
+    xpEarned: number,
+    rank: number,
+    idMatch: string,
+  ): void {
+    const replays = readMatchReplaysStorage()
+    if (!replays.some((r) => r.id_match === replay.id_match)) {
+      replays.unshift(replay)
+      writeMatchReplaysStorage(replays)
+    }
+
+    this.rooms = this.rooms.filter((r) => r.room_code !== replay.room_code)
+    this.privateRooms.delete(replay.room_code)
+    this.preparedPackages.delete(replay.room_code)
+
+    const nowIso = new Date().toISOString()
+    const ledgerAll = readXPLedgerStorage()
+    const userLedger = ledgerAll[user.id_user] ?? []
+    userLedger.unshift(
+      new XPTransactionItem({
+        id_transaction: crypto.randomUUID(),
+        amount_xp: xpEarned,
+        reason: rank === 1 ? "MATCH_WIN" : "QUIZ_CORRECT",
+        metadata_id: idMatch,
+        created_at: nowIso,
+      }),
+    )
+    ledgerAll[user.id_user] = userLedger
+    writeXPLedgerStorage(ledgerAll)
+
+    const latestUser = readStorage() ?? user
+    const totalXP = latestUser.total_xp + xpEarned
+    const updatedUser = new UserProfile({
+      ...latestUser,
+      total_xp: totalXP,
+      current_level: Math.floor(totalXP / 1000) + 1,
+      updated_at: nowIso,
+    })
+    syncUserGamification(updatedUser)
   }
 
   async listPublicWaitingMatches(limit = 20): Promise<PublicMatchItem[]> {
@@ -1710,6 +1782,7 @@ class MockArenaAPI implements IArenaAPI {
 
   async prepareMatch(req: CreateMatchRequest): Promise<MatchPackage> {
     await delay()
+    const user = requireActiveSession()
     const decks = readDecksStorage()
     const deck = decks.find((candidate) => candidate.id_deck === req.id_deck)
     if (!deck) throw new Error("Deck not found")
@@ -1717,9 +1790,12 @@ class MockArenaAPI implements IArenaAPI {
       throw new Error("The deck does not have enough approved terms")
     }
 
+    const totalRounds = Math.max(8, Math.min(20, req.total_rounds || 8))
+    const roundTimeSec = Math.max(10, Math.min(30, req.round_time_sec || 15))
     const isPublic = req.is_public ?? true
     const roomCode = generateRoomCode()
     const idMatch = crypto.randomUUID()
+    const questions = buildMockMatchQuestions(deck, totalRounds, roundTimeSec)
 
     if (isPublic) {
       this.rooms.unshift(
@@ -1729,9 +1805,10 @@ class MockArenaAPI implements IArenaAPI {
           id_deck: deck.id_deck,
           deck_title: deck.title,
           is_deck_official: deck.is_official,
-          host_user_name: mockHostName(),
-          total_rounds: req.total_rounds,
-          round_time_sec: req.round_time_sec,
+          host_user_id: user.id_user,
+          host_user_name: user.user_name,
+          total_rounds: totalRounds,
+          round_time_sec: roundTimeSec,
           created_at: new Date().toISOString(),
           participant_count: 1,
         }),
@@ -1741,14 +1818,15 @@ class MockArenaAPI implements IArenaAPI {
     const pkg = new MatchPackage({
       id_match: idMatch,
       room_code: roomCode,
-      host_user_id: "mock-host",
+      host_user_id: user.id_user,
       id_deck: deck.id_deck,
       deck_title: deck.title,
       is_public: isPublic,
-      total_rounds: req.total_rounds,
-      round_time_sec: req.round_time_sec,
-      questions: [],
+      total_rounds: totalRounds,
+      round_time_sec: roundTimeSec,
+      questions,
     })
+    this.preparedPackages.set(roomCode, pkg)
     if (!isPublic) this.privateRooms.set(roomCode, pkg)
     return clone(pkg)
   }
@@ -1756,9 +1834,7 @@ class MockArenaAPI implements IArenaAPI {
   async findMatchRoom(roomCode: string): Promise<PublicMatchItem | null> {
     await delay()
     const code = roomCode.trim().replace(/^#/, "").toUpperCase()
-    const room =
-      this.rooms.find((candidate) => candidate.room_code === code) ??
-      mockPublicWaitingMatches.find((candidate) => candidate.room_code === code)
+    const room = this.rooms.find((candidate) => candidate.room_code === code)
     if (room) return clone(room)
     const privateRoom = this.privateRooms.get(code)
     if (!privateRoom) return null
@@ -1767,6 +1843,7 @@ class MockArenaAPI implements IArenaAPI {
       room_code: privateRoom.room_code,
       id_deck: privateRoom.id_deck,
       deck_title: privateRoom.deck_title,
+      host_user_id: privateRoom.host_user_id,
       host_user_name: mockHostName(),
       total_rounds: privateRoom.total_rounds,
       round_time_sec: privateRoom.round_time_sec,
@@ -1777,29 +1854,97 @@ class MockArenaAPI implements IArenaAPI {
 
   async joinMatch(roomCode: string): Promise<MatchPackage> {
     await delay()
+    requireActiveSession()
     const code = roomCode.trim().replace(/^#/, "").toUpperCase()
+    const prepared = this.preparedPackages.get(code)
     const room = this.rooms.find((candidate) => candidate.room_code === code)
     if (room) {
       if (room.participant_count >= MAX_PARTICIPANTS) throw new Error("The room is full")
       room.participant_count += 1
-      return this.toPackage(room)
+      if (prepared) return clone(prepared)
+      const pkg = this.buildPackageForWaitingRoom(room)
+      this.preparedPackages.set(code, pkg)
+      return clone(pkg)
     }
     const privateRoom = this.privateRooms.get(code)
     if (privateRoom) return clone(privateRoom)
     throw new Error("Room not found")
   }
 
+  async connectRoom(roomCode: string): Promise<void> {
+    await delay()
+    const user = requireActiveSession()
+    const code = roomCode.trim().replace(/^#/, "").toUpperCase()
+    if (!code) {
+      throw new Error("Room code is required.")
+    }
+
+    const room = this.rooms.find((candidate) => candidate.room_code === code)
+    let pkg = this.preparedPackages.get(code) ?? this.privateRooms.get(code)
+    if (!pkg && room) {
+      pkg = this.buildPackageForWaitingRoom(room)
+      this.preparedPackages.set(code, pkg)
+    }
+    if (!pkg) {
+      throw new Error("Room not found or no longer available.")
+    }
+
+    await this.socket.connect(code, user, {
+      pkg: clone(pkg),
+      hostUserName: room?.host_user_name ?? user.user_name,
+      participantCount: room?.participant_count ?? 3,
+      onConsolidated: (replay, xpEarned, rank, idMatch) => {
+        this.consolidateSimulatedMatch(user, replay, xpEarned, rank, idMatch)
+      },
+    })
+  }
+
+  async startMatch(): Promise<void> {
+    await this.socket.startMatch()
+  }
+
+  async submitAnswer(roundNumber: number, selectedOption: string): Promise<void> {
+    await this.socket.submitAnswer(roundNumber, selectedOption)
+  }
+
+  async leaveRoom(): Promise<void> {
+    await this.socket.leaveRoom()
+  }
+
+  onRoomEvent(callback: (event: ArenaRoomEvent) => void): () => void {
+    return this.socket.onRoomEvent(callback)
+  }
+
+  onRoomClosed(callback: (reason: string) => void): () => void {
+    return this.socket.onRoomClosed(callback)
+  }
+
   async listMatchHistory(limit = 20): Promise<MatchSummary[]> {
     requireActiveSession()
     await delay()
     const bounded = Math.max(1, Math.min(50, limit || 20))
-    return clone(mockMatchHistorySummaries.slice(0, bounded))
+    const replays = readMatchReplaysStorage()
+    return replays.slice(0, bounded).map(
+      (detail) =>
+        new MatchSummary({
+          id_match: detail.id_match,
+          room_code: detail.room_code,
+          id_deck: detail.id_deck,
+          deck_title: detail.deck_title,
+          winner_user_id: detail.winner_user_id,
+          status: detail.status,
+          total_rounds: detail.total_rounds,
+          round_time_sec: detail.round_time_sec,
+          podium: clone(detail.podium),
+          finished_at: detail.finished_at,
+        }),
+    )
   }
 
   async getMatchReplay(matchId: string): Promise<MatchReplayDetail | null> {
     requireActiveSession()
     await delay()
-    const match = mockMatchReplayDetails.find((candidate) => candidate.id_match === matchId)
+    const match = readMatchReplaysStorage().find((candidate) => candidate.id_match === matchId)
     return match ? clone(match) : null
   }
 }
