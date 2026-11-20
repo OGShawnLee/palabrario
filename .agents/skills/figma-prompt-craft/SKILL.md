@@ -1,146 +1,119 @@
 ---
 name: figma-prompt-craft
-description: Generates copy-pasteable, monochromatic Figma AI (First Draft / Make) prompts grounded in Palabrario's backend schema, DTO contracts, and role-based permissions. Outputs modular per-variation prompt blocks plus realistic Spanish content and UI state constraints so Figma AI never chokes or hallucinates fields.
+description: Generates copy-pasteable, monochromatic Figma AI (First Draft / Make) prompts grounded in Palabrario's backend schema, DTO contracts, and role-based permissions. Balances editorial creative freedom (Swiss International Style / NYT Magazine / Kinfolk typographic tension) with strict monochrome physics, soft card surfaces, and realistic Spanish data so Figma AI never chokes or produces rigid black wireframe boxes.
 ---
 
-# Skill: Figma Prompt Craft (Contract-Grounded, Modular & Role-Aware)
+# Skill: Figma Prompt Craft (Contract-Grounded, Editorial & Open-Composition)
 
 This skill guides the agent to craft high-signal prompts for **Figma AI (First Draft / Figma Make)** across any UI scale—from micro-widgets, search omniboxes, and cards up to full views.
 
-Because Figma AI generators degrade when asked to render 8 different screens and 3 user roles in a single mega-prompt, this skill produces **1 Master Contract Brief + 4 Modular, Copy-Pasteable Prompt Blocks** (one per layout variation, with explicit Desktop/Mobile geometry, realistic Spanish data payloads, and Palabrario's strict monochrome design system tokens).
+Because Figma AI produces generic, rigid black-boxed wireframes when over-specified with CSS/Tailwind classes (`h-12`, `border-black`, div-by-div box layouts), and degrades when overloaded with too many screens at once, this skill separates **Contract Precision** (for your reference header) from **Editorial Art Direction** (inside the 4 copy-pasteable prompt blocks).
 
 ---
 
 ## 1. Core Principles
 
 1. **Contract-First Data Grounding & Summary Boundaries (Zero Hallucinated Fields):**
-   - Always inspect the root master dispatcher [`.routing/DOMAIN.md`](../../../.routing/DOMAIN.md), the relevant service contract in [`.routing/services/`](../../../.routing/services/) (`identity_service.md`, `governance_service.md`, `dictionary_service.md`, `curation_service.md`, `studio_service.md`, `mastery_service.md`, `arena_service.md`, `media_service.md`), canonical routes in [`.routing/ROUTES.md`](../../../.routing/ROUTES.md), root database schema [`SCHEMA_FINAL.sql`](../../../SCHEMA_FINAL.sql), and Go structs in [`pkg/models/`](../../../pkg/models/) before drafting.
+   - Always inspect [`.routing/DOMAIN.md`](../../../.routing/DOMAIN.md), the relevant service contract in [`.routing/services/`](../../../.routing/services/), canonical routes in [`.routing/ROUTES.md`](../../../.routing/ROUTES.md), [`SCHEMA_FINAL.sql`](../../../SCHEMA_FINAL.sql), and [`pkg/models/`](../../../pkg/models/) before drafting.
    - Reference **only** real DTO attributes, query contracts, and business rules (`RN01`–`RN13`). Never invent ratings, follower counts, popularity stars, or fields that do not exist in the backend.
-   - **Summary vs. Detail Boundary:** In catalog lists and dashboard showcases (e.g. `ListCollections`, `ListDecks`), ground the prompt strictly in summary-level fields. Never prompt for deep nested child data that would require client-side N+1 hydration (e.g. attempting to calculate regional country tags by downloading all constituent senses in a collection). If a cross-cutting aggregation is desired, it must belong to the database engine/sqlc query, not ad-hoc client loops.
+   - **Summary vs. Detail Boundary:** In catalog lists and showcases, ground prompts strictly in summary-level fields. Never prompt for client-side N+1 aggregations.
 
-2. **Guardrails vs. Cages (Inspiring Creativity without Breaking Physics):**
-   - Avoid over-scripting every padding, column percentage, and layout grid. Rigid micro-specs turn the AI into a compiler producing generic boxed cards.
-   - **Lock down the Physics:** Palette (`#FAFAFA` ground, `#FFFFFF` elevated, `#000000` text, sharp `rounded-none`), typography (`Satoshi`), real DTO fields, full regional names, and zero emojis.
-   - **Open the Composition:** Use evocative editorial metaphors (e.g., *"Swiss broadsheet cultural supplement"*, *"curated museum placard"*, *"typographic broadsheet"*, *"literary index"*). Challenge the AI to use dramatic typographic scale, asymmetrical breathing room, and spatial contrast rather than default boxed cards.
+2. **Inspire Craft Instead of Compiling Boxes (The Golden Rule):**
+   - **Never serialize DOM/CSS inside the Figma prompt.** Forbidden inside `text` prompt blocks: Tailwind/UnoCSS class names (`h-12 px-4`, `rounded-none`, `tabular-nums`, `grid-cols-2`), UnoCSS shortcut definitions (`button-main (h-12 px-4 bg-black...)`), or micromanaged padding/box borders.
+   - **Lead with Editorial Lineage & A Design Question:** Frame each prompt around world-class typographic references (*The New York Times Magazine, Kinfolk, Neue Zürcher Zeitung, Monocle*, Swiss International Style) and pose an art-direction question (*"How would a master typographer present..."* or *"Compose a museum-grade editorial spread for..."*).
+   - **End with Creative Provocation:** Explicitly invite Figma AI to *"surprise with asymmetric rhythm, dramatic scale contrasts, generous breathing room, and typographic tension instead of generic boxed cards or repeated borders."*
 
-3. **One Copy-Pasteable Prompt Per Variation (Figma AI Ergonomics):**
-   - Do **not** stuff 4 desktop variations + 4 mobile variations into a single prompt block for Figma AI.
-   - Instead, provide **4 self-contained, copy-pasteable prompt blocks** (`Variation 1` through `Variation 4`) under the character limit (~800–1,200 chars each) so the user can paste any variation directly into Figma First Draft / Make without token truncation or canvas confusion.
+3. **Soft Surface Hierarchy Over Harsh Wireframe Boxes:**
+   - Palabrario's canvas uses `#FAFAFA` (`ground`) behind `#FFFFFF` elevated surfaces with whisper-quiet `#F5F5F5` (`light`) hairlines—**NOT** heavy `1px solid black` wireframe boxes around tables, modals, or cards.
+   - Always describe surface constraints cleanly in plain language:
+     - *"Soft `#FFFFFF` elevated surfaces over `#FAFAFA` canvas with subtle `#F5F5F5` hairlines—avoid heavy black outer borders; reserve solid black (`#000000`) strictly for headings, one primary action button, and deliberate focal accents. Sharp 90-degree corners, zero shadows."*
 
-3. **Scale-Agnostic Versatility:**
-   - Tailor the 4 layout variations to the target's natural footprint:
-     - **Micro-Widget / Control** (e.g., Search Omnibox, Heteronym Pills, Timer): Inline compact vs. segmented pill vs. floating command bar vs. split-action bar.
-     - **Card / List Row** (e.g., `WordCard`, `SenseItem`, `DeckCard`): Editorial narrative vs. dense tabular row vs. elevated tactile card vs. split media-plus-meta.
-     - **Full View / Section** (e.g., `WordDetailView`, `StudioDashboardView`, `ArenaGameView`): Editorial single-column vs. asymmetric 2-column split vs. Bento grid vs. focused immersive canvas.
+4. **One Copy-Pasteable Prompt Per Variation (~650–1,000 chars):**
+   - Provide **4 self-contained, copy-pasteable prompt blocks** (`Variation 1` through `Variation 4`) tailored to distinct editorial rhythms:
+     - **Micro-Widget / Control:** Inline compact vs. floating command bar vs. split-action strip vs. typographic ribbon.
+     - **Card / List Row:** Editorial broadsheet lead vs. quiet hairline index vs. asymmetric media-plus-meta vs. elevated focal placard.
+     - **Full View / Stage:** Asymmetric editorial split vs. calm Swiss poster canvas vs. generous index ledger vs. dramatic typographic spotlight.
 
-4. **Realistic Spanish Content & Strict Regional Naming:**
-   - Dummy English lorem ipsum ruins Spanish dictionary layouts. Every prompt must include **1–2 realistic Spanish sample strings** matching Palabrario's dialectal domain (e.g., lemma *«Chévere»* or *«Arrecho»*, region *«Colombia / Venezuela»*, CEFR *«B2»*, 2-sentence authentic definition) so Figma AI sizes containers for real Spanish word/sentence lengths and tabular numbers (`100 / 100 cartas`, `1,250 XP`).
-   - **Regional Flags & Codes Prohibition:** Strictly forbid `flag_emoji` and regional abbreviations/codes (e.g., `CU`, `CL`, `MX`). Always specify and use the **full textual country/region name** (e.g., `Cuba`, `Chile`, `Mexico`, `Colombia`, `Venezuela`).
-
-5. **Strict Monochrome Palette & Sharp Geometry ([`.routing/DESIGN.md`](../../../.routing/DESIGN.md)):**
-   - **Monochrome Tokens Only:**
-     - `ground` = `#FAFAFA`: Default page canvas background (`<body>`), `WindowBar` background, `button-side` background.
-     - `white` = `#FFFFFF`: Elevated foreground surfaces (modals, dropdowns, popover cards, auth panels) so they lift off `bg-ground` cleanly without drop shadows; also text for `button-main`.
-     - `main` = `black` (`#000000`): Main text, headings, active navigation links, `button-main` background, button border.
-     - `side` = `#404040`: Default body/secondary text (`text-side`), inactive navigation links.
-     - `dull` = `#737373`: Placeholder text, field border, muted metadata (`@username`), section labels.
-     - `light` = `#F5F5F5`: Subtle structural borders (`border-light`), `button-icon` background.
-     - **No dark mode.**
-   - **Sharp Rectangular Geometry:** Zero rounded corners (`rounded-none`, `border-radius: 0`). Borders are sharp, solid 1px hairlines. **Zero drop shadows.**
-   - **Typography & Casing:** Satoshi font family (grotesque sans). Natural sentence case for labels (`.section-label` / `text-sm font-bold text-dull mb-3`). Forced all-caps is strictly prohibited except for standard acronyms (`CEFR`, `SM-2`, `XP`).
-   - **Component Shortcuts:**
-     - `button-main`: `bg-main text-white font-medium h-12 px-4 rounded-none border border-black border-solid`
-     - `button-side`: `bg-ground text-main font-medium h-12 px-4 rounded-none border border-black border-solid`
-     - `button-icon`: `h-12 min-w-12 w-12 bg-light text-black rounded-none border-none`
-     - `field`: `h-12 px-4 border border-solid border-dull rounded-none font-medium placeholder-dull`
-   - **Zero Emojis:** Zero decorative emojis anywhere. Use clean Lucide-style vector line icons and textual badges only.
+5. **Realistic Spanish Content & Regional Naming Hygiene:**
+   - Embed **1–2 authentic Spanish lexical samples** (e.g., *«Guagua»*, *«Chévere»*, *«Dichos y Refranes Mexicanos»*, realistic timing/score numbers) while keeping UI chrome in clean English (matching the current app UI) unless the target explicitly specifies Spanish chrome.
+   - **No Duplicate Chrome:** Never instruct Figma AI to repeat the same counter in multiple places (e.g., `"3/8 players"` + `"3 of 8 spots filled"` + `"5 spots open"`). State each metric once.
+   - **Regional Flags & Codes Prohibition:** Strictly forbid `flag_emoji` and regional ISO codes (`CU`, `CL`, `MX`). Always specify full textual region names (`Cuba`, `Chile`, `Mexico`, `Colombia`, `Argentina`). Zero decorative emojis; clean Lucide-style line icons only.
 
 6. **Role-Gated & State-Aware Precision:**
-   - Explicitly specify which user role and UI state the wireframe targets:
-     - **Roles:** `Anonymous / Guest` (read-only, share, auth-prompting CTAs), `LEARNER` (save to deck, SM-2 study, report `CU09`), `EDITOR` (propose word/sense, quorum vote `RN06`/`RN07`), `ADMIN` (force resolve `RN08`, invitation tickets, governance).
-     - **UI States:** Specify how the layout handles **Populated**, **Empty / Zero-Data**, and **Locked / Rule-Gated** states (e.g., `RN03` cloned deck lock, `RN04` resource privacy, `is_taboo` warning).
+   - Briefly state the **Target Role** (`Guest`, `Host`, `Learner`, `Editor`, `Admin`) and **Target State** (`Populated`, `Empty`, `Locked`, `Reconnect`) in plain functional terms inside the prompt, keeping edge-state explorations in concise follow-up modifier prompts.
 
 ---
 
 ## 2. Standard Output Structure
 
-When the user asks for a Figma prompt for any widget, component, or view, deliver the response in this exact structure:
+Deliver responses in this exact structure:
 
 ```markdown
 # Figma AI Prompt Pack: [Widget / View Name]
 
 ## 1. Backend Contract & Role Matrix (Reference Summary)
-- **Source Service & DTOs:** `[.routing/services/<service>_service.md, e.g., DictionaryService via GetWordDetail(id)]`
-- **Real Fields Used:** `[Exact field names from schema/DTOs, e.g., lemma, dialect_tags, cefr_level, definition]`
-- **Business Rules & States:** `[e.g., RN04 resource privacy, RN06 quorum votes, is_taboo badge, Empty vs. Populated state]`
+- **Source Service & DTOs:** `[.routing/services/<service>_service.md & DTO names]`
+- **Real Fields Used:** `[Exact schema/DTO fields]`
+- **Business Rules & States:** `[RN01–RN13 rules, state transitions]`
 - **Role Capabilities:**
-  - **Guest:** `[Visible controls, e.g., Read-only, share, Sign In CTA]`
-  - **Learner:** `[Visible controls, e.g., Add to Deck button-side, Report CU09]`
-  - **Editor / Admin:** `[Visible controls, e.g., Quorum vote buttons, Propose Edit button-main]`
+  - **Guest / Non-Owner:** `[Capabilities]`
+  - **Owner / Host / Editor / Admin:** `[Capabilities]`
 
 ---
 
 ## 2. Copy-Pasteable Figma AI Prompts (4 Distinct Variations)
 
-### Variation 1: [Name, e.g., Editorial Narrative / Minimal]
-> **Why this works:** [1-sentence rationale on hierarchy and ergonomics]
+### Variation 1: [Editorial Direction Name, e.g., Asymmetric Broadsheet Lead]
+> **Why this works:** [1-sentence rationale on hierarchy, breathing room, and flow]
 
 ```text
-Design a monochrome wireframe [widget / component / screen] in Spanish for "[Name & Purpose]".
-Style: High-contrast monochrome wireframe (#FAFAFA ground canvas, #FFFFFF elevated surface cards, #000000 black main text/headings, #404040 side body text, #737373 dull borders/labels, 1px solid hairline borders, sharp rectangular geometry with rounded-none and ZERO drop shadows, Satoshi grotesque sans, natural sentence-case section labels, Lucide line icons, ZERO emojis).
-Regional Rule: Full textual region names only (e.g., "Cuba", "Chile", "Mexico", "Colombia", "Venezuela"). Never use flag emojis or ISO codes (CU, CL, MX).
-Target Viewport: [e.g., Desktop 1280px with Mobile 390px stacked adaptation side-by-side].
-Layout & Structure: [Specific spatial arrangement for Variation 1].
-Real Data & Spanish Sample Content:
-- [Field 1]: [Realistic Spanish example with full region name, e.g., "Chévere — Colombia / Venezuela"]
-- [Field 2]: [Realistic Spanish example, e.g., "B2 • Definición dialectal en español real"]
-Interactive Controls ([Target Role, e.g., Learner View]):
-- Primary CTA: button-main (h-12 px-4 bg-black text-white rounded-none border border-black font-medium "[Label]")
-- Secondary / Contextual Actions: button-side (h-12 px-4 bg-[#FAFAFA] text-black rounded-none border border-black font-medium "[Label]")
-- Icon Actions: button-icon (h-12 w-12 bg-[#F5F5F5] text-black rounded-none Lucide icon)
-- Edge / Empty State Note: [How empty or capped state renders]
+Design a striking, museum-grade editorial [screen / view / component] for Palabrario: "[Name & Purpose]" ([Target Viewport, e.g. Desktop 1280px]).
+
+Inspiration & Composition: Take inspiration from [e.g., Neue Zürcher Zeitung / Kinfolk / NYT Magazine] and the Swiss International Style. [1–2 evocative sentences posing a typographic challenge or spatial concept—no div boxes, no CSS class strings.]
+
+Constraints: Strict monochrome (#FAFAFA page ground, #FFFFFF elevated surfaces, whisper-quiet #F5F5F5 hairlines—NO heavy black outer frames or boxes, zero drop shadows), sharp 90-degree corners, Satoshi typography, clean Lucide-style line icons, ZERO emojis. Full country names only ("Mexico", "Colombia", "Argentina", "Spain")—never flag emojis or ISO codes. UI chrome in English; Spanish domain content.
+
+Real Data & Actions ([Target Role / State]):
+- [Concise list of real DTO content with 1–2 authentic Spanish examples]
+- Primary action: [One solid black CTA label]; secondary actions: [Quiet text/ghost/soft-outline actions]
+
+Surprise me with asymmetric rhythm, dramatic scale contrasts, and typographic tension instead of generic boxed cards.
 ```
 
-### Variation 2: [Name, e.g., Dense Scannable / Tabular]
-> **Why this works:** [1-sentence rationale on scan speed and information density]
+### Variation 2: [Editorial Direction Name, e.g., Calm Typographic Index]
+> **Why this works:** [1-sentence rationale]
 
 ```text
-[Self-contained copy-pasteable Figma AI prompt for Variation 2 following the same compact structure and monochrome design tokens...]
+[Self-contained prompt following the same open editorial structure with a genuinely distinct spatial rhythm...]
 ```
 
-### Variation 3: [Name, e.g., Tactile Card / Segmented Modular]
-> **Why this works:** [1-sentence rationale on tactile grouping and mobile parity]
+### Variation 3: [Editorial Direction Name, e.g., Two-Column Editorial Spread]
+> **Why this works:** [1-sentence rationale]
 
 ```text
-[Self-contained copy-pasteable Figma AI prompt for Variation 3...]
+[Self-contained prompt following the same open editorial structure...]
 ```
 
-### Variation 4: [Name, e.g., Asymmetric Split / Command-First]
-> **Why this works:** [1-sentence rationale on power-user workflow or visual focus]
+### Variation 4: [Editorial Direction Name, e.g., High-Contrast Typographic Spotlight]
+> **Why this works:** [1-sentence rationale]
 
 ```text
-[Self-contained copy-pasteable Figma AI prompt for Variation 4...]
+[Self-contained prompt following the same open editorial structure...]
 ```
 
 ---
 
-## 3. State & Role Modifier Prompts (Quick Follow-Ups for Figma AI)
-- **Mobile (`390px`) Reflow Prompt:** `Adapt this exact component to a 390px mobile frame: [specific stacking, sticky bottom bar, or collapsible rules, min 44px touch targets, maintaining sharp rounded-none geometry].`
-- **Empty / Zero-Data State Prompt:** `Show the empty state of this component when [condition]: [#FAFAFA canvas, #737373 muted Lucide icon, natural sentence-case message, button-main recovery CTA].`
-- **Editor / Admin Overlay Prompt:** `Add Editor/Admin governance controls to this component: [specific quorum/moderation actions from RN06-RN08 contract with button-side and button-main controls].`
+## 3. State & Reflow Modifier Prompts (Quick Follow-Ups for Figma AI)
+- **Mobile (`390px`) Reflow Prompt:** `Adapt this exact layout cleanly to a 390px mobile frame: keep generous breathing room, stack columns without heavy boxes, ensure comfortable 48px touch targets for primary actions, and preserve sharp 90-degree geometry and soft #F5F5F5 hairlines.`
+- **Empty / Error State Prompt:** `Adapt this layout for the [empty / error] state: soft #FFFFFF surface on #FAFAFA canvas with subtle #F5F5F5 hairline, muted line icon, calm editorial copy, and one solid black recovery CTA.`
+- **Role / Secondary State Prompt:** `Switch this view to [Host vs. Participant / Locked / Replay] mode: [specific real controls swapped cleanly without redundant helper banners].`
 ```
 
 ---
 
 ## 3. Workflow Checklist
 
-1. **Read the Contracts:** Check root dispatcher [`.routing/DOMAIN.md`](../../../.routing/DOMAIN.md), the corresponding service file in [`.routing/services/*_service.md`](../../../.routing/services/), active routes in [`.routing/ROUTES.md`](../../../.routing/ROUTES.md), design system specs in [`.routing/DESIGN.md`](../../../.routing/DESIGN.md), Go models in [`pkg/models/`](../../../pkg/models/), and database tables in [`SCHEMA_FINAL.sql`](../../../SCHEMA_FINAL.sql) to verify every field name, DTO, and business rule (`RN01`–`RN13`).
-2. **Strict Design & Regional Hygiene:**
-   - Palette: `main` = `black` (`#000000`), `side` = `#404040`, `dull` = `#737373`, `ground` = `#FAFAFA`, `light` = `#F5F5F5`, `white` = `#FFFFFF`.
-   - Typography & Geometry: Satoshi font, sentence-case section labels (`.section-label` / `text-sm font-bold text-dull mb-3`), strictly sharp rectangles (`rounded-none`, `border-radius: 0`, no drop shadows).
-   - Button Shortcuts: `button-main`, `button-side`, `button-icon`.
-   - Regional Names: Strictly forbid `flag_emoji` and country codes (`CU`, `CL`, `MX`). Always use full textual names (`Cuba`, `Chile`, `Mexico`).
-   - Zero Emojis: Strictly forbid decorative emojis; use Lucide line icons.
-3. **Determine Scale:** Match the 4 variations to the component's real size (micro-control vs. card vs. full view).
-4. **Embed Real Spanish Copy:** Include authentic Spanish lexical examples and `tabular-nums` metrics so typography and container bounds are tested realistically.
-5. **Output Separate Prompt Blocks:** Keep each of the 4 variation blocks self-contained and ready to copy-paste directly into Figma AI, followed by quick follow-up modifier prompts for Mobile, Empty State, and Role switching.
+1. **Read Contracts First:** Inspect [`.routing/DOMAIN.md`](../../../.routing/DOMAIN.md), [`.routing/services/*_service.md`](../../../.routing/services/), [`.routing/ROUTES.md`](../../../.routing/ROUTES.md), [`.routing/DESIGN.md`](../../../.routing/DESIGN.md), and [`pkg/models/`](../../../pkg/models/) before writing a single line.
+2. **Audit Out-of-Scope Clutter:** Remove CSS utility strings (`h-12`, `border-black`), Tailwind measurements, `#000000 borders`, and duplicate status lines from prompt text.
+3. **Preserve Strict Ground Rules:** `#FAFAFA` / `#FFFFFF` / `#F5F5F5` hairlines / `#000000` ink, zero rounded corners, zero shadows, Satoshi font, zero flags/emojis, full region names (`Mexico`, `Colombia`, `Chile`, `Cuba`, `Argentina`, `Spain`, `Central America`, `Pan-Hispanic`).
+4. **Keep Prompts Open & Editorial:** Every variation must read like an art director brief that lets Figma AI compose fresh asymmetric layouts rather than copying rigid boxes.
