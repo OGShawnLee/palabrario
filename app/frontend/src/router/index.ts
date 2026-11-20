@@ -76,6 +76,19 @@ const router = createRouter({
           meta: { breadcrumb: [{ label: "Home", to: "/" }, { label: "Arena" }] },
         },
         {
+          path: "arena/room/:roomCode",
+          name: "arena-room",
+          component: () => import("@/views/ArenaRoomView.vue"),
+          meta: {
+            requiresAuth: true,
+            breadcrumb: [
+              { label: "Home", to: "/" },
+              { label: "Arena", to: "/arena" },
+              { label: "Room" },
+            ],
+          },
+        },
+        {
           path: "arena/history",
           name: "arena-history",
           component: () => import("@/views/ArenaHistoryView.vue"),

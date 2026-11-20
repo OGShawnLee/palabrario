@@ -15,7 +15,8 @@ Canonical inventory of active and planned routes in app/. Read this file only wh
 | `/collections/:id` | `collection-detail` | `views/CollectionDetailView.vue` | `app` | public | built | 021, 041 |
 | `/decks` | `decks` | `views/DecksView.vue` | `app` | public | built | 011, 041 |
 | `/decks/:id` | `deck-detail` | `views/DeckDetailView.vue` | `app` | public | built | 043 |
-| `/arena` | `arena` | `views/ArenaView.vue` | `app` | public | built | 017, 033, 041 |
+| `/arena` | `arena` | `views/ArenaView.vue` | `app` | public | built | 017, 033, 041, 045 |
+| `/arena/room/:roomCode` | `arena-room` | `views/ArenaRoomView.vue` | `app` | requireAuth | built | 045 |
 | `/arena/history` | `arena-history` | `views/ArenaHistoryView.vue` | `app` | requireAuth | built | 017, 033, 019 |
 | `/studio` | `studio` | `views/StudioView.vue` | `app` | requireAuth | built | 007, 033, 036, 037, 038 |
 | `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | requireAuth | built | 037 |
@@ -30,7 +31,7 @@ Canonical inventory of active and planned routes in app/. Read this file only wh
 
 ## Guards
 
-`app/frontend/src/router/index.ts` runs `await init()` inside `router.beforeEach` on every navigation (including `/auth/*`), redirects unauthenticated users away from `meta.requiresAuth` routes (`/studio`, `/settings`, `/arena/history`) to `/auth/sign-in?redirect=...`, redirects authenticated users away from `meta.guestOnly` routes (`/auth/sign-in`, `/auth/sign-up`) to `/dictionary`, and redirects protected routes to `/auth/sign-in` on live `auth:expired` eviction.
+`app/frontend/src/router/index.ts` runs `await init()` inside `router.beforeEach` on every navigation (including `/auth/*`), redirects unauthenticated users away from `meta.requiresAuth` routes (`/studio`, `/studio/decks/:id`, `/studio/collections/:id`, `/settings`, `/arena/room/:roomCode`, `/arena/history`) to `/auth/sign-in?redirect=...`, redirects authenticated users away from `meta.guestOnly` routes (`/auth/sign-in`, `/auth/sign-up`) to `/dictionary`, and redirects protected routes to `/auth/sign-in` on live `auth:expired` eviction.
 
 ## Ownership Rules
 

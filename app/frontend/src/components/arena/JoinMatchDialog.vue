@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { useRouter } from "vue-router"
 import { api } from "@/api"
 import AppDialog from "@/components/ui/AppDialog.vue"
+import { useAuth } from "@/composables/useAuth"
 import type { MatchPackage, PublicMatchItem } from "@bindings/palabrario/pkg/models/index.js"
 
 const PIN_LENGTH = 6
@@ -9,6 +11,9 @@ const MAX_PARTICIPANTS = 8
 
 const open = defineModel<boolean>("open", { default: false })
 const emit = defineEmits<{ joined: [match: MatchPackage] }>()
+
+const router = useRouter()
+const { isAuthenticated } = useAuth()
 
 const pin = ref("")
 const searchedCode = ref("")
@@ -54,6 +59,12 @@ async function findRoom() {
 
 async function joinRoom() {
   if (!room.value || isFull.value || isJoining.value) return
+  if (!isAuthenticated.value) {
+    const code = room.value.room_code
+    open.value = false
+    void router.push({ name: "sign-in", query: { redirect: `/arena/room/${code}` } })
+    return
+  }
   isJoining.value = true
   errorMessage.value = ""
   try {

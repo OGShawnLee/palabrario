@@ -17,7 +17,6 @@ const isJoining = ref(false)
 const errorMessage = ref("")
 const isCreateOpen = ref(false)
 const isJoinOpen = ref(false)
-const currentMatch = ref<MatchPackage | null>(null)
 const table = ref<InstanceType<typeof PublicRoomsTable> | null>(null)
 
 function handleCreateRoom() {
@@ -31,12 +30,15 @@ function handleCreateRoom() {
 async function join(roomCode: string) {
   const code = roomCode.trim().replace(/^#/, "").toUpperCase()
   if (code.length !== PIN_LENGTH || isJoining.value) return
+  if (!isAuthenticated.value) {
+    void router.push({ name: "sign-in", query: { redirect: `/arena/room/${code}` } })
+    return
+  }
   isJoining.value = true
   errorMessage.value = ""
   try {
-    // Real-time gameplay (WebSocket) is deferred; keep the package locally for now.
-    currentMatch.value = await api.arena.joinMatch(code)
-    await table.value?.fetchRooms()
+    await api.arena.joinMatch(code)
+    void router.push({ name: "arena-room", params: { roomCode: code } })
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Could not join the room."
   } finally {
@@ -44,16 +46,14 @@ async function join(roomCode: string) {
   }
 }
 
-async function onJoined(match: MatchPackage) {
-  currentMatch.value = match
+function onJoined(match: MatchPackage) {
   errorMessage.value = ""
-  await table.value?.fetchRooms()
+  void router.push({ name: "arena-room", params: { roomCode: match.room_code } })
 }
 
-async function onCreated(match: MatchPackage) {
-  currentMatch.value = match
+function onCreated(match: MatchPackage) {
   errorMessage.value = ""
-  await table.value?.fetchRooms()
+  void router.push({ name: "arena-room", params: { roomCode: match.room_code } })
 }
 </script>
 
@@ -78,10 +78,6 @@ async function onCreated(match: MatchPackage) {
 
     <p v-if="errorMessage" class="mb-6 text-sm text-main border border-main p-3" role="alert">
       {{ errorMessage }}
-    </p>
-    <p v-if="currentMatch" class="mb-6 text-sm text-main border border-light bg-ground p-3">
-      Ready: room <span class="font-bold">#{{ currentMatch.room_code }}</span>
-      · {{ currentMatch.deck_title }}. Live gameplay is coming soon.
     </p>
 
     <PublicRoomsTable ref="table" @join="join" />

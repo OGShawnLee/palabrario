@@ -51,11 +51,11 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/042-verify-and-review-studio-flows/` (`completed`): read-only Reviewer gate `APPROVED` in `review.md` for active Studio/Decks routes (`035`–`038`, `043`, `041`); verified Vagrant `:5433` `core-service` `-race`, `app` `-race`, and `wails3 task check` (`0`); applied 6 post-review polish fixes (`SearchModal.vue` `/decks/:id`, `CollectionDetailView.vue` `403`/network error panels, `CollectionGridItem.vue` `:key`, `StudioView.vue` `cursor-pointer`, `AppDialog.vue` `rounded-none`, `CreateMatchDialog.vue` `button-side--light`) with `vue-tsc` & Vite build (`0`).
 - [x] `.tickets/019-build-arena-history-route/` (`completed`): added `listMatchHistory` & `getMatchReplay` across `IArenaAPI`, `WailsArenaAdapter`, and `MockArenaAPI` (Spanish fixtures incl. `WORD_TO_IMAGE` SVG), built `/arena/history` (`ArenaHistoryView.vue`) and reusable `MatchReplayDialog.vue` with `border-light` surfaces and mapped full region names; passed `wails3 task check` (`0`).
 - [x] `.tickets/044-arena-live-contracts-bff-and-mock-sim/` (`completed`): cleaned `arena_catalog_service.go` fallback prompts (`FormatFallbackWordToDefinition` with full `RegionName` only), hardened `ConnectArenaRoom` `404`/`403` errors + `app_arena_test.go` (`14/14` `-race`), wired live WS bridge (`IArenaAPI` / `WailsArenaAdapter`), and built stateful offline simulator (`mock.arena-socket.ts` + `MockArenaAPI`); passed `wails3 task check` (`0`).
+- [x] `.tickets/045-build-arena-live-room-route/` (`completed`): registered `/arena/room/:roomCode` (`requiresAuth`), auth-gated `/arena` & `JoinMatchDialog` into live rooms, and built `ArenaRoomView.vue` + `ArenaRoomLobby`, `ArenaQuestionStage` (`1–4` keys + `WORD_TO_IMAGE`), `ArenaRoundResult`, and `ArenaPodium` (`MatchReplayDialog` handoff) with post-`PODIUM` socket-close guard; passed `wails3 task check` (`0`).
 
 ## In progress
 
 ## Draft tickets
-- [ ] `.tickets/045-build-arena-live-room-route/` (`draft`): register `/arena/room/:roomCode` (`requiresAuth`), auth-gate `/arena` join flows into live rooms, and build the 5-stage multiplayer UI (`WAITING`, `COUNTDOWN`, `QUESTION`, `ROUND_RESULT`, `PODIUM`).
 - [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
 
 ## Deferred tickets (Spaced Repetition Redesign)
