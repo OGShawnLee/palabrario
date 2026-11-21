@@ -1,5 +1,6 @@
 import { watch } from "vue"
 import { createRouter, createWebHashHistory } from "vue-router"
+import { AccountRole } from "@bindings/palabrario/pkg/models/index.js"
 import { useAuth } from "@/composables/useAuth"
 import AppLayout from "@/layouts/AppLayout.vue"
 import AuthLayout from "@/layouts/AuthLayout.vue"
@@ -9,6 +10,7 @@ declare module "vue-router" {
   interface RouteMeta {
     requiresAuth?: boolean
     guestOnly?: boolean
+    allowedRoles?: AccountRole[]
   }
 }
 
@@ -149,6 +151,16 @@ const router = createRouter({
           },
         },
         {
+          path: "editor",
+          name: "editor",
+          component: () => import("@/views/EditorView.vue"),
+          meta: {
+            requiresAuth: true,
+            allowedRoles: [AccountRole.RoleEditor, AccountRole.RoleAdmin],
+            breadcrumb: [{ label: "Home", to: "/" }, { label: "Editor" }],
+          },
+        },
+        {
           path: "settings",
           name: "settings",
           component: () => import("@/views/SettingsView.vue"),
@@ -185,6 +197,12 @@ router.beforeEach(async (to) => {
     return { name: "sign-in", query: { redirect: to.fullPath } }
   }
   if (to.meta.guestOnly && isAuthenticated.value) {
+    return { name: "dictionary" }
+  }
+  if (
+    to.meta.allowedRoles?.length &&
+    (!currentUser.value || !to.meta.allowedRoles.includes(currentUser.value.role))
+  ) {
     return { name: "dictionary" }
   }
 })

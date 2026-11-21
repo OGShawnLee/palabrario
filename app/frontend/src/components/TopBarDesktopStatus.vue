@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import { ref } from "vue"
+import { computed, ref } from "vue"
 import { RouterLink } from "vue-router"
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui"
+import { AccountRole } from "@bindings/palabrario/pkg/models/index.js"
+import { useAuth } from "@/composables/useAuth"
 import type { AuthState, TopBarUser } from "@/types/user"
 
 defineProps<{ authState: AuthState; user: TopBarUser }>()
 const emit = defineEmits<{ "sign-out": [] }>()
 
+const { currentUser } = useAuth()
 const open = ref(false)
+
+const canAccessEditor = computed(
+  () =>
+    currentUser.value?.role === AccountRole.RoleEditor ||
+    currentUser.value?.role === AccountRole.RoleAdmin,
+)
+const canAccessAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
 
 function signOut() {
   open.value = false
@@ -36,6 +46,8 @@ function signOut() {
           </div>
           <div class="border-t border-solid border-light" />
           <RouterLink :to="`/u/${user.user_name}`" class="text-sm font-medium text-side" active-class="font-bold text-main" @click="open = false">Profile</RouterLink>
+          <RouterLink v-if="canAccessEditor" to="/editor" class="text-sm font-medium text-side" active-class="font-bold text-main" @click="open = false">Editor</RouterLink>
+          <RouterLink v-if="canAccessAdmin" to="/admin" class="text-sm font-medium text-side" active-class="font-bold text-main" @click="open = false">Admin</RouterLink>
           <RouterLink to="/settings" class="text-sm font-medium text-side" active-class="font-bold text-main" @click="open = false">Settings</RouterLink>
           <button type="button" class="bg-transparent text-left text-sm font-medium text-side" @click="signOut">Sign Out</button>
         </PopoverContent>

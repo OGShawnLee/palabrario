@@ -21,6 +21,7 @@ Canonical inventory of active and planned routes in app/. Read this file only wh
 | `/studio` | `studio` | `views/StudioView.vue` | `app` | requireAuth | built | 007, 033, 036, 037, 038 |
 | `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | requireAuth | built | 037 |
 | `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | requireAuth | built | 038 |
+| `/editor` | `editor` | `views/EditorView.vue` | `app` | requireAuth (`EDITOR` / `ADMIN`) | built | 048 |
 | `/settings` | `settings` | `views/SettingsView.vue` | `app` | requireAuth | placeholder | 007, 033 |
 | `/u/:username` | `profile` | `views/ProfileView.vue` | `app` | public | built | 026, 033, 041 |
 

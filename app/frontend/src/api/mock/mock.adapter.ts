@@ -1272,38 +1272,36 @@ class MockDictionaryAPI implements IDictionaryAPI {
       writeSenseConceptsStorage(senseConcepts)
     }
 
-    if (state === "DRAFT") {
-      proposals.unshift(
-        new SenseQuorumDetail({
-          proposal: new SenseQuorumItem({
-            id_sense: senseId,
-            id_word: wordId,
-            lemma: word.lemma,
-            part_of_speech: word.part_of_speech,
-            region_code: region.code,
-            region_name: region.name,
-            flag_emoji: "",
-            short_definition: sense.short_definition,
-            definition: sense.definition,
-            cultural_note: sense.cultural_note,
-            image_url: sense.image_url,
-            cefr_level: sense.cefr_level,
-            usage_frequency: sense.usage_frequency,
-            is_taboo_or_vulgar: sense.is_taboo_or_vulgar,
-            state: "DRAFT",
-            author_id: user.id_user,
-            author_user_name: user.user_name,
-            author_full_name: user.name,
-            approvals_count: 0,
-            required_quorum: 3,
-            created_at: new Date().toISOString(),
-          }),
-          examples: clone(examples),
-          votes: [],
+    proposals.unshift(
+      new SenseQuorumDetail({
+        proposal: new SenseQuorumItem({
+          id_sense: senseId,
+          id_word: wordId,
+          lemma: word.lemma,
+          part_of_speech: word.part_of_speech,
+          region_code: region.code,
+          region_name: region.name,
+          flag_emoji: "",
+          short_definition: sense.short_definition,
+          definition: sense.definition,
+          cultural_note: sense.cultural_note,
+          image_url: sense.image_url,
+          cefr_level: sense.cefr_level,
+          usage_frequency: sense.usage_frequency,
+          is_taboo_or_vulgar: sense.is_taboo_or_vulgar,
+          state,
+          author_id: user.id_user,
+          author_user_name: user.user_name,
+          author_full_name: user.name,
+          approvals_count: 0,
+          required_quorum: 3,
+          created_at: new Date().toISOString(),
         }),
-      )
-      writeProposalsStorage(proposals)
-    }
+        examples: clone(examples),
+        votes: [],
+      }),
+    )
+    writeProposalsStorage(proposals)
 
     return clone(sense)
   }
@@ -2779,17 +2777,76 @@ class MockArenaAPI implements IArenaAPI {
 }
 
 class MockCurationAPI implements ICurationAPI {
-  private syncSenseStateInWords(senseId: number, state: string): SenseDetail | null {
+  private syncSenseStateInWords(
+    senseId: number,
+    state: string,
+    detail?: SenseQuorumDetail,
+  ): SenseDetail | null {
     const words = readWordsStorage()
+    const now = new Date().toISOString()
     for (const word of words) {
       const sense = word.senses.find((s) => s.id_sense === senseId)
       if (sense) {
         sense.state = state
-        word.updated_at = new Date().toISOString()
+        word.updated_at = now
         writeWordsStorage(words)
         return clone(sense)
       }
     }
+
+    if (detail && state === "APPROVED") {
+      const prop = detail.proposal
+      const region = resolveRegionByCode(prop.region_code)
+      const norm = normalize(prop.lemma)
+      let targetWord = words.find(
+        (w) =>
+          normalize(w.lemma) === norm &&
+          w.part_of_speech.toLowerCase() === prop.part_of_speech.toLowerCase(),
+      )
+      if (!targetWord) {
+        const newWordId = nextWordId(words)
+        targetWord = new WordDetail({
+          id_word: newWordId,
+          lemma: prop.lemma,
+          normalized_lemma: norm,
+          part_of_speech: prop.part_of_speech,
+          gender: WordGender.GenderNeutral,
+          etymology: null,
+          friendly_blurb: null,
+          image_url: prop.image_url ?? null,
+          origin_region: region,
+          senses: [],
+          heteronyms: [],
+          created_at: prop.created_at || now,
+          updated_at: now,
+        })
+        words.push(targetWord)
+      }
+
+      const sense = new SenseDetail({
+        id_sense: prop.id_sense,
+        id_word: targetWord.id_word,
+        region_code: region.code,
+        region_name: region.name,
+        country_code: region.country_code ?? "",
+        flag_emoji: "",
+        short_definition: prop.short_definition,
+        definition: prop.definition,
+        is_primary: targetWord.senses.length === 0,
+        is_taboo_or_vulgar: prop.is_taboo_or_vulgar,
+        cultural_note: prop.cultural_note,
+        image_url: prop.image_url,
+        cefr_level: prop.cefr_level,
+        usage_frequency: prop.usage_frequency,
+        state: "APPROVED",
+        examples: clone(detail.examples),
+      })
+      targetWord.senses.push(sense)
+      targetWord.updated_at = now
+      writeWordsStorage(words)
+      return clone(sense)
+    }
+
     return null
   }
 
@@ -2891,7 +2948,7 @@ class MockCurationAPI implements ICurationAPI {
 
     if (approvalsCount >= 3 && detail.proposal.state === "DRAFT") {
       detail.proposal.state = "APPROVED"
-      this.syncSenseStateInWords(senseId, "APPROVED")
+      this.syncSenseStateInWords(senseId, "APPROVED", detail)
     }
 
     proposals[idx] = detail
@@ -2919,7 +2976,7 @@ class MockCurationAPI implements ICurationAPI {
       writeProposalsStorage(proposals)
     }
 
-    const updatedSense = this.syncSenseStateInWords(senseId, targetState)
+    const updatedSense = this.syncSenseStateInWords(senseId, targetState, prop)
     if (updatedSense) {
       return updatedSense
     }

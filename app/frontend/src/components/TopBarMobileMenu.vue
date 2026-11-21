@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { ref } from "vue"
+import { computed, ref } from "vue"
 import { RouterLink } from "vue-router"
 import { DialogClose, DialogContent, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from "reka-ui"
 import { Menu, X } from "lucide-vue-next"
+import { AccountRole } from "@bindings/palabrario/pkg/models/index.js"
+import { useAuth } from "@/composables/useAuth"
 import type { AuthState, TopBarUser } from "@/types/user"
 
 defineProps<{ authState: AuthState; user: TopBarUser }>()
 const emit = defineEmits<{ "sign-out": [] }>()
 
+const { currentUser } = useAuth()
 const open = ref(false)
+
+const canAccessEditor = computed(
+  () =>
+    currentUser.value?.role === AccountRole.RoleEditor ||
+    currentUser.value?.role === AccountRole.RoleAdmin,
+)
+const canAccessAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
 
 function signOut() {
   open.value = false
@@ -40,6 +50,8 @@ function signOut() {
               <RouterLink to="/dictionary" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Dictionary</RouterLink>
               <RouterLink to="/arena" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Arena</RouterLink>
               <RouterLink to="/studio" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Studio</RouterLink>
+              <RouterLink v-if="canAccessEditor" to="/editor" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Editor</RouterLink>
+              <RouterLink v-if="canAccessAdmin" to="/admin" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Admin</RouterLink>
               <RouterLink :to="`/u/${user.user_name}`" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Profile</RouterLink>
               <RouterLink to="/settings" class="text-base font-medium text-side" active-class="font-bold text-main" @click="open = false">Settings</RouterLink>
             </nav>

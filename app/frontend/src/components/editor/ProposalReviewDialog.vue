@@ -1,0 +1,500 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue"
+import { api } from "@/api"
+import AppDialog from "@/components/ui/AppDialog.vue"
+import FormField from "@/components/FormField.vue"
+import { useAuth } from "@/composables/useAuth"
+import { REGIONS } from "@/data/regions"
+import {
+  AccountRole,
+  ReviewDecision,
+  type SenseQuorumDetail,
+} from "@bindings/palabrario/pkg/models/index.js"
+
+const open = defineModel<boolean>("open", { default: false })
+
+const props = defineProps<{
+  senseId: number | null
+}>()
+
+const emit = defineEmits<{
+  updated: []
+}>()
+
+const { currentUser } = useAuth()
+
+const detail = ref<SenseQuorumDetail | null>(null)
+const isLoading = ref(false)
+const loadError = ref<string | null>(null)
+
+const selectedDecision = ref<ReviewDecision>(ReviewDecision.DecisionApprove)
+const feedbackNotes = ref("")
+const isSubmittingVote = ref(false)
+const voteError = ref<string | null>(null)
+
+const overrideState = ref<"APPROVED" | "HIDDEN">("APPROVED")
+const overrideReason = ref("")
+const isSubmittingOverride = ref(false)
+const overrideError = ref<string | null>(null)
+
+let latestRequest = 0
+
+function formatRegionName(code?: string | null, fallbackName?: string | null): string {
+  if (code) {
+    const found = REGIONS.find((r) => r.code.toUpperCase() === code.toUpperCase())
+    if (found) return found.name
+  }
+  return fallbackName?.trim() || "Pan-Hispanic"
+}
+
+function formatStateLabel(state: string): string {
+  switch (state) {
+    case "DRAFT":
+      return "Draft"
+    case "APPROVED":
+      return "Approved"
+    case "HIDDEN":
+      return "Hidden"
+    default:
+      return state
+  }
+}
+
+function formatFrequencyLabel(freq: string): string {
+  switch (freq) {
+    case "EVERYDAY":
+      return "Everyday"
+    case "COMMON":
+      return "Common"
+    case "RARE":
+      return "Rare"
+    case "SLANG":
+      return "Slang"
+    case "ARCHAIC":
+      return "Archaic"
+    default:
+      return freq
+  }
+}
+
+function formatCefrLabel(cefr: string): string {
+  return cefr === "NATIVO" ? "Native" : cefr
+}
+
+function formatDecisionLabel(decision: ReviewDecision | string): string {
+  switch (decision) {
+    case ReviewDecision.DecisionApprove:
+      return "Approve"
+    case ReviewDecision.DecisionRequestChanges:
+      return "Request changes"
+    case ReviewDecision.DecisionReject:
+      return "Reject"
+    default:
+      return String(decision)
+  }
+}
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return parsed.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  })
+}
+
+const isOwnProposal = computed(() => {
+  if (!detail.value || !currentUser.value) return false
+  return detail.value.proposal.author_id === currentUser.value.id_user
+})
+
+const isAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
+
+const requiresNotes = computed(
+  () => selectedDecision.value !== ReviewDecision.DecisionApprove,
+)
+
+const canSubmitVote = computed(() => {
+  if (!detail.value || isOwnProposal.value || isSubmittingVote.value) return false
+  if (detail.value.proposal.state !== "DRAFT") return false
+  if (requiresNotes.value && feedbackNotes.value.trim().length === 0) return false
+  return true
+})
+
+const requiredQuorum = computed(() => detail.value?.proposal.required_quorum || 3)
+
+async function loadProposal() {
+  if (!props.senseId) {
+    detail.value = null
+    return
+  }
+  const requestId = ++latestRequest
+  isLoading.value = true
+  loadError.value = null
+  voteError.value = null
+  overrideError.value = null
+
+  try {
+    const result = await api.curation.getProposalDetail(props.senseId)
+    if (requestId !== latestRequest) return
+    detail.value = result
+    if (result) {
+      overrideState.value = result.proposal.state === "APPROVED" ? "HIDDEN" : "APPROVED"
+    }
+  } catch (err) {
+    if (requestId !== latestRequest) return
+    loadError.value =
+      err instanceof Error && err.message
+        ? err.message
+        : "Unable to load proposal details."
+  } finally {
+    if (requestId === latestRequest) {
+      isLoading.value = false
+    }
+  }
+}
+
+watch(
+  [open, () => props.senseId],
+  ([isOpen, id]) => {
+    if (isOpen && id !== null) {
+      selectedDecision.value = ReviewDecision.DecisionApprove
+      feedbackNotes.value = ""
+      overrideReason.value = ""
+      void loadProposal()
+    }
+  },
+  { immediate: true },
+)
+
+async function submitVote() {
+  if (!detail.value || !canSubmitVote.value) return
+  voteError.value = null
+  isSubmittingVote.value = true
+  try {
+    const trimmedNotes = feedbackNotes.value.trim()
+    const updated = await api.curation.submitVote(detail.value.proposal.id_sense, {
+      decision: selectedDecision.value,
+      feedback_notes: trimmedNotes ? trimmedNotes : null,
+    })
+    detail.value = updated
+    feedbackNotes.value = ""
+    emit("updated")
+  } catch (err) {
+    voteError.value =
+      err instanceof Error && err.message
+        ? err.message
+        : "Unable to submit your review vote."
+  } finally {
+    isSubmittingVote.value = false
+  }
+}
+
+async function submitOverride() {
+  if (!detail.value || !isAdmin.value || isSubmittingOverride.value) return
+  overrideError.value = null
+  isSubmittingOverride.value = true
+  try {
+    const trimmedReason = overrideReason.value.trim()
+    await api.curation.adminOverrideState(detail.value.proposal.id_sense, {
+      state: overrideState.value,
+      reason: trimmedReason ? trimmedReason : null,
+    })
+    overrideReason.value = ""
+    await loadProposal()
+    emit("updated")
+  } catch (err) {
+    overrideError.value =
+      err instanceof Error && err.message
+        ? err.message
+        : "Unable to apply administrative override."
+  } finally {
+    isSubmittingOverride.value = false
+  }
+}
+</script>
+
+<template>
+  <AppDialog
+    v-model:open="open"
+    :title="detail ? `Review: ${detail.proposal.lemma}` : 'Proposal Review'"
+    description="Inspect proposal details, quorum progress, and submit an editorial ruling."
+    size="lg"
+  >
+    <div v-if="isLoading" class="flex flex-col gap-4 py-4">
+      <div class="h-6 w-40 bg-light" />
+      <div class="h-24 w-full bg-light" />
+      <div class="h-32 w-full bg-light" />
+    </div>
+
+    <div
+      v-else-if="loadError"
+      role="alert"
+      class="border border-main bg-white p-4 flex flex-col gap-3"
+    >
+      <p class="text-sm font-medium text-main">{{ loadError }}</p>
+      <button type="button" class="button-side button--small w-fit" @click="loadProposal">
+        Retry
+      </button>
+    </div>
+
+    <div v-else-if="!detail" class="border border-light bg-ground p-6 text-sm text-dull">
+      This proposal could not be found.
+    </div>
+
+    <div v-else class="flex flex-col gap-6">
+      <section class="border border-light bg-ground p-4 flex flex-col gap-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-2xl font-black tracking-tight text-main">
+                {{ detail.proposal.lemma }}
+              </h3>
+              <span class="badge-main">{{ formatCefrLabel(detail.proposal.cefr_level) }}</span>
+              <span class="badge-side">{{ formatStateLabel(detail.proposal.state) }}</span>
+              <span class="badge-side">
+                {{ formatRegionName(detail.proposal.region_code, detail.proposal.region_name) }}
+              </span>
+              <span class="badge-side">
+                {{ formatFrequencyLabel(detail.proposal.usage_frequency) }}
+              </span>
+              <span v-if="detail.proposal.is_taboo_or_vulgar" class="badge-side">
+                Taboo or vulgar
+              </span>
+            </div>
+            <p class="text-xs text-dull">
+              {{ detail.proposal.part_of_speech }} · Proposed by
+              <span class="font-bold text-main">{{ detail.proposal.author_full_name }}</span>
+              (@{{ detail.proposal.author_user_name }}) ·
+              {{ formatDate(detail.proposal.created_at) }}
+            </p>
+          </div>
+
+          <div class="flex flex-col items-start sm:items-end gap-1.5 min-w-36">
+            <span class="text-xs font-bold text-main tabular-nums">
+              Quorum: {{ detail.proposal.approvals_count }} / {{ requiredQuorum }}
+            </span>
+            <div class="grid grid-cols-3 gap-1 w-36" aria-hidden="true">
+              <span
+                v-for="slot in requiredQuorum"
+                :key="slot"
+                class="h-1.5"
+                :class="slot <= detail.proposal.approvals_count ? 'bg-main' : 'bg-light'"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-light pt-3 flex flex-col gap-2">
+          <p class="text-base font-bold text-main">{{ detail.proposal.short_definition }}</p>
+          <p class="text-sm text-side leading-relaxed whitespace-pre-line">
+            {{ detail.proposal.definition }}
+          </p>
+        </div>
+
+        <div v-if="detail.proposal.cultural_note" class="border-t border-light pt-3">
+          <p class="section-label !mb-1">Cultural note</p>
+          <p class="text-sm text-side leading-relaxed whitespace-pre-line">
+            {{ detail.proposal.cultural_note }}
+          </p>
+        </div>
+
+        <div v-if="detail.proposal.image_url" class="border-t border-light pt-3">
+          <p class="section-label !mb-2">Attached media</p>
+          <img
+            :src="detail.proposal.image_url"
+            :alt="detail.proposal.lemma"
+            class="max-h-48 w-auto border border-light object-cover"
+          />
+        </div>
+      </section>
+
+      <section class="flex flex-col gap-2">
+        <h4 class="section-label !mb-0">Examples ({{ detail.examples.length }})</h4>
+        <div
+          v-if="detail.examples.length === 0"
+          class="border border-light bg-ground p-3 text-sm text-dull"
+        >
+          No contextual examples attached yet.
+        </div>
+        <ul v-else class="border border-light divide-y divide-light">
+          <li
+            v-for="example in detail.examples"
+            :key="example.id_example"
+            class="p-3 bg-white flex flex-col gap-1"
+          >
+            <p class="text-sm text-main">“{{ example.sentence }}”</p>
+            <p v-if="example.source" class="text-xs text-dull">{{ example.source }}</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="flex flex-col gap-2">
+        <h4 class="section-label !mb-0">Quorum vote history ({{ detail.votes.length }})</h4>
+        <div
+          v-if="detail.votes.length === 0"
+          class="border border-light bg-ground p-3 text-sm text-dull"
+        >
+          No editorial votes recorded yet.
+        </div>
+        <ul v-else class="border border-light divide-y divide-light">
+          <li
+            v-for="vote in detail.votes"
+            :key="`${vote.id_sense}-${vote.id_editor}`"
+            class="p-3 bg-white flex flex-col gap-1.5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-bold text-main">{{ vote.editor_full_name }}</span>
+                <span class="text-dull">@{{ vote.editor_user_name }}</span>
+                <span class="badge-side">{{ formatRegionName(vote.editor_dialect) }}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="badge-main">{{ formatDecisionLabel(vote.decision) }}</span>
+                <span class="text-xs text-dull">{{ formatDate(vote.approved_at) }}</span>
+              </div>
+            </div>
+            <p v-if="vote.feedback_notes" class="text-sm text-side whitespace-pre-line">
+              {{ vote.feedback_notes }}
+            </p>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="isOwnProposal"
+        class="border border-light bg-ground p-4 text-sm text-side"
+      >
+        You cannot vote on your own proposal (RN07).
+      </section>
+
+      <section
+        v-else-if="detail.proposal.state === 'DRAFT'"
+        class="border border-light bg-white p-4 flex flex-col gap-4"
+      >
+        <h4 class="section-label !mb-0">Cast editorial vote</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            v-for="option in [
+              { value: ReviewDecision.DecisionApprove, label: 'Approve' },
+              { value: ReviewDecision.DecisionRequestChanges, label: 'Request changes' },
+              { value: ReviewDecision.DecisionReject, label: 'Reject' },
+            ]"
+            :key="option.value"
+            type="button"
+            class="button--small"
+            :class="selectedDecision === option.value ? 'button-main' : 'button-side'"
+            :aria-pressed="selectedDecision === option.value"
+            @click="selectedDecision = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
+        <FormField
+          id="vote-feedback-notes"
+          :label="requiresNotes ? 'Feedback notes (required)' : 'Feedback notes (optional)'"
+          :hint="
+            requiresNotes
+              ? 'Explain what should be revised or why this proposal is rejected.'
+              : 'Optional philological notes for the author.'
+          "
+        >
+          <textarea
+            id="vote-feedback-notes"
+            v-model="feedbackNotes"
+            rows="2"
+            placeholder="Write constructive editorial feedback..."
+            class="field !h-auto min-h-20 py-3 w-full resize-none auto-grow-textarea"
+          />
+        </FormField>
+
+        <div
+          v-if="voteError"
+          role="alert"
+          class="border border-main bg-white px-4 py-3 text-sm font-medium text-main"
+        >
+          {{ voteError }}
+        </div>
+
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="button-main"
+            :disabled="!canSubmitVote"
+            @click="submitVote"
+          >
+            {{ isSubmittingVote ? "Submitting vote..." : "Submit Vote" }}
+          </button>
+        </div>
+      </section>
+
+      <section
+        v-if="isAdmin"
+        class="border border-light bg-ground p-4 flex flex-col gap-4"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="section-label !mb-0">Admin override</h4>
+          <span class="text-xs text-dull">Direct state transition (RN08)</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="button--small"
+            :class="overrideState === 'APPROVED' ? 'button-main' : 'button-side'"
+            :aria-pressed="overrideState === 'APPROVED'"
+            @click="overrideState = 'APPROVED'"
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            class="button--small"
+            :class="overrideState === 'HIDDEN' ? 'button-main' : 'button-side'"
+            :aria-pressed="overrideState === 'HIDDEN'"
+            @click="overrideState = 'HIDDEN'"
+          >
+            Hide
+          </button>
+        </div>
+
+        <FormField id="admin-override-reason" label="Audit reason (optional)">
+          <textarea
+            id="admin-override-reason"
+            v-model="overrideReason"
+            rows="2"
+            placeholder="Record why an administrative override was applied..."
+            class="field !h-auto min-h-20 py-3 w-full resize-none auto-grow-textarea"
+          />
+        </FormField>
+
+        <div
+          v-if="overrideError"
+          role="alert"
+          class="border border-main bg-white px-4 py-3 text-sm font-medium text-main"
+        >
+          {{ overrideError }}
+        </div>
+
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="button-side"
+            :disabled="isSubmittingOverride"
+            @click="submitOverride"
+          >
+            {{ isSubmittingOverride ? "Applying..." : "Apply Override" }}
+          </button>
+        </div>
+      </section>
+    </div>
+  </AppDialog>
+</template>
+
+<style scoped>
+.auto-grow-textarea {
+  field-sizing: content;
+}
+</style>
