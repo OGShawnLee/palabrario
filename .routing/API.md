@@ -12,7 +12,7 @@ In the legacy implementation (`local-app/frontend/src/api/`), the frontend was t
 The rebuilt architecture in `app/frontend/src/api/` introduces a **Pluggable Static Adapter Pattern**:
 1. **Instant Offline Exploration:** The entire application can run and be fully explored offline using rich, realistic in-memory Spanish mock fixtures without running Vagrant, Docker, or PostgreSQL.
 2. **Compile-Time Go Backend Synchronization:** Strong TypeScript interfaces that automatically enforce zero drift against Go backend models.
-3. **Domain Segregation:** Granular, domain-scoped API clients (`api.auth`, `api.dictionary`, `api.studio`, `api.mastery`, `api.arena`) rather than an 800-line god-object.
+3. **Domain Segregation:** Granular, domain-scoped API clients (`api.auth`, `api.dictionary`, `api.studio`, `api.mastery`, `api.arena`, `api.curation`, `api.governance`, `api.media`) rather than an 800-line god-object.
 
 ---
 
@@ -23,9 +23,12 @@ app/frontend/src/api/
 ├── contract/                       # Pure TypeScript interfaces (zero vendor/Wails coupling)
 │   ├── index.ts                    # Root composite: IPalabrarioAPI
 │   ├── auth.contract.ts            # IAuthAPI
+│   ├── curation.contract.ts        # ICurationAPI
 │   ├── dictionary.contract.ts      # IDictionaryAPI
-│   ├── studio.contract.ts          # IStudioAPI
+│   ├── governance.contract.ts      # IGovernanceAPI
 │   ├── mastery.contract.ts         # IMasteryAPI
+│   ├── media.contract.ts           # IMediaAPI
+│   ├── studio.contract.ts          # IStudioAPI
 │   └── arena.contract.ts           # IArenaAPI & IArenaStream
 │
 ├── mock/                           # Offline Static Mock Adapter & Fixtures
@@ -37,15 +40,20 @@ app/frontend/src/api/
 │       ├── decks.fixture.ts        # Studio decks, private/owned items, curated collections
 │       ├── mastery.fixture.ts      # StudyCardItem catalog, UserMastery stages & XP ledger
 │       ├── arena.fixture.ts        # Waiting arena match rooms
-│       └── user.fixture.ts         # User profiles (Learner, Editor, Admin) & achievements
+│       ├── governance.fixture.ts   # Admin account, quorum proposals, reports, tickets & concepts
+│       └── user.fixture.ts         # User profiles (Learner, Editor, Suspended) & achievements
 │
 ├── live/                           # Live Backend Implementations
 │   ├── wails/                      # Desktop Wails v3 IPC adapter
 │   │   ├── wails.adapter.ts        # Composes Wails domain services
 │   │   ├── auth.wails.ts
+│   │   ├── curation.wails.ts
 │   │   ├── dictionary.wails.ts
+│   │   ├── governance.wails.ts
+│   │   ├── mastery.wails.ts
+│   │   ├── media.wails.ts
 │   │   ├── studio.wails.ts
-│   │   └── mastery.wails.ts
+│   │   └── arena.wails.ts
 │   └── http/                       # Web SPA & Capacitor mobile HTTP adapter
 │       ├── http.client.ts          # Fetch client with token interceptors and error handling
 │       └── http.adapter.ts
@@ -193,6 +201,8 @@ export interface IAuthAPI {
   signOut(): Promise<void>
   getMe(): Promise<UserProfile | null>
   getPublicProfileByUsername(username: string): Promise<PublicUserProfile | null>
+  updateProfile(req: UpdateProfileRequest): Promise<UserProfile>
+  changePassword(req: ChangePasswordRequest): Promise<void>
   onSessionExpired(callback: (reason: string) => void): () => void
 }
 ```
@@ -299,3 +309,70 @@ export interface IArenaAPI {
 ### Live Wails Bridge & Stateful Mock Simulator (`mock.arena-socket.ts`)
 1. **`WailsArenaAdapter` (`live/wails/arena.wails.ts`):** Delegates room lifecycle calls to `ConnectArenaRoom`, `StartArenaMatch`, `SubmitArenaAnswer`, and `LeaveArenaRoom` in `app/app_arena.go`, and subscribes to `"arena:ws_message"` and `"arena:ws_closed"` via `@wailsio/runtime` `Events.On` (returning unsubscribe callbacks). `ConnectArenaRoom` maps HTTP `404` (`"Room not found or no longer available."`) and `403` (`"Origin or access rejected for this arena room."`) cleanly while preserving `401` single-flight refresh and `"auth:expired"` eviction.
 2. **Stateful Mock Simulator (`mock/mock.arena-socket.ts`):** `MockArenaAPI` enforces `requireActiveSession()` in `prepareMatch`, `joinMatch`, and `connectRoom`, generates `8..20` unique Spanish `InternalArenaQuestion[]` rounds (from deck items + `mockWords` + curated Spanish bank, supporting `WORD_TO_IMAGE` when 4+ unique images exist per `RN13`, with zero flag emojis or raw dialect codes), and drives `ROOM_STATE` $\to$ `COUNTDOWN` $\to$ `QUESTION` $\to$ `ROUND_RESULT` $\to$ `PODIUM` with staggered bot timing, `RN10` `500..1000` speed scoring, `RN11` XP awards (`+150/+100/+75/+40`), `localStorage` match history/replay persistence, and deterministic timer cleanup on `leaveRoom()`.
+
+---
+
+## 10. Dictionary Authoring, Curation, Governance & Media Contracts
+
+### Dictionary Authoring & Semantic Concepts (`IDictionaryAPI`)
+In addition to public read methods (`getWordOfTheDay`, `searchWords`, `getWordById`, `listRegions`), `IDictionaryAPI` exposes editor/admin authoring and heteronym concept management:
+- `createWord(req: CreateWordProposalRequest): Promise<WordDetail>`
+- `updateWord(id: number, req: UpdateWordRequest): Promise<WordDetail>`
+- `createSense(wordId: number, req: CreateSenseRequest): Promise<SenseDetail>`
+- `updateSense(senseId: number, req: UpdateSenseRequest): Promise<SenseDetail>`
+- `deleteSense(senseId: number): Promise<void>`
+- `createExample(senseId: number, req: CreateExampleInput): Promise<Example>`
+- `updateExample(exampleId: number, req: CreateExampleInput): Promise<Example>`
+- `deleteExample(exampleId: number): Promise<void>`
+- `listConcepts(q?: string): Promise<SemanticConcept[]>`
+- `createConcept(req: CreateConceptRequest): Promise<SemanticConcept>`
+- `linkSenseToConcept(senseId: number, conceptId: number): Promise<void>`
+- `unlinkSenseFromConcept(senseId: number, conceptId: number): Promise<void>`
+
+### Editorial Curation & Content Reports (`ICurationAPI`)
+```ts
+// app/frontend/src/api/contract/curation.contract.ts
+export interface ICurationAPI {
+  listPendingQueue(region?: string): Promise<SenseQuorumItem[]>
+  listMyProposals(state?: string): Promise<SenseQuorumItem[]>
+  getProposalDetail(senseId: number): Promise<SenseQuorumDetail | null>
+  submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail>
+  adminOverrideState(senseId: number, req: AdminOverrideStateRequest): Promise<SenseDetail>
+  createReport(req: CreateReportRequest): Promise<ContentReport>
+  listReports(status?: string): Promise<ContentReport[]>
+  resolveReport(reportId: string, req: ResolveReportRequest): Promise<ContentReport>
+}
+```
+- `getProposalDetail(senseId)` maps `404` / not-found errors to `null` in `WailsCurationAdapter` while preserving `403` and `409` errors.
+- `MockCurationAPI` enforces `EDITOR`/`ADMIN` role checks on queue/proposal/vote calls, `ADMIN`-only checks on `adminOverrideState`, `listReports`, and `resolveReport`, `RN07` (forbids voting on one's own proposal), and `RN06` (auto-promotes `DRAFT` $\to$ `APPROVED` at 3 `APPROVE` votes).
+
+### Institutional Governance & Tickets (`IGovernanceAPI`)
+```ts
+// app/frontend/src/api/contract/governance.contract.ts
+export interface IGovernanceAPI {
+  redeemInvitationTicket(req: RedeemTicketRequest): Promise<UserProfile>
+  createEditorRequest(req: CreateEditorRequestDTO): Promise<EditorRequest>
+  listMyEditorRequests(): Promise<EditorRequest[]>
+  listEditorRequests(status?: string): Promise<EditorRequest[]>
+  resolveEditorRequest(id: string, req: ResolveEditorRequestDTO): Promise<EditorRequest>
+  createInvitationTicket(req: CreateTicketRequest): Promise<InvitationTicket>
+  listInvitationTickets(activeOnly?: boolean): Promise<InvitationTicket[]>
+  revokeInvitationTicket(id: string): Promise<void>
+  listUsers(q?: string, role?: string, limit?: number, offset?: number): Promise<UserProfile[]>
+  updateUserRoleOrStatus(id: string, req: UpdateUserRoleOrStatusRequest): Promise<UserProfile>
+}
+```
+- `MockGovernanceAPI` enforces `RN02` (at most one `PENDING` editor request per learner), `RN08` (admin-only ticket issuance/revocation and user/request resolution), and `LAST_ADMIN_PROTECTED` (refuses demoting or deactivating the sole active `ADMIN`).
+- `app/frontend/src/api/mock/fixtures/governance.fixture.ts` seeds `admin@palabrario.app` (password `password123`), Spanish `DRAFT` quorum proposals (`Chamba`, `Fome`, `Aparcero`), `ContentReport[]`, `EditorRequest[]`, `InvitationTicket[]` (`PAL-UNAM-2026`, `PAL-CERVANTES-2026`), and `SemanticConcept[]`, all persisted in `localStorage`.
+
+### Multimedia Upload (`IMediaAPI`)
+```ts
+// app/frontend/src/api/contract/media.contract.ts
+export type MediaCategory = "avatar" | "credentials" | "word" | "sense"
+
+export interface IMediaAPI {
+  uploadImage(category: MediaCategory, filename: string, bytes: number[]): Promise<ImageUploadResponse>
+}
+```
+- `WailsMediaAdapter` encodes `number[]` to base64 for `Wails.UploadImage(category, filename, fileBytes)` (matching Wails' `[]byte` binding signature) while keeping the public `IPalabrarioAPI` contract as `number[]`.
+- `MockMediaAPI` validates `category`, non-empty payload, and 5 MB limit, returning an `ImageUploadResponse` with a `data:<mime>;base64,...` URL for offline previews.

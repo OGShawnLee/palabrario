@@ -52,11 +52,16 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/019-build-arena-history-route/` (`completed`): added `listMatchHistory` & `getMatchReplay` across `IArenaAPI`, `WailsArenaAdapter`, and `MockArenaAPI` (Spanish fixtures incl. `WORD_TO_IMAGE` SVG), built `/arena/history` (`ArenaHistoryView.vue`) and reusable `MatchReplayDialog.vue` with `border-light` surfaces and mapped full region names; passed `wails3 task check` (`0`).
 - [x] `.tickets/044-arena-live-contracts-bff-and-mock-sim/` (`completed`): cleaned `arena_catalog_service.go` fallback prompts (`FormatFallbackWordToDefinition` with full `RegionName` only), hardened `ConnectArenaRoom` `404`/`403` errors + `app_arena_test.go` (`14/14` `-race`), wired live WS bridge (`IArenaAPI` / `WailsArenaAdapter`), and built stateful offline simulator (`mock.arena-socket.ts` + `MockArenaAPI`); passed `wails3 task check` (`0`).
 - [x] `.tickets/045-build-arena-live-room-route/` (`completed`): registered `/arena/room/:roomCode` (`requiresAuth`), auth-gated `/arena` & `JoinMatchDialog` into live rooms, and built `ArenaRoomView.vue` + `ArenaRoomLobby`, `ArenaQuestionStage` (`1–4` keys + `WORD_TO_IMAGE`), `ArenaRoundResult`, and `ArenaPodium` (`MatchReplayDialog` handoff) with post-`PODIUM` socket-close guard; passed `wails3 task check` (`0`).
+- [x] `.tickets/047-governance-curation-media-contracts-and-mock-parity/` (`completed`): added `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI`, `IAuthAPI` profile/password, and `IDictionaryAPI` authoring/concepts across contracts, `WailsAdapter`, and stateful `MockAdapter` (`RN02`, `RN06`–`RN08`, `LAST_ADMIN_PROTECTED`), added `app_governance_test.go` (`19/19` `-race`), updated `.routing/API.md`, and passed `wails3 task check` (`0`).
 
 ## In progress
 
 ## Draft tickets
 - [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
+- [ ] `.tickets/048-build-editor-workspace-and-role-guards/` (`draft`): add `meta.allowedRoles` guard, role-gated `TopBar` links, and build `/editor` (`EditorView.vue`: Review Queue, My Proposals, Propose Entry).
+- [ ] `.tickets/049-build-admin-governance-console/` (`draft`): register `/admin` (`ADMIN` only) and build `AdminView.vue` (Reports, Editor Requests, Users & Access, Invitation Tickets).
+- [ ] `.tickets/050-build-settings-and-learner-governance-flows/` (`draft`): build `/settings` (`SettingsView.vue`: profile/avatar, dialect, password, ticket redemption, editor application) and wire `ReportContentDialog.vue` in `WordOfTheDayCard.vue`.
+- [ ] `.tickets/051-verify-and-review-governance-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Editor, Admin & Settings suite (`047`–`050`).
 
 ## Deferred tickets (Spaced Repetition Redesign)
 - [ ] `.tickets/039-build-studio-study-session/` (`deferred`): interactive study session runner (`/studio/study`) deferred until SM-2 is replaced with a more engaging spaced-repetition mechanic.

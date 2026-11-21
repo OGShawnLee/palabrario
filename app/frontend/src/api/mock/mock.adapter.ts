@@ -1,25 +1,43 @@
 import type {
   IArenaAPI,
   IAuthAPI,
+  ICurationAPI,
   IDictionaryAPI,
+  IGovernanceAPI,
   IMasteryAPI,
+  IMediaAPI,
   IPalabrarioAPI,
   IStudioAPI,
+  MediaCategory,
 } from "@/api/contract"
 import type { ArenaRoomEvent } from "@/api/contract/arena.contract"
 import {
   AccountRole,
   AchievementStatus,
   type AddDeckItemRequest,
+  type AdminOverrideStateRequest,
   CardReviewResult,
+  type ChangePasswordRequest,
   Collection,
   CollectionSearchResult,
+  ContentReport,
   type CreateCollectionRequest,
+  type CreateConceptRequest,
   type CreateDeckRequest,
+  type CreateEditorRequestDTO,
+  type CreateExampleInput,
   type CreateMatchRequest,
+  type CreateReportRequest,
+  type CreateSenseRequest,
+  type CreateTicketRequest,
+  type CreateWordProposalRequest,
   Deck,
   DeckItem,
   DeckSearchResult,
+  EditorRequest,
+  Example,
+  ImageUploadResponse,
+  InvitationTicket,
   MasteryDashboard,
   MasteryStage,
   MatchPackage,
@@ -27,19 +45,34 @@ import {
   MatchSummary,
   PublicMatchItem,
   PublicUserProfile,
+  type RedeemTicketRequest,
   type Region,
-  type SenseDetail,
+  RequestStatus,
+  type ResolveEditorRequestDTO,
+  type ResolveReportRequest,
+  ReviewDecision,
+  SemanticConcept,
+  SenseApprovalVote,
+  SenseDetail,
+  SenseQuorumDetail,
+  SenseQuorumItem,
   type SignInRequest,
   type SignUpRequest,
   StudioDeckSummary,
   type StudyCardItem,
   StudySessionPayload,
   type SubmitReviewRequest,
+  type SubmitVoteRequest,
   type UpdateCollectionRequest,
   type UpdateDeckRequest,
+  type UpdateProfileRequest,
+  type UpdateSenseRequest,
+  type UpdateUserRoleOrStatusRequest,
+  type UpdateWordRequest,
   UserMastery,
   UserProfile,
-  type WordDetail,
+  WordDetail,
+  WordGender,
   WordSearchResult,
   XPTransactionItem,
 } from "@bindings/palabrario/pkg/models/index.js"
@@ -68,6 +101,14 @@ import {
   mockArenaStatsByUser,
   mockUnlockedCodesByUser,
 } from "./fixtures/user.fixture"
+import {
+  mockAdminAccountRecord,
+  mockContentReports,
+  mockEditorRequests,
+  mockInvitationTickets,
+  mockSemanticConcepts,
+  mockSenseQuorumDetails,
+} from "./fixtures/governance.fixture"
 
 const SESSION_KEY = "palabrario_mock_session"
 const MOCK_USERS_KEY = "palabrario_mock_users"
@@ -79,6 +120,16 @@ const MOCK_MASTERY_KEY = "palabrario_mock_mastery"
 const MOCK_XP_LEDGER_KEY = "palabrario_mock_xp_ledger"
 const MOCK_UNLOCKED_ACHIEVEMENTS_KEY = "palabrario_mock_unlocked_achievements"
 const MOCK_MATCH_REPLAYS_KEY = "palabrario_mock_match_replays"
+const MOCK_WORDS_KEY = "palabrario_mock_words"
+const MOCK_CONCEPTS_KEY = "palabrario_mock_concepts"
+const MOCK_SENSE_CONCEPTS_KEY = "palabrario_mock_sense_concepts"
+const MOCK_PROPOSALS_KEY = "palabrario_mock_proposals"
+const MOCK_REPORTS_KEY = "palabrario_mock_reports"
+const MOCK_EDITOR_REQUESTS_KEY = "palabrario_mock_editor_requests"
+const MOCK_TICKETS_KEY = "palabrario_mock_tickets"
+const MOCK_TICKET_REDEMPTIONS_KEY = "palabrario_mock_ticket_redemptions"
+
+const allFixtureAccounts: MockAccountRecord[] = [...mockAccountRecords, mockAdminAccountRecord]
 
 const VALID_DIALECTS = new Set(["MX", "ES", "AR", "CO", "CL", "CU", "CAM", "PAN"])
 const USERNAME_REGEX = /^[a-z0-9][a-z0-9_-]{2,49}$/
@@ -149,9 +200,9 @@ function cloneAccountRecords(records: MockAccountRecord[]): MockAccountRecord[] 
 function readAccountsStorage(): MockAccountRecord[] {
   try {
     const raw = localStorage.getItem(MOCK_USERS_KEY)
-    if (!raw) return cloneAccountRecords(mockAccountRecords)
+    if (!raw) return cloneAccountRecords(allFixtureAccounts)
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return cloneAccountRecords(mockAccountRecords)
+    if (!Array.isArray(parsed)) return cloneAccountRecords(allFixtureAccounts)
 
     const hydrated: MockAccountRecord[] = []
     for (const item of parsed) {
@@ -171,8 +222,8 @@ function readAccountsStorage(): MockAccountRecord[] {
       }
     }
 
-    // Ensure built-in fixture accounts (including suspended fixture) remain available.
-    for (const fixture of mockAccountRecords) {
+    // Ensure built-in fixture accounts (including admin and suspended fixtures) remain available.
+    for (const fixture of allFixtureAccounts) {
       const exists = hydrated.some(
         (candidate) => candidate.user.email.toLowerCase() === fixture.user.email.toLowerCase(),
       )
@@ -186,7 +237,7 @@ function readAccountsStorage(): MockAccountRecord[] {
     }
     return hydrated
   } catch {
-    return cloneAccountRecords(mockAccountRecords)
+    return cloneAccountRecords(allFixtureAccounts)
   }
 }
 
@@ -209,7 +260,173 @@ function requireActiveSession(): UserProfile {
     writeStorage(null)
     throw new Error("This account has been suspended by an administrator.")
   }
-  return session
+  return account ? clone(account.user) : session
+}
+
+function requireRole(user: UserProfile, ...allowed: AccountRole[]): void {
+  if (!allowed.includes(user.role)) {
+    throw new Error("Forbidden: insufficient role permissions for this operation.")
+  }
+}
+
+function readWordsStorage(): WordDetail[] {
+  try {
+    const raw = localStorage.getItem(MOCK_WORDS_KEY)
+    if (!raw) return clone(mockWords)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockWords)
+    return parsed.map((item) => WordDetail.createFrom(item))
+  } catch {
+    return clone(mockWords)
+  }
+}
+
+function writeWordsStorage(words: WordDetail[]): void {
+  try {
+    localStorage.setItem(MOCK_WORDS_KEY, JSON.stringify(words))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readConceptsStorage(): SemanticConcept[] {
+  try {
+    const raw = localStorage.getItem(MOCK_CONCEPTS_KEY)
+    if (!raw) return clone(mockSemanticConcepts)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockSemanticConcepts)
+    return parsed.map((item) => SemanticConcept.createFrom(item))
+  } catch {
+    return clone(mockSemanticConcepts)
+  }
+}
+
+function writeConceptsStorage(concepts: SemanticConcept[]): void {
+  try {
+    localStorage.setItem(MOCK_CONCEPTS_KEY, JSON.stringify(concepts))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readSenseConceptsStorage(): Record<string, number[]> {
+  try {
+    const raw = localStorage.getItem(MOCK_SENSE_CONCEPTS_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    return parsed as Record<string, number[]>
+  } catch {
+    return {}
+  }
+}
+
+function writeSenseConceptsStorage(map: Record<string, number[]>): void {
+  try {
+    localStorage.setItem(MOCK_SENSE_CONCEPTS_KEY, JSON.stringify(map))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readProposalsStorage(): SenseQuorumDetail[] {
+  try {
+    const raw = localStorage.getItem(MOCK_PROPOSALS_KEY)
+    if (!raw) return clone(mockSenseQuorumDetails)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockSenseQuorumDetails)
+    return parsed.map((item) => SenseQuorumDetail.createFrom(item))
+  } catch {
+    return clone(mockSenseQuorumDetails)
+  }
+}
+
+function writeProposalsStorage(proposals: SenseQuorumDetail[]): void {
+  try {
+    localStorage.setItem(MOCK_PROPOSALS_KEY, JSON.stringify(proposals))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readReportsStorage(): ContentReport[] {
+  try {
+    const raw = localStorage.getItem(MOCK_REPORTS_KEY)
+    if (!raw) return clone(mockContentReports)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockContentReports)
+    return parsed.map((item) => ContentReport.createFrom(item))
+  } catch {
+    return clone(mockContentReports)
+  }
+}
+
+function writeReportsStorage(reports: ContentReport[]): void {
+  try {
+    localStorage.setItem(MOCK_REPORTS_KEY, JSON.stringify(reports))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readEditorRequestsStorage(): EditorRequest[] {
+  try {
+    const raw = localStorage.getItem(MOCK_EDITOR_REQUESTS_KEY)
+    if (!raw) return clone(mockEditorRequests)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockEditorRequests)
+    return parsed.map((item) => EditorRequest.createFrom(item))
+  } catch {
+    return clone(mockEditorRequests)
+  }
+}
+
+function writeEditorRequestsStorage(requests: EditorRequest[]): void {
+  try {
+    localStorage.setItem(MOCK_EDITOR_REQUESTS_KEY, JSON.stringify(requests))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readTicketsStorage(): InvitationTicket[] {
+  try {
+    const raw = localStorage.getItem(MOCK_TICKETS_KEY)
+    if (!raw) return clone(mockInvitationTickets)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return clone(mockInvitationTickets)
+    return parsed.map((item) => InvitationTicket.createFrom(item))
+  } catch {
+    return clone(mockInvitationTickets)
+  }
+}
+
+function writeTicketsStorage(tickets: InvitationTicket[]): void {
+  try {
+    localStorage.setItem(MOCK_TICKETS_KEY, JSON.stringify(tickets))
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function readTicketRedemptionsStorage(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(MOCK_TICKET_REDEMPTIONS_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    return parsed as Record<string, string[]>
+  } catch {
+    return {}
+  }
+}
+
+function writeTicketRedemptionsStorage(map: Record<string, string[]>): void {
+  try {
+    localStorage.setItem(MOCK_TICKET_REDEMPTIONS_KEY, JSON.stringify(map))
+  } catch {
+    // Storage unavailable
+  }
 }
 
 function syncUserGamification(updatedUser: UserProfile): void {
@@ -398,7 +615,7 @@ function writeUnlockedAchievementsStorage(
 }
 
 function findSenseById(senseId: number): SenseDetail | null {
-  for (const word of mockWords) {
+  for (const word of readWordsStorage()) {
     const sense = word.senses.find((candidate) => candidate.id_sense === senseId)
     if (sense) return clone(sense)
   }
@@ -743,6 +960,59 @@ class MockAuthAPI implements IAuthAPI {
       created_at: user.created_at,
     })
   }
+
+  async updateProfile(req: UpdateProfileRequest): Promise<UserProfile> {
+    await delay()
+    const session = requireActiveSession()
+    const name = req.name.trim()
+    const nameLen = Array.from(name).length
+    if (nameLen < 2 || nameLen > 100) {
+      throw new Error("Name must be between 2 and 100 characters.")
+    }
+    const anchorDialect = req.anchor_dialect.trim().toUpperCase()
+    if (!VALID_DIALECTS.has(anchorDialect)) {
+      throw new Error("Invalid anchor dialect. Allowed values: MX, ES, AR, CO, CL, CU, CAM, PAN.")
+    }
+
+    const updated = new UserProfile({
+      ...session,
+      name,
+      anchor_dialect: anchorDialect,
+      avatar_url: req.avatar_url !== undefined ? req.avatar_url : session.avatar_url,
+      updated_at: new Date().toISOString(),
+    })
+    syncUserGamification(updated)
+    return clone(updated)
+  }
+
+  async changePassword(req: ChangePasswordRequest): Promise<void> {
+    await delay()
+    const session = requireActiveSession()
+    const accounts = readAccountsStorage()
+    const idx = accounts.findIndex((candidate) => candidate.user.id_user === session.id_user)
+    if (idx === -1) {
+      throw new Error("Account not found.")
+    }
+    if (accounts[idx].password !== req.current_password) {
+      throw new Error("Current password is incorrect.")
+    }
+    const newBytes = utf8Encoder.encode(req.new_password).length
+    if (newBytes < 8) {
+      throw new Error("New password must be at least 8 characters long.")
+    }
+    if (newBytes > 72) {
+      throw new Error("New password must not exceed 72 bytes.")
+    }
+    accounts[idx] = {
+      ...accounts[idx],
+      password: req.new_password,
+      user: new UserProfile({
+        ...accounts[idx].user,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+    writeAccountsStorage(accounts)
+  }
 }
 
 function matchesDialect(word: WordDetail, dialect: string): boolean {
@@ -759,11 +1029,56 @@ function primarySense(word: WordDetail) {
   return word.senses.find((sense) => sense.is_primary) ?? word.senses[0]
 }
 
+function resolveRegionByCode(code: string): Region {
+  const normalized = code.trim().toUpperCase()
+  const match = mockRegions.find((r) => r.code.toUpperCase() === normalized)
+  if (!match) {
+    throw new Error(`Invalid region code: ${code}`)
+  }
+  return clone(match)
+}
+
+function nextWordId(words: WordDetail[]): number {
+  return words.reduce((max, w) => Math.max(max, w.id_word), 100) + 1
+}
+
+function nextSenseId(words: WordDetail[], proposals: SenseQuorumDetail[]): number {
+  let maxId = 200
+  for (const w of words) {
+    for (const s of w.senses) {
+      maxId = Math.max(maxId, s.id_sense)
+    }
+  }
+  for (const p of proposals) {
+    maxId = Math.max(maxId, p.proposal.id_sense)
+  }
+  return maxId + 1
+}
+
+function nextExampleId(words: WordDetail[], proposals: SenseQuorumDetail[]): number {
+  let maxId = 300
+  for (const w of words) {
+    for (const s of w.senses) {
+      for (const e of s.examples) {
+        maxId = Math.max(maxId, e.id_example)
+      }
+    }
+  }
+  for (const p of proposals) {
+    for (const e of p.examples) {
+      maxId = Math.max(maxId, e.id_example)
+    }
+  }
+  return maxId + 1
+}
+
 class MockDictionaryAPI implements IDictionaryAPI {
   async getWordOfTheDay(dialect = ""): Promise<WordDetail | null> {
     await delay()
-    const pool = mockWords.filter((word) => matchesDialect(word, dialect))
-    const candidates = pool.length > 0 ? pool : mockWords
+    const words = readWordsStorage()
+    const pool = words.filter((word) => matchesDialect(word, dialect))
+    const candidates = pool.length > 0 ? pool : words
+    if (candidates.length === 0) return null
     const dayIndex = Math.floor(Date.now() / 86_400_000) % candidates.length
     return clone(candidates[dayIndex])
   }
@@ -774,7 +1089,7 @@ class MockDictionaryAPI implements IDictionaryAPI {
     if (!needle) return []
 
     const results: WordSearchResult[] = []
-    for (const word of mockWords) {
+    for (const word of readWordsStorage()) {
       if (!matchesDialect(word, dialect)) continue
       const lemma = normalize(word.lemma)
       const definitionHit = word.senses.some((sense) =>
@@ -808,13 +1123,527 @@ class MockDictionaryAPI implements IDictionaryAPI {
 
   async getWordById(id: number): Promise<WordDetail | null> {
     await delay()
-    const word = mockWords.find((candidate) => candidate.id_word === id)
+    const word = readWordsStorage().find((candidate) => candidate.id_word === id)
     return word ? clone(word) : null
   }
 
   async listRegions(): Promise<Region[]> {
     await delay()
     return clone(mockRegions)
+  }
+
+  async createWord(req: CreateWordProposalRequest): Promise<WordDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const lemma = req.lemma.trim()
+    const pos = req.part_of_speech.trim()
+    if (!lemma || !pos) {
+      throw new Error("Lemma and part of speech are required.")
+    }
+
+    const words = readWordsStorage()
+    const proposals = readProposalsStorage()
+    const norm = normalize(lemma)
+    let word = words.find(
+      (candidate) =>
+        normalize(candidate.lemma) === norm &&
+        candidate.part_of_speech.toLowerCase() === pos.toLowerCase(),
+    )
+
+    const now = new Date().toISOString()
+    if (!word) {
+      const originRegion = req.origin_region_code
+        ? resolveRegionByCode(req.origin_region_code)
+        : null
+      word = new WordDetail({
+        id_word: nextWordId(words),
+        lemma,
+        normalized_lemma: norm,
+        part_of_speech: pos,
+        gender: req.gender || WordGender.GenderNeutral,
+        etymology: req.etymology ?? null,
+        friendly_blurb: req.friendly_blurb ?? null,
+        image_url: req.image_url ?? null,
+        origin_region: originRegion,
+        senses: [],
+        heteronyms: [],
+        created_at: now,
+        updated_at: now,
+      })
+      words.push(word)
+      writeWordsStorage(words)
+    }
+
+    await this.createSenseInternal(user, word.id_word, req.initial_sense, words, proposals)
+    const updated = words.find((w) => w.id_word === word!.id_word)!
+    return clone(updated)
+  }
+
+  async updateWord(id: number, req: UpdateWordRequest): Promise<WordDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const words = readWordsStorage()
+    const idx = words.findIndex((candidate) => candidate.id_word === id)
+    if (idx === -1) {
+      throw new Error("Word not found.")
+    }
+
+    const existing = words[idx]
+    const lemma = req.lemma.trim() || existing.lemma
+    const originRegion = req.origin_region_code
+      ? resolveRegionByCode(req.origin_region_code)
+      : req.origin_region_code === null
+        ? null
+        : existing.origin_region
+
+    const updated = new WordDetail({
+      ...existing,
+      lemma,
+      normalized_lemma: normalize(lemma),
+      part_of_speech: req.part_of_speech.trim() || existing.part_of_speech,
+      gender: req.gender || existing.gender,
+      etymology: req.etymology !== undefined ? req.etymology : existing.etymology,
+      friendly_blurb:
+        req.friendly_blurb !== undefined ? req.friendly_blurb : existing.friendly_blurb,
+      image_url: req.image_url !== undefined ? req.image_url : existing.image_url,
+      origin_region: originRegion,
+      updated_at: new Date().toISOString(),
+    })
+    words[idx] = updated
+    writeWordsStorage(words)
+    return clone(updated)
+  }
+
+  private async createSenseInternal(
+    user: UserProfile,
+    wordId: number,
+    req: CreateSenseRequest,
+    words: WordDetail[],
+    proposals: SenseQuorumDetail[],
+  ): Promise<SenseDetail> {
+    const word = words.find((w) => w.id_word === wordId)
+    if (!word) {
+      throw new Error("Word not found.")
+    }
+    const region = resolveRegionByCode(req.region_code)
+    const senseId = nextSenseId(words, proposals)
+    let exId = nextExampleId(words, proposals)
+    const examples = (req.examples ?? []).map(
+      (ex) =>
+        new Example({
+          id_example: exId++,
+          id_sense: senseId,
+          sentence: ex.sentence.trim(),
+          source: ex.source ?? null,
+        }),
+    )
+
+    const state = user.role === AccountRole.RoleAdmin ? "APPROVED" : "DRAFT"
+    const sense = new SenseDetail({
+      id_sense: senseId,
+      id_word: wordId,
+      region_code: region.code,
+      region_name: region.name,
+      country_code: region.country_code ?? "",
+      flag_emoji: "",
+      short_definition: req.short_definition.trim(),
+      definition: req.definition.trim(),
+      is_primary: req.is_primary,
+      is_taboo_or_vulgar: req.is_taboo_or_vulgar,
+      cultural_note: req.cultural_note ?? null,
+      image_url: req.image_url ?? null,
+      cefr_level: req.cefr_level || "B1",
+      usage_frequency: req.usage_frequency || "COMMON",
+      state,
+      examples,
+    })
+
+    word.senses.push(sense)
+    word.updated_at = new Date().toISOString()
+    writeWordsStorage(words)
+
+    if (req.concept_ids && req.concept_ids.length > 0) {
+      const senseConcepts = readSenseConceptsStorage()
+      senseConcepts[String(senseId)] = Array.from(new Set(req.concept_ids))
+      writeSenseConceptsStorage(senseConcepts)
+    }
+
+    if (state === "DRAFT") {
+      proposals.unshift(
+        new SenseQuorumDetail({
+          proposal: new SenseQuorumItem({
+            id_sense: senseId,
+            id_word: wordId,
+            lemma: word.lemma,
+            part_of_speech: word.part_of_speech,
+            region_code: region.code,
+            region_name: region.name,
+            flag_emoji: "",
+            short_definition: sense.short_definition,
+            definition: sense.definition,
+            cultural_note: sense.cultural_note,
+            image_url: sense.image_url,
+            cefr_level: sense.cefr_level,
+            usage_frequency: sense.usage_frequency,
+            is_taboo_or_vulgar: sense.is_taboo_or_vulgar,
+            state: "DRAFT",
+            author_id: user.id_user,
+            author_user_name: user.user_name,
+            author_full_name: user.name,
+            approvals_count: 0,
+            required_quorum: 3,
+            created_at: new Date().toISOString(),
+          }),
+          examples: clone(examples),
+          votes: [],
+        }),
+      )
+      writeProposalsStorage(proposals)
+    }
+
+    return clone(sense)
+  }
+
+  async createSense(wordId: number, req: CreateSenseRequest): Promise<SenseDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+    return this.createSenseInternal(
+      user,
+      wordId,
+      req,
+      readWordsStorage(),
+      readProposalsStorage(),
+    )
+  }
+
+  async updateSense(senseId: number, req: UpdateSenseRequest): Promise<SenseDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const words = readWordsStorage()
+    const proposals = readProposalsStorage()
+    const propIdx = proposals.findIndex((p) => p.proposal.id_sense === senseId)
+
+    if (user.role !== AccountRole.RoleAdmin && propIdx !== -1) {
+      const prop = proposals[propIdx].proposal
+      if (prop.author_id !== user.id_user || prop.state !== "DRAFT") {
+        throw new Error(
+          "Forbidden: editors can only update their own DRAFT sense proposals.",
+        )
+      }
+    }
+
+    const region = resolveRegionByCode(req.region_code)
+    let updatedSense: SenseDetail | null = null
+
+    for (const word of words) {
+      const sIdx = word.senses.findIndex((s) => s.id_sense === senseId)
+      if (sIdx !== -1) {
+        const existing = word.senses[sIdx]
+        updatedSense = new SenseDetail({
+          ...existing,
+          region_code: region.code,
+          region_name: region.name,
+          country_code: region.country_code ?? "",
+          flag_emoji: "",
+          short_definition: req.short_definition.trim(),
+          definition: req.definition.trim(),
+          is_primary: req.is_primary,
+          is_taboo_or_vulgar: req.is_taboo_or_vulgar,
+          cultural_note: req.cultural_note ?? null,
+          image_url: req.image_url ?? null,
+          cefr_level: req.cefr_level || existing.cefr_level,
+          usage_frequency: req.usage_frequency || existing.usage_frequency,
+        })
+        word.senses[sIdx] = updatedSense
+        word.updated_at = new Date().toISOString()
+        writeWordsStorage(words)
+        break
+      }
+    }
+
+    if (propIdx !== -1) {
+      const existingProp = proposals[propIdx]
+      existingProp.proposal = new SenseQuorumItem({
+        ...existingProp.proposal,
+        region_code: region.code,
+        region_name: region.name,
+        short_definition: req.short_definition.trim(),
+        definition: req.definition.trim(),
+        is_taboo_or_vulgar: req.is_taboo_or_vulgar,
+        cultural_note: req.cultural_note ?? null,
+        image_url: req.image_url ?? null,
+        cefr_level: req.cefr_level || existingProp.proposal.cefr_level,
+        usage_frequency: req.usage_frequency || existingProp.proposal.usage_frequency,
+      })
+      writeProposalsStorage(proposals)
+      if (!updatedSense) {
+        updatedSense = new SenseDetail({
+          id_sense: existingProp.proposal.id_sense,
+          id_word: existingProp.proposal.id_word,
+          region_code: region.code,
+          region_name: region.name,
+          country_code: region.country_code ?? "",
+          flag_emoji: "",
+          short_definition: existingProp.proposal.short_definition,
+          definition: existingProp.proposal.definition,
+          is_primary: req.is_primary,
+          is_taboo_or_vulgar: existingProp.proposal.is_taboo_or_vulgar,
+          cultural_note: existingProp.proposal.cultural_note,
+          image_url: existingProp.proposal.image_url,
+          cefr_level: existingProp.proposal.cefr_level,
+          usage_frequency: existingProp.proposal.usage_frequency,
+          state: existingProp.proposal.state,
+          examples: clone(existingProp.examples),
+        })
+      }
+    }
+
+    if (!updatedSense) {
+      throw new Error("Sense not found.")
+    }
+    return clone(updatedSense)
+  }
+
+  async deleteSense(senseId: number): Promise<void> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const proposals = readProposalsStorage()
+    const propIdx = proposals.findIndex((p) => p.proposal.id_sense === senseId)
+    if (user.role !== AccountRole.RoleAdmin && propIdx !== -1) {
+      const prop = proposals[propIdx].proposal
+      if (prop.author_id !== user.id_user || prop.state !== "DRAFT") {
+        throw new Error(
+          "Forbidden: editors can only delete their own DRAFT sense proposals.",
+        )
+      }
+    }
+
+    let found = false
+    const words = readWordsStorage()
+    for (const word of words) {
+      const idx = word.senses.findIndex((s) => s.id_sense === senseId)
+      if (idx !== -1) {
+        word.senses.splice(idx, 1)
+        found = true
+        break
+      }
+    }
+    if (found) writeWordsStorage(words)
+
+    if (propIdx !== -1) {
+      proposals.splice(propIdx, 1)
+      writeProposalsStorage(proposals)
+      found = true
+    }
+
+    if (!found) {
+      throw new Error("Sense not found.")
+    }
+  }
+
+  async createExample(senseId: number, req: CreateExampleInput): Promise<Example> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+    if (req.sentence.trim().length < 5) {
+      throw new Error("Example sentence must be at least 5 characters.")
+    }
+
+    const words = readWordsStorage()
+    const proposals = readProposalsStorage()
+    const ex = new Example({
+      id_example: nextExampleId(words, proposals),
+      id_sense: senseId,
+      sentence: req.sentence.trim(),
+      source: req.source ?? null,
+    })
+
+    let attached = false
+    for (const word of words) {
+      const sense = word.senses.find((s) => s.id_sense === senseId)
+      if (sense) {
+        sense.examples.push(ex)
+        writeWordsStorage(words)
+        attached = true
+        break
+      }
+    }
+    const proposal = proposals.find((p) => p.proposal.id_sense === senseId)
+    if (proposal) {
+      proposal.examples.push(ex)
+      writeProposalsStorage(proposals)
+      attached = true
+    }
+    if (!attached) {
+      throw new Error("Sense not found.")
+    }
+    return clone(ex)
+  }
+
+  async updateExample(exampleId: number, req: CreateExampleInput): Promise<Example> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+    if (req.sentence.trim().length < 5) {
+      throw new Error("Example sentence must be at least 5 characters.")
+    }
+
+    let updated: Example | null = null
+    const words = readWordsStorage()
+    for (const word of words) {
+      for (const sense of word.senses) {
+        const ex = sense.examples.find((e) => e.id_example === exampleId)
+        if (ex) {
+          ex.sentence = req.sentence.trim()
+          ex.source = req.source ?? null
+          updated = ex
+          writeWordsStorage(words)
+          break
+        }
+      }
+    }
+    const proposals = readProposalsStorage()
+    for (const p of proposals) {
+      const ex = p.examples.find((e) => e.id_example === exampleId)
+      if (ex) {
+        ex.sentence = req.sentence.trim()
+        ex.source = req.source ?? null
+        updated = ex
+        writeProposalsStorage(proposals)
+        break
+      }
+    }
+    if (!updated) {
+      throw new Error("Example not found.")
+    }
+    return clone(updated)
+  }
+
+  async deleteExample(exampleId: number): Promise<void> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    let removed = false
+    const words = readWordsStorage()
+    for (const word of words) {
+      for (const sense of word.senses) {
+        const idx = sense.examples.findIndex((e) => e.id_example === exampleId)
+        if (idx !== -1) {
+          sense.examples.splice(idx, 1)
+          writeWordsStorage(words)
+          removed = true
+          break
+        }
+      }
+    }
+    const proposals = readProposalsStorage()
+    for (const p of proposals) {
+      const idx = p.examples.findIndex((e) => e.id_example === exampleId)
+      if (idx !== -1) {
+        p.examples.splice(idx, 1)
+        writeProposalsStorage(proposals)
+        removed = true
+        break
+      }
+    }
+    if (!removed) {
+      throw new Error("Example not found.")
+    }
+  }
+
+  async listConcepts(q = ""): Promise<SemanticConcept[]> {
+    await delay()
+    const needle = normalize(q)
+    const concepts = readConceptsStorage()
+    if (!needle) return clone(concepts)
+    return clone(
+      concepts.filter(
+        (c) =>
+          normalize(c.concept_key).includes(needle) ||
+          normalize(c.universal_description).includes(needle),
+      ),
+    )
+  }
+
+  async createConcept(req: CreateConceptRequest): Promise<SemanticConcept> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const key = req.concept_key.trim().toLowerCase()
+    const desc = req.universal_description.trim()
+    if (!key || !desc) {
+      throw new Error("Concept key and universal description are required.")
+    }
+
+    const concepts = readConceptsStorage()
+    if (concepts.some((c) => c.concept_key.toLowerCase() === key)) {
+      throw new Error("A semantic concept with this key already exists.")
+    }
+
+    const nextId = concepts.reduce((max, c) => Math.max(max, c.id_concept), 0) + 1
+    const created = new SemanticConcept({
+      id_concept: nextId,
+      concept_key: key,
+      universal_description: desc,
+      linked_senses_count: 0,
+    })
+    concepts.push(created)
+    writeConceptsStorage(concepts)
+    return clone(created)
+  }
+
+  async linkSenseToConcept(senseId: number, conceptId: number): Promise<void> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const concepts = readConceptsStorage()
+    const concept = concepts.find((c) => c.id_concept === conceptId)
+    if (!concept) {
+      throw new Error("Semantic concept not found.")
+    }
+
+    const map = readSenseConceptsStorage()
+    const key = String(senseId)
+    const existing = map[key] ?? []
+    if (!existing.includes(conceptId)) {
+      map[key] = [...existing, conceptId]
+      writeSenseConceptsStorage(map)
+      concept.linked_senses_count += 1
+      writeConceptsStorage(concepts)
+    }
+  }
+
+  async unlinkSenseFromConcept(senseId: number, conceptId: number): Promise<void> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const map = readSenseConceptsStorage()
+    const key = String(senseId)
+    const existing = map[key] ?? []
+    if (existing.includes(conceptId)) {
+      map[key] = existing.filter((id) => id !== conceptId)
+      writeSenseConceptsStorage(map)
+
+      const concepts = readConceptsStorage()
+      const concept = concepts.find((c) => c.id_concept === conceptId)
+      if (concept && concept.linked_senses_count > 0) {
+        concept.linked_senses_count -= 1
+        writeConceptsStorage(concepts)
+      }
+    }
   }
 }
 
@@ -1949,10 +2778,681 @@ class MockArenaAPI implements IArenaAPI {
   }
 }
 
+class MockCurationAPI implements ICurationAPI {
+  private syncSenseStateInWords(senseId: number, state: string): SenseDetail | null {
+    const words = readWordsStorage()
+    for (const word of words) {
+      const sense = word.senses.find((s) => s.id_sense === senseId)
+      if (sense) {
+        sense.state = state
+        word.updated_at = new Date().toISOString()
+        writeWordsStorage(words)
+        return clone(sense)
+      }
+    }
+    return null
+  }
+
+  async listPendingQueue(region = ""): Promise<SenseQuorumItem[]> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const target = normalize(region)
+    const proposals = readProposalsStorage()
+    return clone(
+      proposals
+        .filter((d) => d.proposal.state === "DRAFT")
+        .filter(
+          (d) =>
+            !target ||
+            normalize(d.proposal.region_code) === target ||
+            normalize(d.proposal.region_name) === target,
+        )
+        .map((d) => d.proposal),
+    )
+  }
+
+  async listMyProposals(state = ""): Promise<SenseQuorumItem[]> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const targetState = state.trim().toUpperCase()
+    const proposals = readProposalsStorage()
+    return clone(
+      proposals
+        .filter((d) => d.proposal.author_id === user.id_user)
+        .filter((d) => !targetState || d.proposal.state.toUpperCase() === targetState)
+        .map((d) => d.proposal),
+    )
+  }
+
+  async getProposalDetail(senseId: number): Promise<SenseQuorumDetail | null> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const detail = readProposalsStorage().find((d) => d.proposal.id_sense === senseId)
+    return detail ? clone(detail) : null
+  }
+
+  async submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const proposals = readProposalsStorage()
+    const idx = proposals.findIndex((d) => d.proposal.id_sense === senseId)
+    if (idx === -1) {
+      throw new Error("Proposal not found.")
+    }
+
+    const detail = proposals[idx]
+    if (detail.proposal.author_id === user.id_user) {
+      throw new Error(
+        "Violación de integridad (RN07): Un editor no puede votar ni aprobar su propia contribución",
+      )
+    }
+
+    if (
+      (req.decision === ReviewDecision.DecisionRequestChanges ||
+        req.decision === ReviewDecision.DecisionReject) &&
+      !req.feedback_notes?.trim()
+    ) {
+      throw new Error(
+        "Feedback notes are required when requesting changes or rejecting a proposal.",
+      )
+    }
+
+    const now = new Date().toISOString()
+    const vote = new SenseApprovalVote({
+      id_sense: senseId,
+      id_editor: user.id_user,
+      editor_user_name: user.user_name,
+      editor_full_name: user.name,
+      editor_dialect: user.anchor_dialect,
+      decision: req.decision,
+      feedback_notes: req.feedback_notes?.trim() || null,
+      approved_at: now,
+    })
+
+    const existingVoteIdx = detail.votes.findIndex((v) => v.id_editor === user.id_user)
+    if (existingVoteIdx !== -1) {
+      detail.votes[existingVoteIdx] = vote
+    } else {
+      detail.votes.push(vote)
+    }
+
+    const approvalsCount = detail.votes.filter(
+      (v) => v.decision === ReviewDecision.DecisionApprove,
+    ).length
+    detail.proposal.approvals_count = approvalsCount
+
+    if (approvalsCount >= 3 && detail.proposal.state === "DRAFT") {
+      detail.proposal.state = "APPROVED"
+      this.syncSenseStateInWords(senseId, "APPROVED")
+    }
+
+    proposals[idx] = detail
+    writeProposalsStorage(proposals)
+    return clone(detail)
+  }
+
+  async adminOverrideState(
+    senseId: number,
+    req: AdminOverrideStateRequest,
+  ): Promise<SenseDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleAdmin)
+
+    const targetState = req.state.trim().toUpperCase()
+    if (targetState !== "APPROVED" && targetState !== "HIDDEN") {
+      throw new Error("Invalid state override; expected 'APPROVED' or 'HIDDEN'.")
+    }
+
+    const proposals = readProposalsStorage()
+    const prop = proposals.find((d) => d.proposal.id_sense === senseId)
+    if (prop) {
+      prop.proposal.state = targetState
+      writeProposalsStorage(proposals)
+    }
+
+    const updatedSense = this.syncSenseStateInWords(senseId, targetState)
+    if (updatedSense) {
+      return updatedSense
+    }
+
+    if (prop) {
+      return new SenseDetail({
+        id_sense: prop.proposal.id_sense,
+        id_word: prop.proposal.id_word,
+        region_code: prop.proposal.region_code,
+        region_name: prop.proposal.region_name,
+        country_code: prop.proposal.region_code.length === 2 ? prop.proposal.region_code : "",
+        flag_emoji: "",
+        short_definition: prop.proposal.short_definition,
+        definition: prop.proposal.definition,
+        is_primary: false,
+        is_taboo_or_vulgar: prop.proposal.is_taboo_or_vulgar,
+        cultural_note: prop.proposal.cultural_note,
+        image_url: prop.proposal.image_url,
+        cefr_level: prop.proposal.cefr_level,
+        usage_frequency: prop.proposal.usage_frequency,
+        state: targetState,
+        examples: clone(prop.examples),
+      })
+    }
+
+    throw new Error("Sense not found.")
+  }
+
+  async createReport(req: CreateReportRequest): Promise<ContentReport> {
+    await delay()
+    const user = requireActiveSession()
+    const details = req.details.trim()
+    if (details.length < 10) {
+      throw new Error("Report details must be at least 10 characters.")
+    }
+
+    let preview = `${req.target_type}`
+    if (req.id_sense) {
+      const sense = findSenseById(req.id_sense)
+      if (sense) {
+        preview = `${sense.short_definition} (${sense.region_name})`
+      }
+    } else if (req.id_word) {
+      const word = readWordsStorage().find((w) => w.id_word === req.id_word)
+      if (word) preview = word.lemma
+    }
+
+    const report = new ContentReport({
+      id_report: crypto.randomUUID(),
+      id_reporter: user.id_user,
+      reporter_user_name: user.user_name,
+      target_type: req.target_type,
+      id_word: req.id_word ?? null,
+      id_sense: req.id_sense ?? null,
+      id_example: req.id_example ?? null,
+      target_preview: preview,
+      reason: req.reason,
+      details,
+      status: "PENDING",
+      resolved_by: null,
+      resolution_notes: null,
+      created_at: new Date().toISOString(),
+      resolved_at: null,
+    })
+
+    const reports = readReportsStorage()
+    reports.unshift(report)
+    writeReportsStorage(reports)
+    return clone(report)
+  }
+
+  async listReports(status = ""): Promise<ContentReport[]> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleAdmin)
+
+    const targetStatus = status.trim().toUpperCase()
+    const reports = readReportsStorage()
+    return clone(
+      targetStatus
+        ? reports.filter((r) => r.status.toUpperCase() === targetStatus)
+        : reports,
+    )
+  }
+
+  async resolveReport(
+    reportId: string,
+    req: ResolveReportRequest,
+  ): Promise<ContentReport> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleAdmin)
+
+    const reports = readReportsStorage()
+    const idx = reports.findIndex((r) => r.id_report === reportId)
+    if (idx === -1) {
+      throw new Error("Content report not found.")
+    }
+
+    const report = reports[idx]
+    if (report.status !== "PENDING") {
+      throw new Error("Conflict: this content report has already been resolved.")
+    }
+
+    const targetStatus = req.status.trim().toUpperCase()
+    if (
+      targetStatus !== "RESOLVED_HIDDEN" &&
+      targetStatus !== "RESOLVED_AMENDED" &&
+      targetStatus !== "DISMISSED"
+    ) {
+      throw new Error("Invalid report resolution status.")
+    }
+
+    const updated = new ContentReport({
+      ...report,
+      status: targetStatus,
+      resolved_by: user.id_user,
+      resolution_notes: req.resolution_notes?.trim() || null,
+      resolved_at: new Date().toISOString(),
+    })
+    reports[idx] = updated
+    writeReportsStorage(reports)
+
+    if (targetStatus === "RESOLVED_HIDDEN" && updated.id_sense) {
+      this.syncSenseStateInWords(updated.id_sense, "HIDDEN")
+    }
+
+    return clone(updated)
+  }
+}
+
+class MockGovernanceAPI implements IGovernanceAPI {
+  async redeemInvitationTicket(req: RedeemTicketRequest): Promise<UserProfile> {
+    await delay()
+    const user = requireActiveSession()
+    const code = req.code.trim().toUpperCase()
+    if (!code) {
+      throw new Error("Invitation ticket code is required.")
+    }
+
+    const tickets = readTicketsStorage()
+    const idx = tickets.findIndex((t) => t.code.toUpperCase() === code)
+    if (idx === -1) {
+      throw new Error("Invitation ticket not found.")
+    }
+
+    const ticket = tickets[idx]
+    if (!ticket.is_active) {
+      throw new Error("Conflict: this invitation ticket has been revoked.")
+    }
+    if (ticket.expires_at && Date.parse(ticket.expires_at) <= Date.now()) {
+      throw new Error("Conflict: this invitation ticket has expired.")
+    }
+    if (ticket.current_uses >= ticket.max_uses) {
+      throw new Error("Conflict: this invitation ticket has reached its maximum uses.")
+    }
+
+    const redemptions = readTicketRedemptionsStorage()
+    const redeemedBy = redemptions[ticket.id_ticket] ?? []
+    if (redeemedBy.includes(user.id_user)) {
+      throw new Error("Conflict: you have already redeemed this invitation ticket.")
+    }
+
+    ticket.current_uses += 1
+    tickets[idx] = ticket
+    writeTicketsStorage(tickets)
+
+    redemptions[ticket.id_ticket] = [...redeemedBy, user.id_user]
+    writeTicketRedemptionsStorage(redemptions)
+
+    let updatedUser = clone(user)
+    if (
+      ticket.granted_role === AccountRole.RoleEditor &&
+      user.role === AccountRole.RoleLearner
+    ) {
+      updatedUser = new UserProfile({
+        ...user,
+        role: AccountRole.RoleEditor,
+        updated_at: new Date().toISOString(),
+      })
+      syncUserGamification(updatedUser)
+    }
+
+    return clone(updatedUser)
+  }
+
+  async createEditorRequest(req: CreateEditorRequestDTO): Promise<EditorRequest> {
+    await delay()
+    const user = requireActiveSession()
+    if (user.role === AccountRole.RoleEditor || user.role === AccountRole.RoleAdmin) {
+      throw new Error(
+        "ALREADY_PRIVILEGED: User already has the Editor or Administrator role.",
+      )
+    }
+
+    const institution = req.institution_name.trim()
+    const justification = req.justification.trim()
+    if (institution.length < 3 || institution.length > 150) {
+      throw new Error("Institution name must be between 3 and 150 characters.")
+    }
+    if (justification.length < 20) {
+      throw new Error("Justification must be at least 20 characters.")
+    }
+
+    const requests = readEditorRequestsStorage()
+    const hasPending = requests.some(
+      (r) => r.id_user === user.id_user && r.status === RequestStatus.RequestPending,
+    )
+    if (hasPending) {
+      throw new Error("RN02: You already have a pending promotion request.")
+    }
+
+    const created = new EditorRequest({
+      id_request: crypto.randomUUID(),
+      id_user: user.id_user,
+      user_name: user.user_name,
+      user_full_name: user.name,
+      user_email: user.email,
+      institution_name: institution,
+      justification,
+      credentials_url: req.credentials_url ?? null,
+      status: RequestStatus.RequestPending,
+      reviewed_by: null,
+      review_notes: null,
+      created_at: new Date().toISOString(),
+      resolved_at: null,
+    })
+
+    requests.unshift(created)
+    writeEditorRequestsStorage(requests)
+    return clone(created)
+  }
+
+  async listMyEditorRequests(): Promise<EditorRequest[]> {
+    await delay()
+    const user = requireActiveSession()
+    return clone(
+      readEditorRequestsStorage().filter((r) => r.id_user === user.id_user),
+    )
+  }
+
+  async listEditorRequests(status = ""): Promise<EditorRequest[]> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleAdmin)
+
+    const targetStatus = status.trim().toUpperCase()
+    const requests = readEditorRequestsStorage()
+    return clone(
+      targetStatus
+        ? requests.filter((r) => r.status.toUpperCase() === targetStatus)
+        : requests,
+    )
+  }
+
+  async resolveEditorRequest(
+    id: string,
+    req: ResolveEditorRequestDTO,
+  ): Promise<EditorRequest> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    const requests = readEditorRequestsStorage()
+    const idx = requests.findIndex((r) => r.id_request === id)
+    if (idx === -1) {
+      throw new Error("Editor promotion request not found.")
+    }
+
+    const existing = requests[idx]
+    if (existing.status !== RequestStatus.RequestPending) {
+      throw new Error("Conflict: this editor request has already been resolved.")
+    }
+
+    if (
+      req.status !== RequestStatus.RequestApproved &&
+      req.status !== RequestStatus.RequestRejected
+    ) {
+      throw new Error("Invalid resolution status; expected APPROVED or REJECTED.")
+    }
+
+    const resolved = new EditorRequest({
+      ...existing,
+      status: req.status,
+      reviewed_by: admin.id_user,
+      review_notes: req.review_notes?.trim() || null,
+      resolved_at: new Date().toISOString(),
+    })
+    requests[idx] = resolved
+    writeEditorRequestsStorage(requests)
+
+    if (req.status === RequestStatus.RequestApproved) {
+      const accounts = readAccountsStorage()
+      const accIdx = accounts.findIndex((a) => a.user.id_user === existing.id_user)
+      if (accIdx !== -1 && accounts[accIdx].user.role === AccountRole.RoleLearner) {
+        const promotedUser = new UserProfile({
+          ...accounts[accIdx].user,
+          role: AccountRole.RoleEditor,
+          updated_at: new Date().toISOString(),
+        })
+        accounts[accIdx] = {
+          ...accounts[accIdx],
+          user: promotedUser,
+        }
+        writeAccountsStorage(accounts)
+        const session = readStorage()
+        if (session?.id_user === promotedUser.id_user) {
+          writeStorage(promotedUser)
+        }
+      }
+    }
+
+    return clone(resolved)
+  }
+
+  async createInvitationTicket(req: CreateTicketRequest): Promise<InvitationTicket> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    if (!req.max_uses || req.max_uses < 1) {
+      throw new Error("max_uses must be at least 1.")
+    }
+
+    const rawCode =
+      req.code?.trim().toUpperCase() ||
+      `PAL-${Math.random().toString(36).slice(2, 6).toUpperCase()}-2026`
+
+    const tickets = readTicketsStorage()
+    if (tickets.some((t) => t.code.toUpperCase() === rawCode)) {
+      throw new Error("Conflict: an invitation ticket with this code already exists.")
+    }
+
+    const ticket = new InvitationTicket({
+      id_ticket: crypto.randomUUID(),
+      code: rawCode,
+      created_by: admin.id_user,
+      granted_role: req.granted_role || AccountRole.RoleLearner,
+      institution_name: req.institution_name?.trim() || null,
+      max_uses: req.max_uses,
+      current_uses: 0,
+      is_active: true,
+      expires_at: req.expires_at ?? null,
+      created_at: new Date().toISOString(),
+    })
+
+    tickets.unshift(ticket)
+    writeTicketsStorage(tickets)
+    return clone(ticket)
+  }
+
+  async listInvitationTickets(activeOnly = false): Promise<InvitationTicket[]> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    const nowMs = Date.now()
+    const tickets = readTicketsStorage()
+    if (!activeOnly) return clone(tickets)
+
+    return clone(
+      tickets.filter(
+        (t) =>
+          t.is_active &&
+          t.current_uses < t.max_uses &&
+          (!t.expires_at || Date.parse(t.expires_at) > nowMs),
+      ),
+    )
+  }
+
+  async revokeInvitationTicket(id: string): Promise<void> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    const tickets = readTicketsStorage()
+    const idx = tickets.findIndex((t) => t.id_ticket === id)
+    if (idx === -1) {
+      throw new Error("Invitation ticket not found.")
+    }
+
+    tickets[idx] = new InvitationTicket({
+      ...tickets[idx],
+      is_active: false,
+    })
+    writeTicketsStorage(tickets)
+  }
+
+  async listUsers(
+    q = "",
+    role = "",
+    limit = 20,
+    offset = 0,
+  ): Promise<UserProfile[]> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    const needle = normalize(q)
+    const targetRole = role.trim().toUpperCase()
+    const accounts = readAccountsStorage()
+    const filtered = accounts
+      .map((a) => a.user)
+      .filter((u) => !targetRole || u.role.toUpperCase() === targetRole)
+      .filter(
+        (u) =>
+          !needle ||
+          normalize(u.name).includes(needle) ||
+          normalize(u.user_name).includes(needle) ||
+          normalize(u.email).includes(needle),
+      )
+
+    const safeOffset = Math.max(0, offset || 0)
+    const safeLimit = Math.max(1, Math.min(100, limit || 20))
+    return clone(filtered.slice(safeOffset, safeOffset + safeLimit))
+  }
+
+  async updateUserRoleOrStatus(
+    id: string,
+    req: UpdateUserRoleOrStatusRequest,
+  ): Promise<UserProfile> {
+    await delay()
+    const admin = requireActiveSession()
+    requireRole(admin, AccountRole.RoleAdmin)
+
+    const accounts = readAccountsStorage()
+    const idx = accounts.findIndex((a) => a.user.id_user === id)
+    if (idx === -1) {
+      throw new Error("User not found.")
+    }
+
+    const target = accounts[idx]
+    const isCurrentlyActiveAdmin =
+      target.is_active && target.user.role === AccountRole.RoleAdmin
+    const demotingAdmin =
+      req.role !== undefined &&
+      req.role !== null &&
+      req.role !== AccountRole.RoleAdmin
+    const deactivatingAdmin = req.is_active === false
+
+    if (isCurrentlyActiveAdmin && (demotingAdmin || deactivatingAdmin)) {
+      const activeAdminsCount = accounts.filter(
+        (a) => a.is_active && a.user.role === AccountRole.RoleAdmin,
+      ).length
+      if (activeAdminsCount <= 1) {
+        throw new Error(
+          "LAST_ADMIN_PROTECTED: Cannot demote or deactivate the only active administrator.",
+        )
+      }
+    }
+
+    const updatedUser = new UserProfile({
+      ...target.user,
+      role: req.role ?? target.user.role,
+      updated_at: new Date().toISOString(),
+    })
+    const updatedActive =
+      req.is_active !== undefined && req.is_active !== null
+        ? req.is_active
+        : target.is_active
+
+    accounts[idx] = {
+      ...target,
+      user: updatedUser,
+      is_active: updatedActive,
+    }
+    writeAccountsStorage(accounts)
+
+    const session = readStorage()
+    if (session?.id_user === updatedUser.id_user) {
+      if (!updatedActive) {
+        writeStorage(null)
+      } else {
+        writeStorage(updatedUser)
+      }
+    }
+
+    return clone(updatedUser)
+  }
+}
+
+class MockMediaAPI implements IMediaAPI {
+  async uploadImage(
+    category: MediaCategory,
+    filename: string,
+    bytes: number[],
+  ): Promise<ImageUploadResponse> {
+    await delay()
+    requireActiveSession()
+
+    if (!["avatar", "credentials", "word", "sense"].includes(category)) {
+      throw new Error("invalid category; must be 'avatar', 'credentials', 'word', or 'sense'")
+    }
+    if (!bytes || bytes.length === 0) {
+      throw new Error("Image file cannot be empty.")
+    }
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw new Error("Image file exceeds 5 MB limit.")
+    }
+
+    const lowerName = filename.toLowerCase()
+    const mimeType = lowerName.endsWith(".png")
+      ? "image/png"
+      : lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")
+        ? "image/jpeg"
+        : "image/webp"
+
+    const uint8 = new Uint8Array(bytes)
+    const chunkSize = 0x8000
+    let binary = ""
+    for (let i = 0; i < uint8.length; i += chunkSize) {
+      const slice = uint8.subarray(i, i + chunkSize)
+      binary += String.fromCharCode(...slice)
+    }
+    const dataUrl = `data:${mimeType};base64,${btoa(binary)}`
+
+    return new ImageUploadResponse({
+      url: dataUrl,
+      category,
+      mime_type: mimeType,
+      size: bytes.length,
+      bytes: bytes.length,
+    })
+  }
+}
+
 export class MockAdapter implements IPalabrarioAPI {
   readonly arena = new MockArenaAPI()
   readonly auth = new MockAuthAPI()
+  readonly curation = new MockCurationAPI()
   readonly dictionary = new MockDictionaryAPI()
+  readonly governance = new MockGovernanceAPI()
   readonly mastery = new MockMasteryAPI()
+  readonly media = new MockMediaAPI()
   readonly studio = new MockStudioAPI()
 }

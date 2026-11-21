@@ -2,9 +2,11 @@ import type { IAuthAPI } from "@/api/contract/auth.contract"
 import { isWailsRuntime } from "@/api/config"
 import * as Wails from "@bindings/palabrario/app/app.js"
 import type {
+  ChangePasswordRequest,
   PublicUserProfile,
   SignInRequest,
   SignUpRequest,
+  UpdateProfileRequest,
   UserProfile,
 } from "@bindings/palabrario/pkg/models/index.js"
 import { Events } from "@wailsio/runtime"
@@ -49,6 +51,18 @@ export class WailsAuthAdapter implements IAuthAPI {
       }
       throw err
     }
+  }
+
+  async updateProfile(req: UpdateProfileRequest): Promise<UserProfile> {
+    const user = await Wails.UpdateProfile(req)
+    if (!user) {
+      throw new Error("Could not update profile.")
+    }
+    return user
+  }
+
+  async changePassword(req: ChangePasswordRequest): Promise<void> {
+    await Wails.ChangePassword(req)
   }
 
   onSessionExpired(callback: (reason: string) => void): () => void {
