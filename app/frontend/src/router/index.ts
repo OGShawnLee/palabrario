@@ -161,6 +161,16 @@ const router = createRouter({
           },
         },
         {
+          path: "admin",
+          name: "admin",
+          component: () => import("@/views/AdminView.vue"),
+          meta: {
+            requiresAuth: true,
+            allowedRoles: [AccountRole.RoleAdmin],
+            breadcrumb: [{ label: "Home", to: "/" }, { label: "Admin" }],
+          },
+        },
+        {
           path: "settings",
           name: "settings",
           component: () => import("@/views/SettingsView.vue"),

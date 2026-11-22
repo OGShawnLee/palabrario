@@ -54,12 +54,12 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/045-build-arena-live-room-route/` (`completed`): registered `/arena/room/:roomCode` (`requiresAuth`), auth-gated `/arena` & `JoinMatchDialog` into live rooms, and built `ArenaRoomView.vue` + `ArenaRoomLobby`, `ArenaQuestionStage` (`1–4` keys + `WORD_TO_IMAGE`), `ArenaRoundResult`, and `ArenaPodium` (`MatchReplayDialog` handoff) with post-`PODIUM` socket-close guard; passed `wails3 task check` (`0`).
 - [x] `.tickets/047-governance-curation-media-contracts-and-mock-parity/` (`completed`): added `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI`, `IAuthAPI` profile/password, and `IDictionaryAPI` authoring/concepts across contracts, `WailsAdapter`, and stateful `MockAdapter` (`RN02`, `RN06`–`RN08`, `LAST_ADMIN_PROTECTED`), added `app_governance_test.go` (`19/19` `-race`), updated `.routing/API.md`, and passed `wails3 task check` (`0`).
 - [x] `.tickets/048-build-editor-workspace-and-role-guards/` (`completed`): added `meta.allowedRoles` guard, role-gated `TopBar` links, `/editor` (`EditorView.vue`, `ProposalReviewDialog.vue`, 3-step `LexiconProposalForm.vue` with `field-sizing: content`), and mock proposal/dictionary sync parity; verified via `wails3 task check` (`0`) and live browser checks.
+- [x] `.tickets/049-build-admin-governance-console/` (`completed`): registered `/admin` (`ADMIN` only) and built `AdminView.vue`, `AdminReportsTab.vue`, `AdminEditorRequestsTab.vue`, `AdminUsersTab.vue` (`LAST_ADMIN_PROTECTED`), and `AdminTicketsTab.vue`; verified via `wails3 task check` (`0`) and live browser checks.
 
 ## In progress
 
 ## Draft tickets
 - [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
-- [ ] `.tickets/049-build-admin-governance-console/` (`draft`): register `/admin` (`ADMIN` only) and build `AdminView.vue` (Reports, Editor Requests, Users & Access, Invitation Tickets).
 - [ ] `.tickets/050-build-settings-and-learner-governance-flows/` (`draft`): build `/settings` (`SettingsView.vue`: profile/avatar, dialect, password, ticket redemption, editor application) and wire `ReportContentDialog.vue` in `WordOfTheDayCard.vue`.
 - [ ] `.tickets/051-verify-and-review-governance-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Editor, Admin & Settings suite (`047`–`050`).
 
