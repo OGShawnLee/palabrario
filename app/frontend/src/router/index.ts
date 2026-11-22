@@ -174,7 +174,10 @@ const router = createRouter({
           path: "settings",
           name: "settings",
           component: () => import("@/views/SettingsView.vue"),
-          meta: { requiresAuth: true },
+          meta: {
+            requiresAuth: true,
+            breadcrumb: [{ label: "Home", to: "/" }, { label: "Settings" }],
+          },
         },
       ],
     },

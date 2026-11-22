@@ -23,7 +23,7 @@ Canonical inventory of active and planned routes in app/. Read this file only wh
 | `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | requireAuth | built | 038 |
 | `/editor` | `editor` | `views/EditorView.vue` | `app` | requireAuth (`EDITOR` / `ADMIN`) | built | 048 |
 | `/admin` | `admin` | `views/AdminView.vue` | `app` | requireAuth (`ADMIN`) | built | 049 |
-| `/settings` | `settings` | `views/SettingsView.vue` | `app` | requireAuth | placeholder | 007, 033 |
+| `/settings` | `settings` | `views/SettingsView.vue` | `app` | requireAuth | built | 007, 033, 050 |
 | `/u/:username` | `profile` | `views/ProfileView.vue` | `app` | public | built | 026, 033, 041 |
 
 ## Layouts

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router"
+import ReportContentDialog from "@/components/dictionary/ReportContentDialog.vue"
 import AddToDeckModal from "@/components/studio/AddToDeckModal.vue"
 import { useAuth } from "@/composables/useAuth"
 import type {
@@ -36,13 +37,58 @@ const { isAuthenticated } = useAuth()
 const selectedSense = ref<SenseDetail | null>(null)
 const isAddModalOpen = ref(false)
 
+const isReportModalOpen = ref(false)
+const reportTarget = ref<{
+  targetType: "WORD" | "SENSE"
+  wordId: number | null
+  senseId: number | null
+  targetLabel: string
+}>({
+  targetType: "WORD",
+  wordId: null,
+  senseId: null,
+  targetLabel: "",
+})
+
+function redirectToSignIn() {
+  void router.push({ name: "sign-in", query: { redirect: route.fullPath } })
+}
+
 function handleAddToStudio(sense: SenseDetail) {
   if (!isAuthenticated.value) {
-    void router.push({ name: "sign-in", query: { redirect: route.fullPath } })
+    redirectToSignIn()
     return
   }
   selectedSense.value = sense
   isAddModalOpen.value = true
+}
+
+function handleReportSense(sense: SenseDetail) {
+  if (!isAuthenticated.value) {
+    redirectToSignIn()
+    return
+  }
+  reportTarget.value = {
+    targetType: "SENSE",
+    wordId: props.word.id_word,
+    senseId: sense.id_sense,
+    targetLabel: `${props.word.lemma} (${sense.region_name}) — ${sense.short_definition}`,
+  }
+  isReportModalOpen.value = true
+}
+
+function handleReportWord() {
+  if (!isAuthenticated.value) {
+    redirectToSignIn()
+    return
+  }
+  reportTarget.value = {
+    targetType: "WORD",
+    wordId: props.word.id_word,
+    senseId: null,
+    targetLabel: `${props.word.lemma} (${props.word.part_of_speech})`,
+  }
+  isReportModalOpen.value = true
 }
 
 const groups = computed<HeteronymGroup[]>(() => {
@@ -149,7 +195,13 @@ function formatFrequency(frequency: string, regionName?: string): string {
           >
             Add to Studio
           </button>
-          <button type="button" class="button-side button--small">Report Sense</button>
+          <button
+            type="button"
+            class="button-side button--small cursor-pointer"
+            @click="handleReportSense(sense)"
+          >
+            Report Sense
+          </button>
         </div>
       </article>
     </div>
@@ -179,7 +231,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
 
     <!-- Action Footer -->
     <div class="flex flex-wrap items-center gap-4 pt-6 border-t border-light">
-      <button type="button" class="button-side">
+      <button type="button" class="button-side cursor-pointer" @click="handleReportWord">
         Report Word
       </button>
       <RouterLink
@@ -204,6 +256,14 @@ function formatFrequency(frequency: string, regionName?: string): string {
       v-model:open="isAddModalOpen"
       :sense="selectedSense"
       :lemma="word.lemma"
+    />
+
+    <ReportContentDialog
+      v-model:open="isReportModalOpen"
+      :target-type="reportTarget.targetType"
+      :word-id="reportTarget.wordId"
+      :sense-id="reportTarget.senseId"
+      :target-label="reportTarget.targetLabel"
     />
   </div>
 </template>
