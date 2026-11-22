@@ -57,11 +57,11 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/049-build-admin-governance-console/` (`completed`): registered `/admin` (`ADMIN` only) and built `AdminView.vue`, `AdminReportsTab.vue`, `AdminEditorRequestsTab.vue`, `AdminUsersTab.vue` (`LAST_ADMIN_PROTECTED`), and `AdminTicketsTab.vue`; verified via `wails3 task check` (`0`) and live browser checks.
 - [x] `.tickets/050-build-settings-and-learner-governance-flows/` (`completed`): replaced `/settings` placeholder with `SettingsView.vue` (profile/avatar, anchor dialect, password, `CU04` ticket redemption, `CU02`/`RN02` editor application) and wired `ReportContentDialog.vue` in `WordOfTheDayCard.vue`; verified via `wails3 task check` (`0`) and live browser checks.
 - [x] `.tickets/051-verify-and-review-governance-flows/` (`completed`): read-only Reviewer gate `APPROVED` in `review.md` for `047`–`050`; verified `app` `-race` (`19/19`), `core-service` `-race` vs. `:5433`, `wails3 task check` (`0`), RBAC, and `DESIGN.md` ground rules (4 non-blocking notes captured in `052`).
+- [x] `.tickets/046-verify-and-review-arena-flows/` (`completed`): read-only Reviewer & `ui-ux-audit` gate for Arena (`019`, `044`, `045`) — `app` `-race`, `realtime-service` `-race`, `wails3 task check` (`0`), and all static/WS/UI audits passed with zero code defects (`:5433` DB timeout waived by user).
 
 ## In progress
 
 ## Draft tickets
-- [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
 - [ ] `.tickets/052-polish-governance-media-and-credentials/` (`draft`): align `credentials_url` validation (`RN12`), support `data:image/` credential previews in `AdminEditorRequestsTab.vue`, and check 5 MB file size pre-read in `LexiconProposalForm.vue`.
 
 ## Deferred tickets (Spaced Repetition Redesign)
