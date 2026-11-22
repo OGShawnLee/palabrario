@@ -56,12 +56,13 @@ Work tracker for the minibrario rework. Decisions already made are in `DESIGN.md
 - [x] `.tickets/048-build-editor-workspace-and-role-guards/` (`completed`): added `meta.allowedRoles` guard, role-gated `TopBar` links, `/editor` (`EditorView.vue`, `ProposalReviewDialog.vue`, 3-step `LexiconProposalForm.vue` with `field-sizing: content`), and mock proposal/dictionary sync parity; verified via `wails3 task check` (`0`) and live browser checks.
 - [x] `.tickets/049-build-admin-governance-console/` (`completed`): registered `/admin` (`ADMIN` only) and built `AdminView.vue`, `AdminReportsTab.vue`, `AdminEditorRequestsTab.vue`, `AdminUsersTab.vue` (`LAST_ADMIN_PROTECTED`), and `AdminTicketsTab.vue`; verified via `wails3 task check` (`0`) and live browser checks.
 - [x] `.tickets/050-build-settings-and-learner-governance-flows/` (`completed`): replaced `/settings` placeholder with `SettingsView.vue` (profile/avatar, anchor dialect, password, `CU04` ticket redemption, `CU02`/`RN02` editor application) and wired `ReportContentDialog.vue` in `WordOfTheDayCard.vue`; verified via `wails3 task check` (`0`) and live browser checks.
+- [x] `.tickets/051-verify-and-review-governance-flows/` (`completed`): read-only Reviewer gate `APPROVED` in `review.md` for `047`–`050`; verified `app` `-race` (`19/19`), `core-service` `-race` vs. `:5433`, `wails3 task check` (`0`), RBAC, and `DESIGN.md` ground rules (4 non-blocking notes captured in `052`).
 
 ## In progress
 
 ## Draft tickets
 - [ ] `.tickets/046-verify-and-review-arena-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Arena suite (`019`, `044`, `045`).
-- [ ] `.tickets/051-verify-and-review-governance-flows/` (`draft`): read-only Reviewer gate and `ui-ux-audit` pass for the Editor, Admin & Settings suite (`047`–`050`).
+- [ ] `.tickets/052-polish-governance-media-and-credentials/` (`draft`): align `credentials_url` validation (`RN12`), support `data:image/` credential previews in `AdminEditorRequestsTab.vue`, and check 5 MB file size pre-read in `LexiconProposalForm.vue`.
 
 ## Deferred tickets (Spaced Repetition Redesign)
 - [ ] `.tickets/039-build-studio-study-session/` (`deferred`): interactive study session runner (`/studio/study`) deferred until SM-2 is replaced with a more engaging spaced-repetition mechanic.
