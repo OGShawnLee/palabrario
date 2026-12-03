@@ -1,50 +1,36 @@
 # CONTEXT
 
-Central routing directory for all agents. Read this first.
+Central routing index for all Palabrario agents. Read this first.
 
-## Files
-- [DESIGN.md](DESIGN.md): monochrome design decisions (shape, color, type, buttons, fields).
-- [PROGRESS.md](PROGRESS.md): pending work, next steps, and open design gaps.
-- [DOMAIN.md](DOMAIN.md): domain service dispatcher and index. Directs to the modular `*_service.md` files in [services/](services/).
-- [INFRASTRUCTURE.md](INFRASTRUCTURE.md): deployment, ports, Docker/Vagrant setup, and testing architecture.
-- [ROUTES.md](ROUTES.md): route table, layouts, and access rules. Read only when a ticket touches a route.
-- [API.md](API.md): frontend API layer, adapter contracts, static mock strategy, and runtime switching.
+## Routing Map
+- [PROGRESS.md](PROGRESS.md): active work, draft/deferred tickets, completed milestone index, and open gaps.
+- [DESIGN.md](DESIGN.md): monochrome visual tokens, typography, and UnoCSS shortcut specs. Read when touching UI.
+- [ROUTES.md](ROUTES.md): canonical route inventory, layouts, and navigation/role guards. Read when touching routes.
+- [API.md](API.md): frontend API adapters (`WailsAdapter`, `HTTPAdapter`, `MockAdapter`), sync rules, and contract invariants. Read when touching `app/frontend/src/api/` or views calling `api.*`.
+- [DOMAIN.md](DOMAIN.md): bounded-context dispatcher, `RN01–RN13` index, contract-first rules, and error-to-HTTP mapping. Open only the specific [`services/*_service.md`](services/) file(s) a ticket needs.
+- [INFRASTRUCTURE.md](INFRASTRUCTURE.md): ports, Vagrant/Docker setup, `sqlc`, testing (`:5433` RAM DB, `bun test`, `wails3 task check`), LAN mobile dev, and iOS CI.
 
-## Project
-- **Palabrario:** a Spanish vocabulary platform with a curated dictionary, SM-2 spaced repetition study, and real-time multiplayer arenas.
-- **Current branch `minibrario`:** a reduced-scope rework of the frontend. The backend is not modified.
-- Domain reference: [DOMAIN.md](DOMAIN.md) (read when a route needs domain context).
-- **Later, off scope:** an Astro website that will use an updated [packages/ui](../packages/ui) and a Bun monorepo setup. Not part of the current work.
+## Project & Stack
+- **Palabrario:** Pan-Hispanic Spanish vocabulary platform featuring a dialectal dictionary, personal Studio (decks & collections), real-time multiplayer Arena, editorial curation quorum, and institutional governance.
+- **Branch:** `main` (all 19 canonical routes built; active work is polish, mobile/iOS refinement, and the deferred spaced-repetition redesign).
+- **Backend (Go 1.24 monorepo):** Chi v5, `sqlc`, `pgxpool/v5`, PostgreSQL 17. Services: [`core-service/`](../core-service) (`:8000`), [`realtime-service/`](../realtime-service) (`:8001`), [`image-service/`](../image-service) (`:8002`), shared [`pkg/`](../pkg).
+- **Clients:**
+  - **Desktop:** Wails v3 + Go BFF (`app/`) wrapping a Vue 3 + Vite + Bun + UnoCSS (`presetWind3`, Satoshi via Fontshare, `lucide-vue-next`) frontend in `app/frontend/`.
+  - **Mobile / Web LAN:** Capacitor (`@capacitor/ios`) inside `app/frontend/` using `HTTPAdapter` (`src/api/live/http/`). Wails and Capacitor remain mutually decoupled.
+- **Off-scope / Deferred:** Astro marketing site and legacy [`packages/ui/`](../packages/ui) cleanup.
 
-## Stack
-- **Backend (stable, untouched):** Go 1.24, Chi v5, sqlc, pgxpool. Services: [core-service](../core-service), [realtime-service](../realtime-service), [image-service](../image-service). PostgreSQL 17.
-- **Desktop client:** Wails 3 with Go. Frontend: Vue 3, Vite, Bun, UnoCSS, configured in [uno.config.ts](../app/frontend/uno.config.ts).
-- **Mobile client:** Capacitor, inside the frontend directory of the desktop app. Wails knows nothing of Capacitor, and Capacitor knows nothing of Wails.
-- **Font:** Satoshi, via Fontshare.
-- **Icons:** `lucide-vue-next`.
+## Ground Rules
+- **No flags or dialect codes:** Never render `flag_emoji` or raw codes (`CU`, `CL`, `MX`) anywhere in UI or mock data. Always render full region names (`Cuba`, `Chile`, `Mexico`) from `app/frontend/src/data/regions.ts`.
+- **Mobile-first & canonical routes:** Style for mobile first (`sm:`, `md:`, `lg:` upward). Every route in `app/frontend/src/router/index.ts` has one canonical path (no `alias`).
+- **Language:** All UI chrome and commits are in English; mock/seeded linguistic content (lemmas, definitions, examples, cultural notes) is authentic Spanish. The academic spec ([`1-PROJECT-SPECIFICATION.md`](../.context/academic/1-PROJECT-SPECIFICATION.md)) stays in Spanish.
+- **Backend boundary:** Do not modify Go backend packages (`core-service/`, `realtime-service/`, `image-service/`, `pkg/`, `SCHEMA_FINAL.sql`) unless the ticket explicitly authorizes a backend or full-stack change.
+- **No unauthorized git mutations:** No role (Router, Investigator, Implementer, Translator, Reviewer) may commit, push, or merge without explicit user authorization. When authorized, use English Conventional Commits with a detailed body; doc-translation commits contain docs only.
+- **Verification baseline:** Frontend/desktop changes must pass `wails3 task check` (in `app/`) and `bun test` (in `app/frontend/` when touching `HTTPAdapter` or tested modules). Go changes must pass `go test -race ./...` in affected packages.
 
-## Ground rules
-- Forbidden to render `flag_emoji` or dialect codes (e.g. `CU`, `CL`, `MX`) anywhere in the app. Always render the full textual name of the region (e.g. `Cuba`, `Chile`, `Mexico`).
-- Routes in scope: landing page, `auth/sign-in`, `auth/sign-up`. Others are decided as we move.
-- Mobile-first design: write base styles for mobile viewports first and scale up with responsive breakpoints (`sm:`, `md:`, `lg:`).
-- No route aliases: every route in `app/frontend/src/router/index.ts` has a single canonical path (do not use `alias`).
-- The UI is written in English from scratch. Existing Spanish UI strings are replaced by the rework, not translated.
-- The rework is route by route, one commit per route, merged to `main` when complete.
-- Commits: English, Conventional Commits, with a detailed body describing what changed.
-- Documentation translation commits contain documentation changes only, with no code changes.
-- The academic spec ([1-PROJECT-SPECIFICATION.md](../.context/academic/1-PROJECT-SPECIFICATION.md)) stays in Spanish and is not translated.
-- The Go backend is not modified during standard frontend routes, except when the user approves a dedicated full-stack or backend ticket (e.g., auth hardening, schema/query extensions).
-- **No role (Router, Investigator, Implementer, Translator, or Reviewer) may commit, push, or merge without explicit user authorization.**
-- [packages/ui](../packages/ui) is ignored by the rebuild. Deleting it is deferred.
-- No frontend tests exist, and none are planned yet.
-- Toolchain: Go, Bun, and Wails 3 are installed and the app runs.
-
-## Agent roles
-- **Router:** Coordinates the project, tracks progress, maintains `.routing/`, creates tickets, dispatches subagents, and runs final `spec.md` acceptance checks. Does not write app code and never commits without explicit user authorization. Instructions live in the [router skill](../.claude/skills/router/SKILL.md); tickets use the [ticket skill](../.claude/skills/ticket/SKILL.md).
-- **Investigator (`research`):** Audits cross-layer codebases, database schemas, contracts, and edge cases before complex or cross-layer tickets are written. Produces a structured findings report; does not edit source code and never commits.
-- **Implementer (`implementation`):** Default: Gemini 4 Hydrogen, `thinking_level: medium` (`gemini-4-hydrogen`). Executes one ticket at a time strictly within its declared `Scope`. Logs proposals/changes in `changelog.md` and never commits without explicit user authorization.
-- **Translator (`implementation`, docs-only):** Gemini 3.8 Flash (`gemini-3.8-flash`) through the Antigravity provider, for documentation translation only. Never commits without explicit user authorization.
-- **Reviewer (`review`):** Inspects completed diffs against `spec.md`, security boundaries, error paths, race conditions, and ground rules before Router acceptance (with the user holding final sign-off). Does not modify source code and never commits.
-- Workers must not modify files outside their ticket's scope.
-- Workers do not edit [uno.config.ts](../app/frontend/uno.config.ts) directly. They log proposed shortcuts or tokens for the router to approve.
-- The router accepts a ticket only after its spec checks (and any Reviewer audit) pass, not on the worker's self-report.
+## Agent Roles
+- **Router:** Tracks project state, maintains `.routing/`, decomposes work into `.tickets/`, dispatches subagents, and runs final `spec.md` checks. Never writes app code or commits unasked. Skills: [`router/SKILL.md`](../.agents/skills/router/SKILL.md), [`ticket/SKILL.md`](../.agents/skills/ticket/SKILL.md), [`deepen-task/SKILL.md`](../.agents/skills/deepen-task/SKILL.md).
+- **Investigator (`research`):** Read-only cross-layer auditor (`gemini-4-hydrogen`, high thinking). Produces `report.md` before complex/cross-layer tickets.
+- **Implementer (`implementation`):** Default worker (`gemini-4-hydrogen`, medium thinking). Executes one ticket strictly within its declared `Scope` and logs changes/proposals in `changelog.md`.
+- **Translator (`implementation`, docs-only):** `gemini-3.8-flash` (high thinking) via Antigravity for documentation translation only.
+- **Reviewer (`review`):** Read-only diff, spec, and security auditor (`gemini-4-hydrogen`, high thinking, or Claude Sonnet 5.5) before Router acceptance.
+- **Hard worker constraints:** Stay strictly within ticket `Scope`. Never edit [`uno.config.ts`](../app/frontend/uno.config.ts) directly — log proposed shortcuts/tokens in `changelog.md` for Router/user approval. The Router accepts work only after independently running every check in `spec.md`.

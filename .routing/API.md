@@ -1,378 +1,64 @@
-# API & Static Adapter Architecture (`API.md`)
+# API & Adapter Architecture (`API.md`)
 
-> **Frontend API layer design, static mock adapter strategy, and Go backend synchronization.**  
-> Central architectural reference for all agents when implementing or calling backend APIs in `app/frontend/src/api/`.
+Frontend API layer in [`app/frontend/src/api/`](../app/frontend/src/api/). Read when adding/modifying contracts, adapters, mocks, or views calling `api.*`.
 
----
+## 1. Architecture & Directory Map
 
-## 1. Motivation & Problems Solved
+Three interchangeable transports implement `IPalabrarioAPI` (composed of 8 domain clients: `auth`, `dictionary`, `studio`, `mastery`, `arena`, `curation`, `governance`, `media`):
 
-In the legacy implementation (`local-app/frontend/src/api/`), the frontend was tightly coupled to runtime Wails bindings. Running or exploring the frontend required booting the entire Vagrant VM, PostgreSQL instance, and Go backend services. When disconnected, views crashed or developers had to hardcode massive mock objects directly into Vue components. Furthermore, the contracts were machine-generated, and real-time WebSockets were conflated into HTTP RPC adapters.
-
-The rebuilt architecture in `app/frontend/src/api/` introduces a **Pluggable Static Adapter Pattern**:
-1. **Instant Offline Exploration:** The entire application can run and be fully explored offline using rich, realistic in-memory Spanish mock fixtures without running Vagrant, Docker, or PostgreSQL.
-2. **Compile-Time Go Backend Synchronization:** Strong TypeScript interfaces that automatically enforce zero drift against Go backend models.
-3. **Domain Segregation:** Granular, domain-scoped API clients (`api.auth`, `api.dictionary`, `api.studio`, `api.mastery`, `api.arena`, `api.curation`, `api.governance`, `api.media`) rather than an 800-line god-object.
-
----
-
-## 2. Directory Structure (`app/frontend/src/api/`)
-
-```
+```text
 app/frontend/src/api/
-├── contract/                       # Pure TypeScript interfaces (zero vendor/Wails coupling)
-│   ├── index.ts                    # Root composite: IPalabrarioAPI
-│   ├── auth.contract.ts            # IAuthAPI
-│   ├── curation.contract.ts        # ICurationAPI
-│   ├── dictionary.contract.ts      # IDictionaryAPI
-│   ├── governance.contract.ts      # IGovernanceAPI
-│   ├── mastery.contract.ts         # IMasteryAPI
-│   ├── media.contract.ts           # IMediaAPI
-│   ├── studio.contract.ts          # IStudioAPI
-│   └── arena.contract.ts           # IArenaAPI & IArenaStream
-│
-├── mock/                           # Offline Static Mock Adapter & Fixtures
-│   ├── mock.adapter.ts             # Implements IPalabrarioAPI with localStorage + SM-2 parity
-│   ├── mock.arena-socket.ts        # Simulated arena WebSocket with bot participants
-│   └── fixtures/                   # Authentic, realistic Spanish linguistic data
-│       ├── words.fixture.ts        # WordDetail fixtures (Guagua exemplar, common lemmas)
-│       ├── regions.fixture.ts      # Hispanophone regions metadata
-│       ├── decks.fixture.ts        # Studio decks, private/owned items, curated collections
-│       ├── mastery.fixture.ts      # StudyCardItem catalog, UserMastery stages & XP ledger
-│       ├── arena.fixture.ts        # Waiting arena match rooms
-│       ├── governance.fixture.ts   # Admin account, quorum proposals, reports, tickets & concepts
-│       └── user.fixture.ts         # User profiles (Learner, Editor, Suspended) & achievements
-│
-├── live/                           # Live Backend Implementations
-│   ├── wails/                      # Desktop Wails v3 IPC adapter
-│   │   ├── wails.adapter.ts        # Composes Wails domain services
-│   │   ├── auth.wails.ts
-│   │   ├── curation.wails.ts
-│   │   ├── dictionary.wails.ts
-│   │   ├── governance.wails.ts
-│   │   ├── mastery.wails.ts
-│   │   ├── media.wails.ts
-│   │   ├── studio.wails.ts
-│   │   └── arena.wails.ts
-│   └── http/                       # Web SPA & Capacitor mobile HTTP adapter
-│       ├── http.client.ts          # Fetch client with token interceptors and error handling
-│       └── http.adapter.ts
-│
-├── index.ts                        # Active adapter export & runtime mode switch
-└── config.ts                       # Environment detection & storage preference
+├── index.ts                 # Exports singleton `api: IPalabrarioAPI` + contract types
+├── config.ts                # APIMode, runtime detection (Wails / Capacitor), resolveAdapterKind()
+├── contract/                # Canonical pure TypeScript interfaces (source of truth for signatures)
+│   ├── index.ts             # IPalabrarioAPI
+│   └── {auth,dictionary,studio,mastery,arena,curation,governance,media}.contract.ts
+├── live/
+│   ├── wails/               # Desktop Wails v3 IPC adapter (wails.adapter.ts + 8 *.wails.ts)
+│   └── http/                # Capacitor iOS & Web LAN adapter (http.client.ts, http.adapter.ts, 8 *.http.ts)
+│       └── __tests__/http.adapter.spec.ts   # Bun unit test suite (`bun test`)
+└── mock/                    # Offline stateful Spanish adapter & WS simulator
+    ├── mock.adapter.ts      # Stateful localStorage-backed IPalabrarioAPI
+    ├── mock.arena-socket.ts # Simulated Arena WebSocket with bot players & RN10/RN11/RN13 logic
+    └── fixtures/            # {words,decks,mastery,arena,governance,user}.fixture.ts
 ```
 
----
+## 2. Runtime Selection (`config.ts`)
 
-## 3. The Three Pillars of Synchronization with Go
+`resolveAdapterKind()` runs once at startup:
+1. `localStorage.getItem("palabrario_api_mode")` if `"wails" | "http" | "mock"`.
+2. `import.meta.env.VITE_API_MODE` if `"wails" | "http" | "mock"`.
+3. `"auto"` fallback: `isWailsRuntime()` $\to$ `"wails"`, else `isCapacitorRuntime()` $\to$ `"http"`, else `"mock"`.
 
-To guarantee that hand-crafted TypeScript contracts never drift from the Go backend implementation, the architecture enforces three compile-time pillars:
+Switch in DevTools: `localStorage.setItem("palabrario_api_mode", "mock" | "http" | "wails"); location.reload()`.
 
-### Pillar 1: Models Imported Directly from Autogenerated Bindings
-The contract interfaces in `contract/` **never redefine or duplicate DTO structures**. They import the DTO classes directly from `@bindings/palabrario/pkg/models`:
+## 3. Transport Implementations
 
-```ts
-// app/frontend/src/api/contract/dictionary.contract.ts
-import type {
-  WordDetail,
-  WordSearchResult,
-  WordExploreFilter,
-} from "@bindings/palabrario/pkg/models/index.js"
+| Adapter | Target | Token Custody & Transport |
+| :--- | :--- | :--- |
+| **`WailsAdapter`** (`live/wails/`) | Desktop (Wails v3) | Delegates to Go BFF (`app/app*.go`) via `@bindings/palabrario/app/app.js`. Access JWT stays in Go RAM; refresh token lives in `0600` `session.json`; single-flight `401` refresh + `"auth:expired"` Wails event. Arena WS bridges `"arena:ws_message"` / `"arena:ws_closed"`. |
+| **`HTTPAdapter`** (`live/http/`) | Capacitor iOS & Web LAN | Direct `fetch` + browser `WebSocket` via `http.client.ts`. Access JWT stays in JS RAM; refresh token uses `@capacitor/preferences` (native) or `localStorage` (web) under `palabrario_refresh_token`; single-flight `401` refresh + in-process `sessionExpired` listeners. Base URLs: `VITE_CORE_API_URL`, `VITE_IMAGE_API_URL`, `VITE_REALTIME_WS_URL` (blank defaults to same-origin / Vite LAN proxy). |
+| **`MockAdapter`** (`mock/`) | Offline dev / browser preview | Pure Spanish fixtures (zero `flag_emoji` or raw dialect codes), 50–150 ms simulated latency, `localStorage` session & domain persistence, and full `RN02`–`RN13` / SM-2 / Arena WS parity (`mock.arena-socket.ts`). Demo password: `password123` (`aprendiz@palabrario.app`, `editora@palabrario.app`, `admin@palabrario.app`). |
 
-export interface IDictionaryAPI {
-  getWordOfTheDay(dialect?: string): Promise<WordDetail | null>
-  searchWords(query: string, dialect?: string, limit?: number): Promise<WordSearchResult[]>
-  getWordById(id: number): Promise<WordDetail | null>
-}
-```
-*Benefit:* When a Go struct in `pkg/models/` changes (e.g. adding a field), Wails updates `@bindings`. The change immediately propagates throughout the TypeScript layer.
+## 4. Go-to-TypeScript Sync Pillars & Agent Rules
 
-### Pillar 2: WailsAdapter Acts as the Type Guard
-`WailsAdapter` implements the contract interface by delegating directly to the Wails bridge methods:
+1. **Zero DTO duplication:** Contract files in `contract/` import DTOs directly from `@bindings/palabrario/pkg/models/index.js` — never redefine backend structs manually.
+2. **Compile-time drift guard:** `WailsAdapter` wraps generated Wails bindings (`@bindings/palabrario/app/app.js`). Any Go signature or model change fails `vue-tsc` inside `wails3 task check` (`bindings` $\to$ `vue-tsc --noEmit` $\to$ `vite build` $\to$ `go build`).
+3. **UI isolation:** Vue views, components, stores, and composables must **never** import `@bindings/palabrario/app/app` directly; always import `{ api }` from `@/api`. (Type-only imports of enums/DTOs from `@bindings/palabrario/pkg/models/index.js` are allowed.)
+4. **Native promises only:** Contracts return `Promise<T>`, never Wails `$CancellablePromise<T>`.
+5. **Three-way parity:** When adding or changing a contract method in `contract/*.contract.ts`, update **`live/wails/`**, **`live/http/`**, and **`mock/`** together, then run `wails3 task check` (in `app/`) and `bun test` (in `app/frontend/`).
 
-```ts
-// app/frontend/src/api/live/wails/dictionary.wails.ts
-import type { IDictionaryAPI } from "@/api/contract/dictionary.contract"
-import * as Wails from "@bindings/palabrario/app/app.js"
+## 5. Domain Contracts & Cross-Adapter Invariants
 
-export class WailsDictionaryAdapter implements IDictionaryAPI {
-  async searchWords(query: string, dialect = "", limit = 20) {
-    // If the Go signature changes in app_dictionary.go,
-    // TypeScript will error right here during `vue-tsc --noEmit`!
-    return await Wails.SearchWords(query, dialect, limit)
-  }
+Exact method signatures live in `app/frontend/src/api/contract/*.contract.ts`. Every adapter must uphold these behavioral invariants:
 
-  async getWordById(id: number) {
-    return await Wails.GetWordDetail(id)
-  }
-}
-```
-*Benefit:* Any modification to a Go method signature changes the autogenerated `Wails.*` export, causing `WailsDictionaryAdapter` to immediately fail TypeScript type-checking if the contract is out of sync.
-
-### Pillar 3: Automated Enforcement in `wails3 task check`
-The project's Taskfile pipeline runs on every check and build:
-```
-wails3 task check
-  ├── 1. wails3 generate bindings (regenerates @bindings directly from Go AST)
-  ├── 2. bun run type-check (`vue-tsc --noEmit` checks TS against fresh bindings)
-  ├── 3. bun run build (Vite production build)
-  └── 4. go build . (compiles Go binary)
-```
-No ticket can be accepted unless `wails3 task check` exits with code `0`. Drift cannot pass this gate.
-
----
-
-## 4. Static Mock & Offline Exploration
-
-### How Runtime Switching Works (`index.ts`)
-The active API adapter is resolved once at application startup using a clear precedence hierarchy:
-
-```ts
-// app/frontend/src/api/index.ts
-export type APIMode = "auto" | "wails" | "http" | "mock"
-
-function resolveAPIMode(): APIMode {
-  // 1. Manual developer override in localStorage
-  const saved = localStorage.getItem("palabrario_api_mode") as APIMode | null
-  if (saved && ["wails", "http", "mock"].includes(saved)) {
-    return saved
-  }
-  // 2. Build-time Vite environment variable
-  const envMode = import.meta.env.VITE_API_MODE as APIMode | undefined
-  if (envMode && ["wails", "http", "mock"].includes(envMode)) {
-    return envMode
-  }
-  return "auto"
-}
-```
-
-### Enabling Mock Mode
-- **Via Browser Console / DevTools:**
-  ```js
-  localStorage.setItem('palabrario_api_mode', 'mock')
-  location.reload()
-  ```
-- **Via Vite Environment Variable:**
-  ```env
-  VITE_API_MODE=mock
-  ```
-- **To Return to Auto (Live Backend):**
-  ```js
-  localStorage.removeItem('palabrario_api_mode')
-  location.reload()
-  ```
-
-### Mock Fixtures Rules
-1. **Pure Spanish Content:** All mock linguistic data (lemmas, senses, blurbs, examples, cultural notes, etymologies, deck titles) must be in authentic Spanish. UI chrome labels remain in English.
-2. **Zero Flags / Zero Regional Codes:** Region names inside mock data must always be full text names (`Cuba`, `Chile`, `Mexico`, `Spain`, `Argentina`). Never render flag emojis or dialect abbreviations (`CU`, `CL`).
-3. **In-Memory Statefulness:** `MockAdapter` maintains simple in-memory collections and `localStorage` flags (e.g. `mock_logged_in: true`) so flows like Sign In $\to$ View Profile $\to$ Add Deck Item $\to$ Sign Out persist during a session.
-4. **Realistic Latency:** Async methods in `MockAdapter` simulate a realistic network/IPC delay (50–150ms) to ensure UI loading spinners and skeletons trigger as they would in production.
-
----
-
-## 5. Rules for Frontend Agents & Developers
-
-1. **Never Import `@bindings` in UI Components:**  
-   Vue components and views (`*.vue`, stores, composables) must **never** import Wails bindings directly (`import * as Wails from "@bindings/palabrario/app/app"`). Always import the domain client from `@/api`:
-   ```ts
-   // CORRECT:
-   import { api } from "@/api"
-   const results = await api.dictionary.searchWords(query.value)
-
-   // FORBIDDEN:
-   import { SearchWords } from "@bindings/palabrario/app/app"
-   ```
-2. **Never Return Wails `$CancellablePromise<T>` in Contracts:**  
-   Contract interfaces must always return standard native `Promise<T>`. Proprietary Wails promises are unwrapped inside `wails.adapter.ts`.
-3. **Modular Domain Expansion:**  
-   When a new route requires API methods (e.g. Arena in Ticket 017), add the contract method to `contract/`, implement it in `live/wails/`, and implement a realistic mock response in `mock/`.
-
----
-
-## 6. Auth Contract & Session Lifecycle (`IAuthAPI`)
-
-Token storage and refresh rotation are encapsulated inside each transport adapter (Go RAM + disk refresh token for `WailsAuthAdapter`; `localStorage` for `MockAuthAPI`; `@capacitor/preferences` for the future `http` adapter). The frontend contract never exposes `AuthResponse` or `hasActiveSession()`:
-
-```ts
-// app/frontend/src/api/contract/auth.contract.ts
-export interface IAuthAPI {
-  signIn(req: SignInRequest): Promise<UserProfile>
-  signUp(req: SignUpRequest): Promise<UserProfile>
-  signOut(): Promise<void>
-  getMe(): Promise<UserProfile | null>
-  getPublicProfileByUsername(username: string): Promise<PublicUserProfile | null>
-  updateProfile(req: UpdateProfileRequest): Promise<UserProfile>
-  changePassword(req: ChangePasswordRequest): Promise<void>
-  onSessionExpired(callback: (reason: string) => void): () => void
-}
-```
-
-### Contract Guarantees
-1. **`signIn` / `signUp`:** Always resolve with `UserProfile` on success or reject with a normalized `Error` (e.g., invalid credentials, suspended account, duplicate email/username, validation error). Never return `null`.
-2. **`getMe`:** Hydrates the active session in a single round-trip. Returns `null` when unauthenticated or when an expired/suspended session is cleared.
-3. **`getPublicProfileByUsername`:** Returns `null` when the user does not exist or is inactive (`is_active = false`); throws on network/server failures so views can distinguish `404` from retryable errors.
-4. **`onSessionExpired`:** Subscribes to out-of-band session eviction events (in Wails, `"auth:expired"` emitted by `App` on unrecoverable `401` or `403 ACCOUNT_SUSPENDED`). `useAuth()` registers this listener once on initialization to clear `currentUser`, populate `sessionNotice`, and trigger a redirect to `/auth/sign-in` when on a `meta.requiresAuth` route.
-
----
-
-## 7. Studio Contract (`IStudioAPI`)
-
-`api.studio` covers both public catalog discovery (`listCollections`, `listDecks`, `searchCollections`, `searchDecks`, `getCollection`, `getDeck`) and authenticated Studio workbench management (`listStudioCollections`, `listStudioDecks`, CRUD, item membership, and community bookmarking).
-
-```ts
-// app/frontend/src/api/contract/studio.contract.ts
-export interface IStudioAPI {
-  listCollections(featured?: boolean): Promise<Collection[]>
-  listStudioCollections(): Promise<Collection[]>
-  getCollection(id: number): Promise<Collection | null>
-  createCollection(req: CreateCollectionRequest): Promise<Collection>
-  updateCollection(id: number, req: UpdateCollectionRequest): Promise<Collection>
-  deleteCollection(id: number): Promise<void>
-  saveCollection(id: number): Promise<void>
-  unsaveCollection(id: number): Promise<void>
-  listDecks(q?: string, officialOnly?: boolean): Promise<Deck[]>
-  listStudioDecks(): Promise<StudioDeckSummary[]>
-  getDeck(id: number): Promise<Deck | null>
-  createDeck(req: CreateDeckRequest): Promise<Deck>
-  updateDeck(id: number, req: UpdateDeckRequest): Promise<Deck>
-  deleteDeck(id: number): Promise<void>
-  addDeckItem(deckId: number, req: AddDeckItemRequest): Promise<DeckItem>
-  removeDeckItem(deckId: number, senseId: number): Promise<void>
-  saveDeck(id: number): Promise<void>
-  unsaveDeck(id: number): Promise<void>
-  searchDecks(query: string, limit?: number): Promise<DeckSearchResult[]>
-  searchCollections(query: string, limit?: number): Promise<CollectionSearchResult[]>
-}
-```
-
-### Contract Guarantees
-1. **Authentication & Ownership (`RN03`):** All write operations, bookmarking (`save*`/`unsave*`), and `listStudio*` endpoints require an active session. Mutations (`update*`, `delete*`, `addDeckItem`, `removeDeckItem`) are permitted only for the resource owner (`id_user`) or `ADMIN`.
-2. **Private Visibility (`RN04`):** `getDeck(id)` and `getCollection(id)` return `null` when the resource does not exist (`404` / `"not found"` / `"no encontrada"`), and **throw** (`403` Forbidden) when a private resource belongs to another user (and the viewer is not `ADMIN`) so views can render distinct 404 vs. 403 states.
-3. **Official / Featured Curation (`RN05`):** Non-curators (`LEARNER`) cannot mark a deck or collection as `is_official` or `is_featured`; both Go `StudioService` and `MockStudioAPI` force those flags to `false` for learners.
-4. **Hydrated Regions:** `region_names` on `Deck` and `Collection` carry the top 3 full region names (by sense frequency, alphabetical tiebreak) on both read and write responses (or `[]` when empty), never raw dialect codes or `flag_emoji`.
-
----
-
-## 8. Mastery & Study Session Contract (`IMasteryAPI`)
-
-`api.mastery` manages SM-2 spaced-repetition study sessions, card reviews, dashboard progress, mastery item filtering, and the user's XP ledger. All methods require authentication.
-
-```ts
-// app/frontend/src/api/contract/mastery.contract.ts
-export interface IMasteryAPI {
-  getStudySession(deckId?: number, limit?: number): Promise<StudySessionPayload>
-  submitReview(req: SubmitReviewRequest): Promise<CardReviewResult>
-  getMasteryDashboard(): Promise<MasteryDashboard>
-  listMasteryItems(stage?: MasteryStage): Promise<StudyCardItem[]>
-  listXPLedger(limit?: number): Promise<XPTransactionItem[]>
-}
-```
-
-### Contract Guarantees & Mock SM-2 Parity
-1. **Study Queue (`getStudySession`):** Passing `deckId` (or `0` / `undefined` for all Studio decks) returns up to `limit` (default `15`, max `50`) due or unstarted `StudyCardItem` entries alongside `total_due`. Accessing someone else's private deck throws `403` (`RN04`).
-2. **SM-2 Review Submission (`submitReview`):** Accepts `quality_rating` in `1..4` (mapped to SM-2 qualities `1, 3, 4, 5`). Rating `1` resets `consecutive_correct` to `0`, `current_interval_days` to `1`, awards `+5` XP, and reduces `easiness_factor` (floor `1.3`). Ratings `2..4` advance intervals (`1 -> 6 -> ceil(I * EF)`), transition stages (`LEARNING` -> `REVIEWING` -> `MASTERED`), and award `+15` XP (`2..3`) or `+20` XP (`4`).
-3. **Session & Profile Sync:** `submitReview` persists updated mastery, XP transactions, streaks, level (`floor(total_xp / 1000) + 1`), and unlocked achievements into the active mock session and account store so `api.auth.getMe()` and `api.auth.getPublicProfileByUsername()` immediately reflect earned XP and streaks.
-4. **Mastery Items (`listMasteryItems`):** Returns `StudyCardItem[]` (including nested `current_mastery` and `examples`), optionally filtered by `MasteryStage` (`"LEARNING"`, `"REVIEWING"`, `"MASTERED"`).
-
----
-
-## 9. Arena Contract & Live WebSocket Simulator (`IArenaAPI`)
-
-`api.arena` covers both REST match discovery/history (`listPublicWaitingMatches`, `prepareMatch`, `findMatchRoom`, `joinMatch`, `listMatchHistory`, `getMatchReplay`) and the live WebSocket room lifecycle (`connectRoom`, `startMatch`, `submitAnswer`, `leaveRoom`, `onRoomEvent`, `onRoomClosed`):
-
-```ts
-// app/frontend/src/api/contract/arena.contract.ts
-export type ArenaRoomEvent =
-  | { type: "ROOM_STATE"; payload: ArenaRoomState }
-  | { type: "COUNTDOWN"; payload: { seconds: number } }
-  | { type: "QUESTION"; payload: ArenaQuestion }
-  | { type: "ROUND_RESULT"; payload: RoundResultPayload }
-  | { type: "PODIUM"; payload: MatchSummary }
-  | { type: "ERROR"; payload: { error: string } }
-
-export interface IArenaAPI {
-  listPublicWaitingMatches(limit?: number): Promise<PublicMatchItem[]>
-  prepareMatch(req: CreateMatchRequest): Promise<MatchPackage>
-  findMatchRoom(roomCode: string): Promise<PublicMatchItem | null>
-  joinMatch(roomCode: string): Promise<MatchPackage>
-  listMatchHistory(limit?: number): Promise<MatchSummary[]>
-  getMatchReplay(matchId: string): Promise<MatchReplayDetail | null>
-  connectRoom(roomCode: string): Promise<void>
-  startMatch(): Promise<void>
-  submitAnswer(roundNumber: number, selectedOption: string): Promise<void>
-  leaveRoom(): Promise<void>
-  onRoomEvent(callback: (event: ArenaRoomEvent) => void): () => void
-  onRoomClosed(callback: (reason: string) => void): () => void
-}
-```
-
-### Live Wails Bridge & Stateful Mock Simulator (`mock.arena-socket.ts`)
-1. **`WailsArenaAdapter` (`live/wails/arena.wails.ts`):** Delegates room lifecycle calls to `ConnectArenaRoom`, `StartArenaMatch`, `SubmitArenaAnswer`, and `LeaveArenaRoom` in `app/app_arena.go`, and subscribes to `"arena:ws_message"` and `"arena:ws_closed"` via `@wailsio/runtime` `Events.On` (returning unsubscribe callbacks). `ConnectArenaRoom` maps HTTP `404` (`"Room not found or no longer available."`) and `403` (`"Origin or access rejected for this arena room."`) cleanly while preserving `401` single-flight refresh and `"auth:expired"` eviction.
-2. **Stateful Mock Simulator (`mock/mock.arena-socket.ts`):** `MockArenaAPI` enforces `requireActiveSession()` in `prepareMatch`, `joinMatch`, and `connectRoom`, generates `8..20` unique Spanish `InternalArenaQuestion[]` rounds (from deck items + `mockWords` + curated Spanish bank, supporting `WORD_TO_IMAGE` when 4+ unique images exist per `RN13`, with zero flag emojis or raw dialect codes), and drives `ROOM_STATE` $\to$ `COUNTDOWN` $\to$ `QUESTION` $\to$ `ROUND_RESULT` $\to$ `PODIUM` with staggered bot timing, `RN10` `500..1000` speed scoring, `RN11` XP awards (`+150/+100/+75/+40`), `localStorage` match history/replay persistence, and deterministic timer cleanup on `leaveRoom()`.
-
----
-
-## 10. Dictionary Authoring, Curation, Governance & Media Contracts
-
-### Dictionary Authoring & Semantic Concepts (`IDictionaryAPI`)
-In addition to public read methods (`getWordOfTheDay`, `searchWords`, `getWordById`, `listRegions`), `IDictionaryAPI` exposes editor/admin authoring and heteronym concept management:
-- `createWord(req: CreateWordProposalRequest): Promise<WordDetail>`
-- `updateWord(id: number, req: UpdateWordRequest): Promise<WordDetail>`
-- `createSense(wordId: number, req: CreateSenseRequest): Promise<SenseDetail>`
-- `updateSense(senseId: number, req: UpdateSenseRequest): Promise<SenseDetail>`
-- `deleteSense(senseId: number): Promise<void>`
-- `createExample(senseId: number, req: CreateExampleInput): Promise<Example>`
-- `updateExample(exampleId: number, req: CreateExampleInput): Promise<Example>`
-- `deleteExample(exampleId: number): Promise<void>`
-- `listConcepts(q?: string): Promise<SemanticConcept[]>`
-- `createConcept(req: CreateConceptRequest): Promise<SemanticConcept>`
-- `linkSenseToConcept(senseId: number, conceptId: number): Promise<void>`
-- `unlinkSenseFromConcept(senseId: number, conceptId: number): Promise<void>`
-
-### Editorial Curation & Content Reports (`ICurationAPI`)
-```ts
-// app/frontend/src/api/contract/curation.contract.ts
-export interface ICurationAPI {
-  listPendingQueue(region?: string): Promise<SenseQuorumItem[]>
-  listMyProposals(state?: string): Promise<SenseQuorumItem[]>
-  getProposalDetail(senseId: number): Promise<SenseQuorumDetail | null>
-  submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail>
-  adminOverrideState(senseId: number, req: AdminOverrideStateRequest): Promise<SenseDetail>
-  createReport(req: CreateReportRequest): Promise<ContentReport>
-  listReports(status?: string): Promise<ContentReport[]>
-  resolveReport(reportId: string, req: ResolveReportRequest): Promise<ContentReport>
-}
-```
-- `getProposalDetail(senseId)` maps `404` / not-found errors to `null` in `WailsCurationAdapter` while preserving `403` and `409` errors.
-- `MockCurationAPI` enforces `EDITOR`/`ADMIN` role checks on queue/proposal/vote calls, `ADMIN`-only checks on `adminOverrideState`, `listReports`, and `resolveReport`, `RN07` (forbids voting on one's own proposal), and `RN06` (auto-promotes `DRAFT` $\to$ `APPROVED` at 3 `APPROVE` votes).
-
-### Institutional Governance & Tickets (`IGovernanceAPI`)
-```ts
-// app/frontend/src/api/contract/governance.contract.ts
-export interface IGovernanceAPI {
-  redeemInvitationTicket(req: RedeemTicketRequest): Promise<UserProfile>
-  createEditorRequest(req: CreateEditorRequestDTO): Promise<EditorRequest>
-  listMyEditorRequests(): Promise<EditorRequest[]>
-  listEditorRequests(status?: string): Promise<EditorRequest[]>
-  resolveEditorRequest(id: string, req: ResolveEditorRequestDTO): Promise<EditorRequest>
-  createInvitationTicket(req: CreateTicketRequest): Promise<InvitationTicket>
-  listInvitationTickets(activeOnly?: boolean): Promise<InvitationTicket[]>
-  revokeInvitationTicket(id: string): Promise<void>
-  listUsers(q?: string, role?: string, limit?: number, offset?: number): Promise<UserProfile[]>
-  updateUserRoleOrStatus(id: string, req: UpdateUserRoleOrStatusRequest): Promise<UserProfile>
-}
-```
-- `MockGovernanceAPI` enforces `RN02` (at most one `PENDING` editor request per learner), `RN08` (admin-only ticket issuance/revocation and user/request resolution), and `LAST_ADMIN_PROTECTED` (refuses demoting or deactivating the sole active `ADMIN`).
-- `app/frontend/src/api/mock/fixtures/governance.fixture.ts` seeds `admin@palabrario.app` (password `password123`), Spanish `DRAFT` quorum proposals (`Chamba`, `Fome`, `Aparcero`), `ContentReport[]`, `EditorRequest[]`, `InvitationTicket[]` (`PAL-UNAM-2026`, `PAL-CERVANTES-2026`), and `SemanticConcept[]`, all persisted in `localStorage`.
-
-### Multimedia Upload (`IMediaAPI`)
-```ts
-// app/frontend/src/api/contract/media.contract.ts
-export type MediaCategory = "avatar" | "credentials" | "word" | "sense"
-
-export interface IMediaAPI {
-  uploadImage(category: MediaCategory, filename: string, bytes: number[]): Promise<ImageUploadResponse>
-}
-```
-- `WailsMediaAdapter` encodes `number[]` to base64 for `Wails.UploadImage(category, filename, fileBytes)` (matching Wails' `[]byte` binding signature) while keeping the public `IPalabrarioAPI` contract as `number[]`.
-- `MockMediaAPI` validates `category`, non-empty payload, and 5 MB limit, returning an `ImageUploadResponse` with a `data:<mime>;base64,...` URL for offline previews.
+| Domain | Contract File | Critical Cross-Adapter Guarantees |
+| :--- | :--- | :--- |
+| **Auth** | `auth.contract.ts` (`IAuthAPI`) | Never expose `AuthResponse` or `hasActiveSession()`. `signIn`/`signUp` return `UserProfile` or throw. `getMe()` returns `null` when unauthenticated/evicted. `getPublicProfileByUsername()` maps `404`/inactive to `null` and throws on network/server failures. `onSessionExpired(cb)` returns an unsubscribe function; `useAuth()` subscribes once to clear state, set `sessionNotice`, and trigger router eviction. |
+| **Dictionary** | `dictionary.contract.ts` (`IDictionaryAPI`) | Public reads (`getWordOfTheDay`, `searchWords`, `getWordById`, `listRegions`) plus `EDITOR`/`ADMIN` authoring (`create/update` words, senses, examples, semantic concepts, concept linking). `getWordById` / `getWordOfTheDay` map `404` to `null`. |
+| **Studio** | `studio.contract.ts` (`IStudioAPI`) | Public catalog (`listCollections`, `listDecks`, `search*`, `get*`) + authenticated Studio CRUD & bookmarking. **`404` $\to$ `null`**, **`403` private resource (`RN04`) $\to$ throw** (so views render distinct 404 vs. 403 states). Enforces `RN03` (owner/`ADMIN` mutations), `RN05` (non-curators forced to `is_official=false`/`is_featured=false`), and hydrated top 1–3 full `region_names`. |
+| **Mastery** | `mastery.contract.ts` (`IMasteryAPI`) | Authenticated SM-2 study queue (`getStudySession`), `submitReview` (`quality_rating` 1–4, updates XP/streaks/level/achievements in mock session), `getMasteryDashboard`, `listMasteryItems(stage?)`, `listXPLedger`. *(UI routes `039`/`040` deferred pending redesign.)* |
+| **Arena** | `arena.contract.ts` (`IArenaAPI`) | REST discovery/history (`listPublicWaitingMatches`, `prepareMatch`, `findMatchRoom`, `joinMatch`, `listMatchHistory`, `getMatchReplay`) + live WS room lifecycle (`connectRoom`, `startMatch`, `submitAnswer`, `leaveRoom`, `onRoomEvent`, `onRoomClosed`). Events: `ROOM_STATE`, `COUNTDOWN`, `QUESTION`, `ROUND_RESULT`, `PODIUM`, `ERROR`. `connectRoom` maps `404` and `403` cleanly while preserving `401` refresh/eviction. |
+| **Curation** | `curation.contract.ts` (`ICurationAPI`) | `EDITOR`/`ADMIN` queue/proposals/voting (`listPendingQueue`, `listMyProposals`, `getProposalDetail`, `submitVote`), `ADMIN` override & report moderation (`adminOverrideState`, `listReports`, `resolveReport`), plus learner `createReport`. `getProposalDetail` maps `404` to `null` while preserving `403`/`409`. Mock enforces `RN07` (no self-vote) and `RN06` (3 `APPROVE` votes auto-promote). |
+| **Governance** | `governance.contract.ts` (`IGovernanceAPI`) | Learner ticket redemption & editor applications (`RN02`: max 1 `PENDING` request), plus `ADMIN` request resolution, ticket issuance/revocation (`RN08`), and user directory/role updates (`LAST_ADMIN_PROTECTED`). |
+| **Media** | `media.contract.ts` (`IMediaAPI`) | `uploadImage(category: "avatar" \| "credentials" \| "word" \| "sense", filename, bytes: number[])` $\to$ `ImageUploadResponse`. `WailsMediaAdapter` base64-encodes `number[]` for Go `[]byte`; `HTTPMediaAdapter` posts `multipart/form-data`; `MockMediaAPI` validates non-empty & $\le 5\text{ MB}$ and returns a `data:<mime>;base64,...` URL. |

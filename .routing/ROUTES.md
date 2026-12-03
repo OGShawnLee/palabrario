@@ -1,40 +1,44 @@
 # ROUTES
 
-Canonical inventory of active and planned routes in app/. Read this file only when a ticket creates, modifies, or inspects a route.
+Canonical inventory of routes in [`app/frontend/src/router/index.ts`](../app/frontend/src/router/index.ts). Read only when touching routes, navigation, or guards.
 
 ## Master Route Table
 
-| Path | Name | View | Layout | Access | Status | Ticket |
+| Path | Name | View | Layout | Access | Status | Tickets |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `/` | `home` | `views/HomeView.vue` | `app` | public | built | 004 |
-| `/auth/sign-in` | `sign-in` | `views/auth/SignInView.vue` | `auth` | guest only | built | 005, 027, 033 |
-| `/auth/sign-up` | `sign-up` | `views/auth/SignUpView.vue` | `auth` | guest only | built | 005, 027, 033 |
-| `/dictionary` | `dictionary` | `views/DictionaryView.vue` | `app` | public | built | 009, 015, 023, 041 |
-| `/dictionary/word/:id` | `word-detail` | `views/WordDetailView.vue` | `app` | public | built | 025, 041 |
-| `/collections` | `collections` | `views/CollectionsView.vue` | `app` | public | built | 010 |
-| `/collections/:id` | `collection-detail` | `views/CollectionDetailView.vue` | `app` | public | built | 021, 041 |
-| `/decks` | `decks` | `views/DecksView.vue` | `app` | public | built | 011, 041 |
-| `/decks/:id` | `deck-detail` | `views/DeckDetailView.vue` | `app` | public | built | 043 |
-| `/arena` | `arena` | `views/ArenaView.vue` | `app` | public | built | 017, 033, 041, 045 |
-| `/arena/room/:roomCode` | `arena-room` | `views/ArenaRoomView.vue` | `app` | requireAuth | built | 045 |
-| `/arena/history` | `arena-history` | `views/ArenaHistoryView.vue` | `app` | requireAuth | built | 017, 033, 019 |
-| `/studio` | `studio` | `views/StudioView.vue` | `app` | requireAuth | built | 007, 033, 036, 037, 038 |
-| `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | requireAuth | built | 037 |
-| `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | requireAuth | built | 038 |
-| `/editor` | `editor` | `views/EditorView.vue` | `app` | requireAuth (`EDITOR` / `ADMIN`) | built | 048 |
-| `/admin` | `admin` | `views/AdminView.vue` | `app` | requireAuth (`ADMIN`) | built | 049 |
-| `/settings` | `settings` | `views/SettingsView.vue` | `app` | requireAuth | built | 007, 033, 050 |
-| `/u/:username` | `profile` | `views/ProfileView.vue` | `app` | public | built | 026, 033, 041 |
+| `/` | `home` | `views/HomeView.vue` | `app` | Public | built | 004 |
+| `/auth/sign-in` | `sign-in` | `views/auth/SignInView.vue` | `auth` | Guest only | built | 005, 027, 033 |
+| `/auth/sign-up` | `sign-up` | `views/auth/SignUpView.vue` | `auth` | Guest only | built | 005, 027, 033 |
+| `/dictionary` | `dictionary` | `views/DictionaryView.vue` | `app` | Public | built | 009, 015, 023, 041 |
+| `/dictionary/word/:id` | `word-detail` | `views/WordDetailView.vue` | `app` | Public | built | 025, 041 |
+| `/collections` | `collections` | `views/CollectionsView.vue` | `app` | Public | built | 010 |
+| `/collections/:id` | `collection-detail` | `views/CollectionDetailView.vue` | `app` | Public | built | 021, 041 |
+| `/decks` | `decks` | `views/DecksView.vue` | `app` | Public | built | 011, 041 |
+| `/decks/:id` | `deck-detail` | `views/DeckDetailView.vue` | `app` | Public | built | 043 |
+| `/arena` | `arena` | `views/ArenaView.vue` | `app` | Public | built | 017, 033, 041, 045 |
+| `/arena/room/:roomCode` | `arena-room` | `views/ArenaRoomView.vue` | `app` | `requiresAuth` | built | 045 |
+| `/arena/history` | `arena-history` | `views/ArenaHistoryView.vue` | `app` | `requiresAuth` | built | 017, 019, 033 |
+| `/u/:username` | `profile` | `views/ProfileView.vue` | `app` | Public | built | 026, 033, 041 |
+| `/studio` | `studio` | `views/StudioView.vue` | `app` | `requiresAuth` | built | 007, 033, 036–038 |
+| `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | `requiresAuth` | built | 037 |
+| `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | `requiresAuth` | built | 038 |
+| `/editor` | `editor` | `views/EditorView.vue` | `app` | `requiresAuth` (`EDITOR`, `ADMIN`) | built | 048 |
+| `/admin` | `admin` | `views/AdminView.vue` | `app` | `requiresAuth` (`ADMIN`) | built | 049 |
+| `/settings` | `settings` | `views/SettingsView.vue` | `app` | `requiresAuth` | built | 007, 033, 050 |
 
-## Layouts
+*Deferred routes (spaced-repetition redesign):* `/studio/study` (`039`), `/studio/mastery` (`040`).
 
-- `AppLayout` (`app/frontend/src/layouts/AppLayout.vue`): Universal shell with `WindowBar` (frameless controls), responsive `TopBar`, and `<RouterView />`.
-- `AuthLayout` (`app/frontend/src/layouts/AuthLayout.vue`): Two-column auth shell with `WindowBar`, inverted editorial left panel, and centered form canvas.
+## Shell & Layouts
+- **`App.vue`:** Conditionally mounts `WindowBar` only inside Wails desktop (`isWailsRuntime()`). On Capacitor/web runtimes, applies iOS safe-area top/bottom padding instead.
+- **`AppLayout.vue`:** Mounts `TopBar`, `AppBreadcrumb` (reads `meta.breadcrumb`), `<RouterView />`, and the global `SearchModal` (`useSearchModal()`).
+- **`AuthLayout.vue`:** Two-column monochrome auth shell (inverted editorial panel on desktop + centered form canvas).
 
-## Guards
+## Guards (`router/index.ts`)
+- `router.beforeEach` awaits `useAuth().init()` on every navigation (hash history).
+- **`meta.requiresAuth`:** Redirects unauthenticated users to `/auth/sign-in?redirect=<fullPath>`.
+- **`meta.guestOnly`:** Redirects authenticated users away from `/auth/*` to `/dictionary`.
+- **`meta.allowedRoles`:** Checks `currentUser.value.role` against allowed `AccountRole[]` (`/editor`: `EDITOR`/`ADMIN`; `/admin`: `ADMIN`) and redirects unauthorized users to `/dictionary`.
+- **Live session eviction:** Watches `currentUser`; if cleared with a `sessionNotice` while on a `requiresAuth` route, replaces location with `/auth/sign-in?redirect=<fullPath>`.
 
-`app/frontend/src/router/index.ts` runs `await init()` inside `router.beforeEach` on every navigation (including `/auth/*`), redirects unauthenticated users away from `meta.requiresAuth` routes (`/studio`, `/studio/decks/:id`, `/studio/collections/:id`, `/settings`, `/arena/room/:roomCode`, `/arena/history`) to `/auth/sign-in?redirect=...`, redirects authenticated users away from `meta.guestOnly` routes (`/auth/sign-in`, `/auth/sign-up`) to `/dictionary`, and redirects protected routes to `/auth/sign-in` on live `auth:expired` eviction.
-
-## Ownership Rules
-
-Workers do not edit this file directly; they record route changes in `changelog.md`. The Router updates the table when accepting tickets.
+## Ownership
+Workers do not edit this file directly; they log route changes in `changelog.md` for the Router to sync on acceptance.
