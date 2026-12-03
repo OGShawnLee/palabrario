@@ -55,10 +55,36 @@ function formatDate(iso?: string | null): string {
   })
 }
 
-function isSafeExternalUrl(url?: string | null): boolean {
+function isSafeUploadedMediaUrl(url?: string | null): boolean {
   if (!url) return false
-  const trimmed = url.trim().toLowerCase()
-  return trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/")
+  const trimmed = url.trim()
+  const lower = trimmed.toLowerCase()
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    lower.includes("..") ||
+    lower.includes("javascript:") ||
+    lower.includes("data:")
+  ) {
+    return false
+  }
+  if (trimmed.startsWith("/uploads/")) {
+    return true
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.pathname.startsWith("/uploads/")
+    )
+  } catch {
+    return false
+  }
+}
+
+function isSafeImageDataUrl(url?: string | null): boolean {
+  if (!url) return false
+  return /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(url.trim())
 }
 
 async function loadRequests() {
@@ -202,7 +228,15 @@ async function submitResolution() {
 
           <p class="text-sm text-side break-words">{{ req.justification }}</p>
 
-          <div v-if="isSafeExternalUrl(req.credentials_url)" class="pt-1">
+          <div
+            v-if="isSafeUploadedMediaUrl(req.credentials_url)"
+            class="pt-1 flex flex-col items-start gap-2"
+          >
+            <img
+              :src="req.credentials_url!"
+              alt="Uploaded credentials document"
+              class="max-h-28 w-auto border border-light object-cover"
+            />
             <a
               :href="req.credentials_url!"
               target="_blank"
@@ -212,6 +246,13 @@ async function submitResolution() {
               <span>View credentials</span>
               <ExternalLink class="size-3.5" />
             </a>
+          </div>
+          <div v-else-if="isSafeImageDataUrl(req.credentials_url)" class="pt-1">
+            <img
+              :src="req.credentials_url!"
+              alt="Uploaded credentials document"
+              class="max-h-28 w-auto border border-light object-cover"
+            />
           </div>
 
           <p v-if="req.review_notes" class="text-xs text-side border-l-2 border-light pl-3 mt-1">

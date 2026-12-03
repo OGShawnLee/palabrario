@@ -286,15 +286,36 @@ function formatDate(iso?: string | null): string {
   })
 }
 
-function isSafeHttpUrl(url?: string | null): boolean {
+function isSafeUploadedMediaUrl(url?: string | null): boolean {
   if (!url) return false
-  const lower = url.trim().toLowerCase()
-  return lower.startsWith("https://") || lower.startsWith("http://") || lower.startsWith("/")
+  const trimmed = url.trim()
+  const lower = trimmed.toLowerCase()
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    lower.includes("..") ||
+    lower.includes("javascript:") ||
+    lower.includes("data:")
+  ) {
+    return false
+  }
+  if (trimmed.startsWith("/uploads/")) {
+    return true
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.pathname.startsWith("/uploads/")
+    )
+  } catch {
+    return false
+  }
 }
 
 function isImageDataUrl(url?: string | null): boolean {
   if (!url) return false
-  return url.trim().toLowerCase().startsWith("data:image/")
+  return /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(url.trim())
 }
 
 async function loadMyEditorRequests() {
@@ -797,7 +818,15 @@ async function submitEditorApplication() {
 
                 <p class="text-sm text-side break-words">{{ req.justification }}</p>
 
-                <div v-if="isSafeHttpUrl(req.credentials_url)" class="pt-1">
+                <div
+                  v-if="isSafeUploadedMediaUrl(req.credentials_url)"
+                  class="pt-1 flex flex-col items-start gap-2"
+                >
+                  <img
+                    :src="req.credentials_url!"
+                    alt="Uploaded credentials document"
+                    class="max-h-28 w-auto border border-light object-cover"
+                  />
                   <a
                     :href="req.credentials_url!"
                     target="_blank"
@@ -881,30 +910,31 @@ async function submitEditorApplication() {
             </FormField>
 
             <div class="flex flex-col gap-3 border border-light bg-ground p-4">
-              <FormField
-                id="editor-credentials-url"
-                label="Credentials link or document image (optional)"
-                hint="Paste a verification URL (faculty profile, ORCID) or upload an image of your academic credentials (max 5 MB)."
-              >
-                <input
-                  id="editor-credentials-url"
-                  v-model="applicationForm.credentials_url"
-                  type="url"
-                  placeholder="https://..."
-                  class="field w-full bg-white text-main"
-                  :disabled="isSubmittingApplication || isUploadingCredentials"
-                />
-              </FormField>
+              <div class="flex flex-col gap-1">
+                <span class="text-sm font-bold text-main">
+                  Academic credentials image (optional)
+                </span>
+                <p class="text-xs text-side">
+                  Upload a clear image of your faculty ID, diploma, or institutional credentials (JPG, PNG, or WebP, max 5 MB).
+                </p>
+              </div>
 
               <div class="flex flex-wrap items-center gap-3">
                 <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer">
                   <Upload class="size-4" />
                   <span>
-                    {{ isUploadingCredentials ? "Uploading..." : "Upload Credentials Image" }}
+                    {{
+                      isUploadingCredentials
+                        ? "Uploading..."
+                        : applicationForm.credentials_url
+                          ? "Replace Credentials Image"
+                          : "Upload Credentials Image"
+                    }}
                   </span>
                   <input
+                    id="editor-credentials-file"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp"
                     class="sr-only"
                     :disabled="isUploadingCredentials || isSubmittingApplication"
                     @change="handleCredentialsUpload"
@@ -923,7 +953,10 @@ async function submitEditorApplication() {
               </div>
 
               <img
-                v-if="isImageDataUrl(applicationForm.credentials_url)"
+                v-if="
+                  isSafeUploadedMediaUrl(applicationForm.credentials_url) ||
+                  isImageDataUrl(applicationForm.credentials_url)
+                "
                 :src="applicationForm.credentials_url"
                 alt="Credentials preview"
                 class="max-h-36 w-auto border border-light object-cover self-start"

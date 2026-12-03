@@ -3,8 +3,10 @@ package service
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"path"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -66,11 +68,27 @@ func InterfaceToString(val any, defaultVal string) string {
 	}
 }
 
-// ValidateInternalMediaURL valida conforme a la regla de negocio RN12 que la URL
-// multimedia suministrada pertenezca al dominio seguro gestionado por image-service (/uploads/).
-// Si rawURL es nil o está vacío, se considera válido (campo opcional).
-// Rechaza esquemas maliciosos (javascript:, data:), traversals (..), fragmentos inyectados
-// o dominios no autorizados que no apunten a /uploads/{category}/*.
+func allowedMediaHosts() map[string]bool {
+	hosts := map[string]bool{
+		"localhost:8002":     true,
+		"127.0.0.1:8002":     true,
+		"image-service:8002": true,
+	}
+	for _, envKey := range []string{"IMAGE_SERVICE_PUBLIC_URL", "IMAGE_SERVICE_URL"} {
+		if raw := strings.TrimSpace(os.Getenv(envKey)); raw != "" {
+			if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+				hosts[strings.ToLower(parsed.Host)] = true
+			}
+		}
+	}
+	return hosts
+}
+
+// ValidateInternalMediaURL validates per business rule RN12 that the supplied
+// media URL belongs to the safe domain managed by image-service (/uploads/).
+// If rawURL is nil or whitespace-only, it is considered valid (optional field).
+// Rejects malicious schemes (javascript:, data:), traversals (..), control characters,
+// internal whitespace, scheme-relative prefixes (//), userinfo, and unauthorized hosts.
 func ValidateInternalMediaURL(rawURL *string) error {
 	if rawURL == nil {
 		return nil
@@ -80,26 +98,44 @@ func ValidateInternalMediaURL(rawURL *string) error {
 		return nil
 	}
 
+	for _, r := range u {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL contains invalid whitespace or control characters.")
+		}
+	}
+
 	lower := strings.ToLower(u)
-	if strings.Contains(lower, "javascript:") || strings.Contains(lower, "data:") || strings.Contains(lower, "..") {
-		return NewDomainError(ErrValidation, "RN12: solo se admiten URLs multimedia procesadas por image-service")
+	if strings.HasPrefix(u, "//") || strings.Contains(lower, "javascript:") || strings.Contains(lower, "data:") || strings.Contains(lower, "..") {
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: only media URLs processed by image-service are allowed.")
 	}
 
 	parsed, err := url.Parse(u)
 	if err != nil {
-		return NewDomainError(ErrValidation, "RN12: URL multimedia con formato inválido")
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: invalid media URL format.")
 	}
 
-	// Normalizar ruta URL
+	if parsed.Scheme != "" || parsed.Host != "" {
+		scheme := strings.ToLower(parsed.Scheme)
+		if scheme != "http" && scheme != "https" {
+			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: unsupported media URL scheme.")
+		}
+		if parsed.User != nil {
+			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL must not contain user credentials.")
+		}
+		if !allowedMediaHosts()[strings.ToLower(parsed.Host)] {
+			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL host is not authorized.")
+		}
+	}
+
+	// Normalize URL path and validate /uploads/{category}/{filename}
 	cleanPath := path.Clean(parsed.Path)
 	if !strings.HasPrefix(cleanPath, "/uploads/") {
-		return NewDomainError(ErrValidation, "RN12: solo se admiten URLs multimedia procesadas por image-service")
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: only media URLs processed by image-service are allowed.")
 	}
 
-	// Verificar categoría permitida en el path (/uploads/{category}/...)
 	parts := strings.Split(strings.TrimPrefix(cleanPath, "/uploads/"), "/")
 	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return NewDomainError(ErrValidation, "RN12: la ruta de imagen debe incluir categoría y nombre de archivo")
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media path must include category and filename.")
 	}
 
 	validCategories := map[string]bool{
@@ -110,7 +146,7 @@ func ValidateInternalMediaURL(rawURL *string) error {
 		"sense":       true,
 	}
 	if !validCategories[parts[0]] {
-		return NewDomainError(ErrValidation, "RN12: categoría de almacenamiento multimedia no permitida")
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media storage category is not allowed.")
 	}
 
 	return nil

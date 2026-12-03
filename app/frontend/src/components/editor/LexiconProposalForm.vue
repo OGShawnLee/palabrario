@@ -157,12 +157,25 @@ function removeExample(index: number) {
   examples.value.splice(index, 1)
 }
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
 async function handleImageUpload(category: "word" | "sense", event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
 
   mediaError.value = null
+  if (file.size === 0) {
+    mediaError.value = "Selected image is empty."
+    input.value = ""
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    mediaError.value = "Image must be 5 MB or smaller."
+    input.value = ""
+    return
+  }
+
   if (category === "word") {
     isUploadingWordImage.value = true
   } else {
