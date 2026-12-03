@@ -1,14 +1,8 @@
-import { defineConfig, presetWind3, presetWebFonts, transformerDirectives } from "unocss"
+import { defineConfig, presetWind3, transformerDirectives } from "unocss"
 
 export default defineConfig({
   presets: [
     presetWind3(),
-    presetWebFonts({
-      provider: "fontshare",
-      fonts: {
-        sans: "Satoshi",
-      },
-    }),
   ],
   transformers: [
     transformerDirectives({
@@ -16,6 +10,9 @@ export default defineConfig({
     })
   ],
   theme: {
+    fontFamily: {
+      sans: "'Satoshi', ui-sans-serif, system-ui, sans-serif",
+    },
     colors: {
       "main": "black",
       "side": "#404040",

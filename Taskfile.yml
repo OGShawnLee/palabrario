@@ -158,3 +158,8 @@ tasks:
     desc: 'Calcula y despliega el reporte de líneas de código (LOC) desglosado por lenguaje'
     cmds:
       - powershell -ExecutionPolicy Bypass -File ./scripts/loc.ps1
+
+  smoke:
+    desc: 'Ejecuta smoke test HTTP contra el gateway Caddy (default http://localhost:8080)'
+    cmds:
+      - bash ./scripts/smoke.sh {{.CLI_ARGS}}

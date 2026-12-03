@@ -41,6 +41,8 @@ func DefaultDevCORSOrigins() []string {
 		"wails://wails.localhost",
 		"http://wails.localhost",
 		"capacitor://localhost",
+		"https://localhost",
+		"http://localhost",
 	}
 }
 

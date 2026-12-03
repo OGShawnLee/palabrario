@@ -7,11 +7,18 @@ import {
 } from "@/api/config"
 import { HTTPAdapter } from "@/api/live/http/http.adapter"
 import {
+  buildCoreUrl,
+  buildImageUrl,
+  buildRealtimeWsUrl,
+  clearServerUrlOverride,
   clearSessionTokens,
   getAccessToken,
   getRefreshToken,
+  getServerUrlOverride,
   HTTPAPIError,
   requestJSON,
+  SERVER_URL_STORAGE_KEY,
+  setServerUrlOverride,
   subscribeSessionExpired,
   updateSessionTokens,
 } from "@/api/live/http/http.client"
@@ -109,8 +116,8 @@ describe("resolveAdapterKind()", () => {
     expect(resolveAdapterKind()).toBe("mock")
   })
 
-  test("auto-detects wails, capacitor (http), or mock when no override is set", () => {
-    expect(resolveAdapterKind()).toBe("mock")
+  test("auto-detects wails or defaults to http in browser/capacitor when no override is set", () => {
+    expect(resolveAdapterKind()).toBe("http")
 
     isNativeSpy?.mockReturnValue(true)
     expect(resolveAdapterKind()).toBe("http")
@@ -118,6 +125,29 @@ describe("resolveAdapterKind()", () => {
     isNativeSpy?.mockReturnValue(false)
     ;(globalThis as unknown as { window: Record<string, unknown> }).window.wails = {}
     expect(resolveAdapterKind()).toBe("wails")
+  })
+
+  test("persists ?api=mock query param to localStorage and resolves to mock", () => {
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.location = {
+      protocol: "http:",
+      host: "localhost:5173",
+      search: "?api=mock",
+    }
+
+    expect(resolveAdapterKind()).toBe("mock")
+    expect(localStorage.getItem(API_MODE_STORAGE_KEY)).toBe("mock")
+  })
+
+  test("clears localStorage on ?api=auto query param and falls back to http", () => {
+    localStorage.setItem(API_MODE_STORAGE_KEY, "mock")
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.location = {
+      protocol: "http:",
+      host: "localhost:5173",
+      search: "?api=auto",
+    }
+
+    expect(resolveAdapterKind()).toBe("http")
+    expect(localStorage.getItem(API_MODE_STORAGE_KEY)).toBeNull()
   })
 })
 
@@ -352,5 +382,59 @@ describe("HTTPMediaAdapter FormData upload", () => {
     await expect(
       adapter.media.uploadImage("invalid" as never, "photo.png", [1, 2, 3]),
     ).rejects.toThrow("Invalid category; must be 'avatar', 'credentials', 'word', or 'sense'.")
+  })
+})
+
+describe("single SERVER_URL and runtime override", () => {
+  test("setServerUrlOverride trims trailing slashes and derives wss:// from https://", () => {
+    setServerUrlOverride("  https://palabrario.eastus.cloudapp.azure.com///  ")
+    expect(getServerUrlOverride()).toBe("https://palabrario.eastus.cloudapp.azure.com")
+    expect(localStorage.getItem(SERVER_URL_STORAGE_KEY)).toBe(
+      "https://palabrario.eastus.cloudapp.azure.com",
+    )
+    expect(buildCoreUrl("/api/v1/auth/me")).toBe(
+      "https://palabrario.eastus.cloudapp.azure.com/api/v1/auth/me",
+    )
+    expect(buildImageUrl("/api/v1/images/upload")).toBe(
+      "https://palabrario.eastus.cloudapp.azure.com/api/v1/images/upload",
+    )
+    expect(buildRealtimeWsUrl("/ws/arena")).toBe(
+      "wss://palabrario.eastus.cloudapp.azure.com/ws/arena",
+    )
+  })
+
+  test("setServerUrlOverride derives ws:// from http://", () => {
+    setServerUrlOverride("http://192.168.1.42:8080/")
+    expect(buildCoreUrl("api/v1/dictionary/word-of-the-day")).toBe(
+      "http://192.168.1.42:8080/api/v1/dictionary/word-of-the-day",
+    )
+    expect(buildRealtimeWsUrl("/ws/arena")).toBe("ws://192.168.1.42:8080/ws/arena")
+  })
+
+  test("clearServerUrlOverride falls back to VITE_SERVER_URL and then same-origin/window.location", () => {
+    const originalViteServerUrl = envObj.VITE_SERVER_URL
+    try {
+      setServerUrlOverride("https://override.example.com")
+      envObj.VITE_SERVER_URL = "https://env.example.com/"
+      expect(buildCoreUrl("/api/v1/health")).toBe("https://override.example.com/api/v1/health")
+
+      clearServerUrlOverride()
+      expect(getServerUrlOverride()).toBe("")
+      expect(buildCoreUrl("/api/v1/health")).toBe("https://env.example.com/api/v1/health")
+      expect(buildImageUrl("/api/v1/images/upload")).toBe(
+        "https://env.example.com/api/v1/images/upload",
+      )
+      expect(buildRealtimeWsUrl("/ws/arena")).toBe("wss://env.example.com/ws/arena")
+
+      delete envObj.VITE_SERVER_URL
+      expect(buildCoreUrl("/api/v1/health")).toBe("/api/v1/health")
+      expect(buildRealtimeWsUrl("/ws/arena")).toBe("ws://localhost:9245/ws/arena")
+    } finally {
+      if (originalViteServerUrl === undefined) {
+        delete envObj.VITE_SERVER_URL
+      } else {
+        envObj.VITE_SERVER_URL = originalViteServerUrl
+      }
+    }
   })
 })

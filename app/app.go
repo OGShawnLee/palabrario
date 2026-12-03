@@ -53,22 +53,61 @@ type App struct {
 	wsStop chan struct{}
 }
 
+// resolveBackendURLs resolves the core, realtime, and image service base URLs.
+// When serverURL is non-empty, it serves as the default base for all three services
+// (with http(s):// converted to ws(s):// for realtime), while explicit service URLs
+// still override their corresponding derived URL.
+func resolveBackendURLs(serverURL, coreURL, realtimeURL, imageURL string) (core, realtime, image string) {
+	clean := func(raw string) string {
+		return strings.TrimRight(strings.TrimSpace(raw), "/")
+	}
+
+	server := clean(serverURL)
+	core = clean(coreURL)
+	realtime = clean(realtimeURL)
+	image = clean(imageURL)
+
+	if server != "" {
+		if core == "" {
+			core = server
+		}
+		if image == "" {
+			image = server
+		}
+		if realtime == "" {
+			lower := strings.ToLower(server)
+			switch {
+			case strings.HasPrefix(lower, "https://"):
+				realtime = "wss://" + server[len("https://"):]
+			case strings.HasPrefix(lower, "http://"):
+				realtime = "ws://" + server[len("http://"):]
+			default:
+				realtime = server
+			}
+		}
+		return core, realtime, image
+	}
+
+	if core == "" {
+		core = "http://localhost:8000"
+	}
+	if realtime == "" {
+		realtime = "ws://localhost:8001"
+	}
+	if image == "" {
+		image = "http://localhost:8002"
+	}
+	return core, realtime, image
+}
+
 // NewApp instantiates the App service reading environment defaults and loading any persisted refresh token.
 func NewApp() *App {
-	coreURL := os.Getenv("PALABRARIO_CORE_URL")
-	if coreURL == "" {
-		coreURL = "http://localhost:8000"
-	}
-
-	realtimeURL := os.Getenv("PALABRARIO_REALTIME_URL")
-	if realtimeURL == "" {
-		realtimeURL = "ws://localhost:8001"
-	}
-
-	imageURL := os.Getenv("PALABRARIO_IMAGE_URL")
-	if imageURL == "" {
-		imageURL = "http://localhost:8002"
-	}
+	coreURL, realtimeURL, imageURL := resolveBackendURLs(
+		os.Getenv("PALABRARIO_SERVER_URL"),
+		os.Getenv("PALABRARIO_CORE_URL"),
+		os.Getenv("PALABRARIO_REALTIME_URL"),
+		os.Getenv("PALABRARIO_IMAGE_URL"),
+	)
 
 	cfgDir, err := os.UserConfigDir()
 	if err != nil || strings.TrimSpace(cfgDir) == "" {

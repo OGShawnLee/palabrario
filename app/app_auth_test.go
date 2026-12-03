@@ -622,3 +622,59 @@ func TestFindMatchRoomUsesAPIErrorNotFoundAndNetworkErrorSanitized(t *testing.T)
 		t.Fatalf("unexpected network error message: %q", err.Error())
 	}
 }
+
+func TestResolveBackendURLs(t *testing.T) {
+	cases := []struct {
+		name         string
+		serverURL    string
+		coreURL      string
+		realtimeURL  string
+		imageURL     string
+		wantCore     string
+		wantRealtime string
+		wantImage    string
+	}{
+		{
+			name:         "defaults when all empty",
+			wantCore:     "http://localhost:8000",
+			wantRealtime: "ws://localhost:8001",
+			wantImage:    "http://localhost:8002",
+		},
+		{
+			name:         "single http server URL",
+			serverURL:    "http://localhost:8080",
+			wantCore:     "http://localhost:8080",
+			wantRealtime: "ws://localhost:8080",
+			wantImage:    "http://localhost:8080",
+		},
+		{
+			name:         "single https server URL with trailing slash and whitespace",
+			serverURL:    "  https://palabrario.eastus.cloudapp.azure.com/  ",
+			wantCore:     "https://palabrario.eastus.cloudapp.azure.com",
+			wantRealtime: "wss://palabrario.eastus.cloudapp.azure.com",
+			wantImage:    "https://palabrario.eastus.cloudapp.azure.com",
+		},
+		{
+			name:         "explicit overrides take precedence over serverURL",
+			serverURL:    "https://palabrario.eastus.cloudapp.azure.com/",
+			coreURL:      "http://127.0.0.1:8000/",
+			realtimeURL:  "ws://127.0.0.1:8001/",
+			imageURL:     "http://127.0.0.1:8002/",
+			wantCore:     "http://127.0.0.1:8000",
+			wantRealtime: "ws://127.0.0.1:8001",
+			wantImage:    "http://127.0.0.1:8002",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCore, gotRealtime, gotImage := resolveBackendURLs(tc.serverURL, tc.coreURL, tc.realtimeURL, tc.imageURL)
+			if gotCore != tc.wantCore || gotRealtime != tc.wantRealtime || gotImage != tc.wantImage {
+				t.Fatalf("resolveBackendURLs(%q, %q, %q, %q) = (%q, %q, %q), want (%q, %q, %q)",
+					tc.serverURL, tc.coreURL, tc.realtimeURL, tc.imageURL,
+					gotCore, gotRealtime, gotImage,
+					tc.wantCore, tc.wantRealtime, tc.wantImage)
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@ import { isCapacitorRuntime } from "@/api/config"
 import type { AuthResponse } from "@bindings/palabrario/pkg/models/index.js"
 
 const REFRESH_TOKEN_STORAGE_KEY = "palabrario_refresh_token"
+export const SERVER_URL_STORAGE_KEY = "palabrario_server_url"
 const DEFAULT_EXPIRED_MESSAGE = "Your session has expired. Please sign in again."
 
 function normalizeBaseUrl(raw: unknown): string {
@@ -14,22 +15,78 @@ function normalizePath(path: string): string {
   return path.startsWith("/") ? path : `/${path}`
 }
 
-const CORE_API_URL = normalizeBaseUrl(import.meta.env.VITE_CORE_API_URL)
-const IMAGE_API_URL = normalizeBaseUrl(import.meta.env.VITE_IMAGE_API_URL)
-const REALTIME_WS_URL = normalizeBaseUrl(import.meta.env.VITE_REALTIME_WS_URL)
+function toWsBaseUrl(raw: string): string {
+  const clean = normalizeBaseUrl(raw)
+  if (!clean) return ""
+  if (/^https:\/\//i.test(clean)) {
+    return `wss://${clean.slice(8)}`
+  }
+  if (/^http:\/\//i.test(clean)) {
+    return `ws://${clean.slice(7)}`
+  }
+  return clean
+}
+
+export function getServerUrlOverride(): string {
+  try {
+    if (typeof localStorage !== "undefined") {
+      return normalizeBaseUrl(localStorage.getItem(SERVER_URL_STORAGE_KEY))
+    }
+  } catch {
+    // localStorage may be unavailable.
+  }
+  return ""
+}
+
+export function setServerUrlOverride(url: string): void {
+  const clean = normalizeBaseUrl(url)
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (clean) {
+        localStorage.setItem(SERVER_URL_STORAGE_KEY, clean)
+      } else {
+        localStorage.removeItem(SERVER_URL_STORAGE_KEY)
+      }
+    }
+  } catch {
+    // localStorage may be unavailable.
+  }
+}
+
+export function clearServerUrlOverride(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(SERVER_URL_STORAGE_KEY)
+    }
+  } catch {
+    // localStorage may be unavailable.
+  }
+}
 
 export function buildCoreUrl(path: string): string {
-  return `${CORE_API_URL}${normalizePath(path)}`
+  const base =
+    getServerUrlOverride() ||
+    normalizeBaseUrl(import.meta.env.VITE_CORE_API_URL) ||
+    normalizeBaseUrl(import.meta.env.VITE_SERVER_URL)
+  return `${base}${normalizePath(path)}`
 }
 
 export function buildImageUrl(path: string): string {
-  return `${IMAGE_API_URL}${normalizePath(path)}`
+  const base =
+    getServerUrlOverride() ||
+    normalizeBaseUrl(import.meta.env.VITE_IMAGE_API_URL) ||
+    normalizeBaseUrl(import.meta.env.VITE_SERVER_URL)
+  return `${base}${normalizePath(path)}`
 }
 
 export function buildRealtimeWsUrl(path: string): string {
   const normalized = normalizePath(path)
-  if (REALTIME_WS_URL) {
-    return `${REALTIME_WS_URL}${normalized}`
+  const wsBase =
+    toWsBaseUrl(getServerUrlOverride()) ||
+    normalizeBaseUrl(import.meta.env.VITE_REALTIME_WS_URL) ||
+    toWsBaseUrl(normalizeBaseUrl(import.meta.env.VITE_SERVER_URL))
+  if (wsBase) {
+    return `${wsBase}${normalized}`
   }
   if (typeof window !== "undefined") {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:"

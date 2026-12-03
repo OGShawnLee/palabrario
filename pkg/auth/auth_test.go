@@ -393,8 +393,8 @@ func TestExtractBearerToken(t *testing.T) {
 
 func TestCORSAllowedOriginsAndMatching(t *testing.T) {
 	defaults := auth.ParseCORSAllowedOrigins("")
-	if len(defaults) != 5 {
-		t.Fatalf("expected 5 default dev origins, got %v", defaults)
+	if len(defaults) != 7 {
+		t.Fatalf("expected 7 default dev origins, got %v", defaults)
 	}
 
 	custom := auth.ParseCORSAllowedOrigins(" https://app.palabrario.org , , https://admin.palabrario.org ")
@@ -416,6 +416,12 @@ func TestCORSAllowedOriginsAndMatching(t *testing.T) {
 	}
 	if !auth.IsOriginAllowed("capacitor://localhost", defaults) {
 		t.Fatal("expected capacitor://localhost to match default dev origins")
+	}
+	if !auth.IsOriginAllowed("https://localhost", defaults) {
+		t.Fatal("expected https://localhost to match default dev origins")
+	}
+	if !auth.IsOriginAllowed("http://localhost", defaults) {
+		t.Fatal("expected http://localhost to match default dev origins")
 	}
 	if auth.IsOriginAllowed("http://localhost:5173.evil.com", defaults) {
 		t.Fatal("expected spoofed port-suffix origin to be rejected")
