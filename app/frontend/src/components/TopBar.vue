@@ -5,6 +5,7 @@ import { Search } from "lucide-vue-next"
 import TopBarDesktopStatus from "@/components/TopBarDesktopStatus.vue"
 import TopBarMobileMenu from "@/components/TopBarMobileMenu.vue"
 import { useAuth } from "@/composables/useAuth"
+import { isWailsRuntime } from "@/api/config"
 import type { AuthState, TopBarUser } from "@/types/user"
 
 const emit = defineEmits<{ "open-search": [] }>()
@@ -13,6 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const { currentUser, signOut } = useAuth()
 
+const showWindowBar = computed(() => isWailsRuntime())
 const authState = computed<AuthState>(() => (currentUser.value ? "logged-in" : "anonymous"))
 
 const topBarUser = computed<TopBarUser>(() => ({
@@ -35,7 +37,10 @@ async function handleSignOut() {
 </script>
 
 <template>
-  <header class="h-20 mb-4 border-b border-solid border-light bg-ground/50 backdrop-filter backdrop-blur-sm sticky top-10 z-40">
+  <header
+    class="h-20 mb-4 border-b border-solid border-light bg-ground/50 backdrop-filter backdrop-blur-sm sticky z-40"
+    :class="showWindowBar ? 'top-10' : 'top-[env(safe-area-inset-top)]'"
+  >
     <div class="max-w-6xl h-full w-full mx-auto px-4 grid grid-cols-12 items-center gap-4">
       <div class="col-span-6 md:col-span-4 flex items-center">
         <RouterLink to="/" class="text-2xl font-black tracking-tight text-main">Palabrario</RouterLink>

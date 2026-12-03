@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "vite --host 0.0.0.0 --mode lan",
     "build:dev": "vite build --minify false --mode development",
     "build": "vite build --mode production",
     "type-check": "vue-tsc --noEmit",
@@ -13,6 +14,7 @@
   "dependencies": {
     "@capacitor/cli": "^7.0.1",
     "@capacitor/core": "^7.0.1",
+    "@capacitor/ios": "^7.0.1",
     "@capacitor/preferences": "^7.0.0",
     "@unocss/reset": "^66.12.0",
     "@vueuse/core": "^15.0.0",
