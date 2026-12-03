@@ -13,10 +13,10 @@ Central routing index for all Palabrario agents. Read this first.
 ## Project & Stack
 - **Palabrario:** Pan-Hispanic Spanish vocabulary platform featuring a dialectal dictionary, personal Studio (decks & collections), real-time multiplayer Arena, editorial curation quorum, and institutional governance.
 - **Branch:** `main` (all 19 canonical routes built; active work is polish, mobile/iOS refinement, and the deferred spaced-repetition redesign).
-- **Backend (Go 1.24 monorepo):** Chi v5, `sqlc`, `pgxpool/v5`, PostgreSQL 17. Services: [`core-service/`](../core-service) (`:8000`), [`realtime-service/`](../realtime-service) (`:8001`), [`image-service/`](../image-service) (`:8002`), shared [`pkg/`](../pkg).
+- **Backend (Go 1.25 monorepo):** Chi v5, `sqlc`, `pgxpool/v5`, PostgreSQL 17. Services: [`core-service/`](../core-service) (`:8000`), [`realtime-service/`](../realtime-service) (`:8001`), [`image-service/`](../image-service) (`:8002`), shared [`pkg/`](../pkg), fronted by a single-origin [`Caddyfile`](../Caddyfile) gateway (`:8080` local / `:443` Azure).
 - **Clients:**
-  - **Desktop:** Wails v3 + Go BFF (`app/`) wrapping a Vue 3 + Vite + Bun + UnoCSS (`presetWind3`, Satoshi via Fontshare, `lucide-vue-next`) frontend in `app/frontend/`.
-  - **Mobile / Web LAN:** Capacitor (`@capacitor/ios`) inside `app/frontend/` using `HTTPAdapter` (`src/api/live/http/`). Wails and Capacitor remain mutually decoupled.
+  - **Desktop:** Wails v3 + Go BFF (`app/`, single `PALABRARIO_SERVER_URL` support) wrapping a Vue 3 + Vite + Bun + UnoCSS (`presetWind3`, self-hosted Satoshi WOFF2, `lucide-vue-next`) frontend in `app/frontend/`.
+  - **Mobile / Web:** `HTTPAdapter` (`src/api/live/http/`, single `VITE_SERVER_URL` + runtime override) targeting Android Capacitor + iPhone PWA / Web LAN. Wails and Capacitor remain mutually decoupled.
 - **Off-scope / Deferred:** Astro marketing site.
 
 ## Ground Rules

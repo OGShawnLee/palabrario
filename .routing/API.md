@@ -26,18 +26,19 @@ app/frontend/src/api/
 ## 2. Runtime Selection (`config.ts`)
 
 `resolveAdapterKind()` runs once at startup:
-1. `localStorage.getItem("palabrario_api_mode")` if `"wails" | "http" | "mock"`.
-2. `import.meta.env.VITE_API_MODE` if `"wails" | "http" | "mock"`.
-3. `"auto"` fallback: `isWailsRuntime()` $\to$ `"wails"`, else `isCapacitorRuntime()` $\to$ `"http"`, else `"mock"`.
+1. URL query param `?api=wails|http|mock` (persists to `localStorage`) or `?api=auto` (clears `localStorage` override).
+2. `localStorage.getItem("palabrario_api_mode")` if `"wails" | "http" | "mock"`.
+3. `import.meta.env.VITE_API_MODE` if `"wails" | "http" | "mock"` (e.g., `bun run --cwd app/frontend dev:mock`).
+4. `"auto"` fallback: `isWailsRuntime()` $\to$ `"wails"`, else **`"http"`** (Capacitor, PWA, Caddy, local `vite dev` proxy).
 
-Switch in DevTools: `localStorage.setItem("palabrario_api_mode", "mock" | "http" | "wails"); location.reload()`.
+Switch anywhere (including mobile): open `?api=mock` or `?api=auto` (or in DevTools: `localStorage.setItem("palabrario_api_mode", "mock" | "http" | "wails"); location.reload()`).
 
 ## 3. Transport Implementations
 
 | Adapter | Target | Token Custody & Transport |
 | :--- | :--- | :--- |
 | **`WailsAdapter`** (`live/wails/`) | Desktop (Wails v3) | Delegates to Go BFF (`app/app*.go`) via `@bindings/palabrario/app/app.js`. Access JWT stays in Go RAM; refresh token lives in `0600` `session.json`; single-flight `401` refresh + `"auth:expired"` Wails event. Arena WS bridges `"arena:ws_message"` / `"arena:ws_closed"`. |
-| **`HTTPAdapter`** (`live/http/`) | Capacitor iOS & Web LAN | Direct `fetch` + browser `WebSocket` via `http.client.ts`. Access JWT stays in JS RAM; refresh token uses `@capacitor/preferences` (native) or `localStorage` (web) under `palabrario_refresh_token`; single-flight `401` refresh + in-process `sessionExpired` listeners. Base URLs: `VITE_CORE_API_URL`, `VITE_IMAGE_API_URL`, `VITE_REALTIME_WS_URL` (blank defaults to same-origin / Vite LAN proxy). |
+| **`HTTPAdapter`** (`live/http/`) | Mobile / Web / PWA | Direct `fetch` + browser `WebSocket` via `http.client.ts`. Access JWT stays in JS RAM; refresh token uses `@capacitor/preferences` (native) or `localStorage` (web) under `palabrario_refresh_token`; single-flight `401` refresh + in-process `sessionExpired` listeners. Base URL resolution: runtime `localStorage` `palabrario_server_url` (`setServerUrlOverride`) $\to$ specific `VITE_*_API_URL`/`VITE_REALTIME_WS_URL` $\to$ unified `VITE_SERVER_URL` $\to$ same-origin (Caddy / Vite proxy). |
 | **`MockAdapter`** (`mock/`) | Offline dev / browser preview | Pure Spanish fixtures (zero `flag_emoji` or raw dialect codes), 50–150 ms simulated latency, `localStorage` session & domain persistence, and full `RN02`–`RN13` / SM-2 / Arena WS parity (`mock.arena-socket.ts`). Demo password: `password123` (`aprendiz@palabrario.app`, `editora@palabrario.app`, `admin@palabrario.app`). |
 
 ## 4. Go-to-TypeScript Sync Pillars & Agent Rules

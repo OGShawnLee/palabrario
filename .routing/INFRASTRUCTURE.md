@@ -1,45 +1,42 @@
 # Infrastructure, Testing & Deployment (`INFRASTRUCTURE.md`)
 
-Hybrid development and deployment setup across **Windows (Host)**, **Vagrant / Docker Compose (Linux)**, **Wails v3 (Desktop)**, and **Capacitor / GitHub Actions (iOS)**.
+Minimal, single-config development and deployment setup across **Windows (Host)**, **Vagrant / Docker Compose (Linux)**, **Caddy Gateway**, **Wails v3 (Desktop)**, and **Android Capacitor / Web PWA (Mobile)**.
 
-## 1. Services & Exposed Ports
+## 1. Unified Container Stack & Exposed Ports
 
-All backend containers build from repo root (`context: .`) in [`docker-compose.yml`](../docker-compose.yml) so Go multi-stage builds (`CGO_ENABLED=0`, `alpine:3.21`) share `go.mod` and `./pkg`.
+All three Go services build from the **single root [`Dockerfile`](../Dockerfile)** (`FROM golang:1.25-alpine`, `ARG SERVICE`, `CGO_ENABLED=0`, `alpine:3.21`) and share **one root `.env`** (see [`.env.example`](../.env.example)) in [`docker-compose.yml`](../docker-compose.yml).
 
 | Service | Runtime | Port | Notes |
 | :--- | :--- | :---: | :--- |
-| **`postgres`** | PostgreSQL 17 Alpine | `5432` | Primary DB (`unaccent`, `pg_trgm`, GIN FTS, `RN06`/`RN07` triggers). Auto-initialized from [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql); persisted in `postgres_data`. |
+| **`caddy`** | Caddy 2 Alpine | `8080` (`80`/`443` prod) | Single-origin gateway ([`Caddyfile`](../Caddyfile)): `/api/*` $\to$ `core`, `/ws/*` $\to$ `realtime`, `/uploads/*` $\to$ `image`, `/*` $\to$ static `app/frontend/dist`. Automatic Let's Encrypt HTTPS when `CADDY_SITE` is a real domain. |
+| **`postgres`** | PostgreSQL 17 Alpine | `5432` | Primary DB (`unaccent`, `pg_trgm`, GIN FTS, `RN06`/`RN07` triggers) with `pg_isready` healthcheck; auto-initialized from [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql). |
 | **`postgres-test`** | PostgreSQL 17 (`tmpfs` RAM) | `5433` | `profiles: ["test"]` ephemeral RAM DB (`palabrario_test`). Cloned per test in ~10 ms via `CREATE DATABASE ... TEMPLATE` (`core-service/internal/testutil/db.go`). |
-| **`core-service`** | Go 1.24 + Chi v5 + `sqlc` | `8000` | Modular SOA monolith (`< 5 MiB` RAM). |
-| **`realtime-service`** | Go 1.24 + Chi v5 + Gorilla WS | `8001` | In-memory Arena WS rooms, round timers, and batch consolidation (`< 5 MiB` RAM). |
-| **`image-service`** | Go 1.24 + Chi v5 | `8002` | Multipart upload validation, EXIF stripping, NSFW filter, WebP storage (`< 5 MiB` RAM). |
-| **Vite Dev / LAN** | Bun + Vite | `9245` | Wails hot-reload & LAN mobile dev (`dev:lan` binds `0.0.0.0:9245`, proxies `/api`, `/uploads`, `/ws` to `127.0.0.1`). |
+| **`core-service`** | Go 1.25 + Chi v5 + `sqlc` | `8000` | Modular SOA monolith (`< 5 MiB` RAM); waits for `postgres` `service_healthy`. |
+| **`realtime-service`** | Go 1.25 + Chi v5 + Gorilla WS | `8001` | In-memory Arena WS rooms, round timers, and batch consolidation (`< 5 MiB` RAM). |
+| **`image-service`** | Go 1.25 + Chi v5 | `8002` | Multipart upload validation, EXIF stripping, NSFW filter, WebP storage (`PUBLIC_BASE_URL=/` emits relative `/uploads/...` behind Caddy). |
+| **Vite Dev / LAN** | Bun + Vite | `9245` | Wails hot-reload & LAN dev (`dev:lan` binds `0.0.0.0:9245`, proxies `/api`, `/uploads`, `/ws` to `127.0.0.1`). |
 
 ## 2. Database & Testing Architecture
 
-- **SQL Schema-First:** [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) is canonical (tables, extensions, triggers, seed data, `setval` sync). Typed queries live in `sql/queries/*.sql` and compile to `core-service/internal/db/` via `sqlc generate` ([`sqlc.yaml`](../sqlc.yaml)).
-- **Backend 80/20 Pyramid (`:5433`):** `SetupTestDB(t)` clones `palabrario_test` in RAM and drops it on `t.Cleanup()` — schema-agnostic and isolated. ~80% direct SOA/DAO tests (`internal/service/*_test.go`), ~20% Chi HTTP/middleware smoke tests (`internal/api/*_test.go`).
-- **Desktop BFF & Frontend Tests:**
+- **SQL Schema-First:** [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) is canonical (tables, extensions, triggers, seed data, `setval` sync). Typed queries in `sql/queries/*.sql` compile to `core-service/internal/db/` via `sqlc generate` ([`sqlc.yaml`](../sqlc.yaml)).
+- **Backend 80/20 Pyramid (`:5433`):** `SetupTestDB(t)` clones `palabrario_test` in RAM and drops it on `t.Cleanup()`. ~80% direct SOA/DAO tests (`internal/service/*_test.go`), ~20% Chi HTTP/middleware smoke tests (`internal/api/*_test.go`).
+- **Desktop BFF, Frontend & Live Smoke Tests:**
   - `go test -race ./...` in `app/`, `pkg/`, `realtime-service/`, `image-service/`.
-  - `wails3 task check` in `app/` (regenerates Wails TS bindings $\to$ `vue-tsc --noEmit` $\to$ Vite build $\to$ `go build .`).
-  - `bun test` in `app/frontend/` (runs `HTTPAdapter` unit tests in `src/api/live/http/__tests__/`).
+  - `wails3 task check` in `app/` (bindings $\to$ `vue-tsc --noEmit` $\to$ Vite build $\to$ `go build .`).
+  - `bun test` in `app/frontend/` (`HTTPAdapter` unit tests, 12 tests).
+  - `task smoke` ([`scripts/smoke.sh`](../scripts/smoke.sh)): end-to-end check against the live Caddy gateway (`/`, word-of-the-day, sign-in, `/auth/me`).
 
-## 3. Mobile / iOS Workflow
-
-- **Fast LAN Testing on iPhone Safari:** Boot backend services (`:8000`–`:8002`), then run `bun run --cwd app/frontend dev:lan` (`.env.lan` sets `VITE_API_MODE=http`) and open `http://<LAN-IP>:9245`. See [`app/frontend/README-IOS.md`](../app/frontend/README-IOS.md).
-- **Unsigned `Palabrario.ipa` CI:** [`.github/workflows/ios-ipa.yml`](../.github/workflows/ios-ipa.yml) builds an unsigned `.ipa` on `macos-latest` via `workflow_dispatch` (with optional `core_api_url`, `realtime_ws_url`, `image_api_url` inputs) for sideloading via Sideloadly / SideStore / AltStore.
-
-## 4. Common Commands
+## 3. Common Commands
 
 | Action | Command |
 | :--- | :--- |
 | **Start Vagrant VM & all backend containers** | `task vm:up` then `task up:all` (or `docker compose up -d --build` locally) |
-| **Rebuild `core-service` in Vagrant** | `task rebuild:core` (or `task rebuild:all`) |
-| **Verify health of all 3 services** | `curl http://localhost:8000/health` (`:8001`, `:8002`) |
+| **Rebuild services in Vagrant** | `task rebuild:core` (or `task rebuild:all`) |
+| **Run live stack smoke check** | `task smoke` (default `http://localhost:8080`, or `task smoke -- https://<domain>`) |
 | **Regenerate `sqlc` Go code** | `task sqlc` (`sqlc generate`) |
-| **Run full backend test cycle (RAM `:5433`)** | `task test` (`.\scripts\test.ps1`; `-KeepAlive` / `task test:up` for fast loops, `task test:down` to destroy) |
+| **Run full backend test cycle (RAM `:5433`)** | `task test` (`.\scripts\test.ps1`; `task test:up` / `task test:down` for fast loops) |
 | **Run fast Go tests against live `:5433`** | `go test -race -count=1 ./core-service/...` (or `task test:fast`) |
 | **Full desktop/frontend verification gate** | `task client:check` (`wails3 task check` in `app/`) |
 | **Run frontend `HTTPAdapter` tests** | `bun test` (in `app/frontend/`) |
-| **Run desktop dev / LAN mobile dev** | `task client:dev` / `bun run --cwd app/frontend dev:lan` |
+| **Run desktop dev / LAN dev** | `task client:dev` / `bun run --cwd app/frontend dev:lan` |
 | **Graceful shutdown** | `task down:all` + `task vm:down` (or `docker compose down`) |

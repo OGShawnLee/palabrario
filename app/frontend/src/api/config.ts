@@ -10,18 +10,49 @@ function isForcedMode(value: unknown): value is "wails" | "http" | "mock" {
 
 /**
  * Resolution order:
- * 1. localStorage "palabrario_api_mode" ("wails" | "http" | "mock")
- * 2. VITE_API_MODE build-time variable ("wails" | "http" | "mock")
- * 3. "auto" (WailsAdapter inside Wails, HTTPAdapter inside Capacitor, MockAdapter otherwise)
+ * 1. `?api=` URL query param (`wails` | `http` | `mock` persists to localStorage; `auto` clears it)
+ * 2. localStorage "palabrario_api_mode" ("wails" | "http" | "mock")
+ * 3. VITE_API_MODE build-time variable ("wails" | "http" | "mock")
+ * 4. "auto" (WailsAdapter inside Wails, HTTPAdapter otherwise)
  */
 export function resolveAPIMode(): APIMode {
+  let clearedByQuery = false
   try {
-    if (typeof localStorage !== "undefined") {
-      const saved = localStorage.getItem(API_MODE_STORAGE_KEY)
-      if (isForcedMode(saved)) return saved
+    if (typeof window !== "undefined" && typeof window.location?.search === "string") {
+      const param = new URLSearchParams(window.location.search).get("api")
+      if (param === "auto") {
+        clearedByQuery = true
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.removeItem(API_MODE_STORAGE_KEY)
+          }
+        } catch {
+          // localStorage may be unavailable; fall through.
+        }
+      } else if (isForcedMode(param)) {
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem(API_MODE_STORAGE_KEY, param)
+          }
+        } catch {
+          // localStorage may be unavailable; still return query override.
+        }
+        return param
+      }
     }
   } catch {
-    // localStorage may be unavailable; fall through.
+    // window.location or URLSearchParams may be unavailable; fall through.
+  }
+
+  if (!clearedByQuery) {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const saved = localStorage.getItem(API_MODE_STORAGE_KEY)
+        if (isForcedMode(saved)) return saved
+      }
+    } catch {
+      // localStorage may be unavailable; fall through.
+    }
   }
 
   const envMode: unknown = import.meta.env.VITE_API_MODE
@@ -48,8 +79,7 @@ export function isCapacitorRuntime(): boolean {
 /** Final adapter kind after applying auto-detection. */
 export function resolveAdapterKind(): "wails" | "http" | "mock" {
   const mode = resolveAPIMode()
-  if (mode === "wails" || mode === "http" || mode === "mock") return mode
+  if (isForcedMode(mode)) return mode
   if (isWailsRuntime()) return "wails"
-  if (isCapacitorRuntime()) return "http"
-  return "mock"
+  return "http"
 }
