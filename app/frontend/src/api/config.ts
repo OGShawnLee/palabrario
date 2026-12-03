@@ -1,16 +1,18 @@
-export type APIMode = "auto" | "wails" | "mock"
+import { Capacitor } from "@capacitor/core"
+
+export type APIMode = "auto" | "wails" | "http" | "mock"
 
 export const API_MODE_STORAGE_KEY = "palabrario_api_mode"
 
-function isForcedMode(value: unknown): value is "wails" | "mock" {
-  return value === "wails" || value === "mock"
+function isForcedMode(value: unknown): value is "wails" | "http" | "mock" {
+  return value === "wails" || value === "http" || value === "mock"
 }
 
 /**
  * Resolution order:
- * 1. localStorage "palabrario_api_mode" ("wails" | "mock")
- * 2. VITE_API_MODE build-time variable ("wails" | "mock")
- * 3. "auto" (WailsAdapter when running inside Wails, MockAdapter otherwise)
+ * 1. localStorage "palabrario_api_mode" ("wails" | "http" | "mock")
+ * 2. VITE_API_MODE build-time variable ("wails" | "http" | "mock")
+ * 3. "auto" (WailsAdapter inside Wails, HTTPAdapter inside Capacitor, MockAdapter otherwise)
  */
 export function resolveAPIMode(): APIMode {
   try {
@@ -34,9 +36,20 @@ export function isWailsRuntime(): boolean {
   return w.wails !== undefined || w._wails !== undefined
 }
 
+export function isCapacitorRuntime(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
+
 /** Final adapter kind after applying auto-detection. */
-export function resolveAdapterKind(): "wails" | "mock" {
+export function resolveAdapterKind(): "wails" | "http" | "mock" {
   const mode = resolveAPIMode()
-  if (mode === "wails" || mode === "mock") return mode
-  return isWailsRuntime() ? "wails" : "mock"
+  if (mode === "wails" || mode === "http" || mode === "mock") return mode
+  if (isWailsRuntime()) return "wails"
+  if (isCapacitorRuntime()) return "http"
+  return "mock"
 }
