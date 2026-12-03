@@ -17,12 +17,12 @@ Central routing index for all Palabrario agents. Read this first.
 - **Clients:**
   - **Desktop:** Wails v3 + Go BFF (`app/`) wrapping a Vue 3 + Vite + Bun + UnoCSS (`presetWind3`, Satoshi via Fontshare, `lucide-vue-next`) frontend in `app/frontend/`.
   - **Mobile / Web LAN:** Capacitor (`@capacitor/ios`) inside `app/frontend/` using `HTTPAdapter` (`src/api/live/http/`). Wails and Capacitor remain mutually decoupled.
-- **Off-scope / Deferred:** Astro marketing site and legacy [`packages/ui/`](../packages/ui) cleanup.
+- **Off-scope / Deferred:** Astro marketing site.
 
 ## Ground Rules
 - **No flags or dialect codes:** Never render `flag_emoji` or raw codes (`CU`, `CL`, `MX`) anywhere in UI or mock data. Always render full region names (`Cuba`, `Chile`, `Mexico`) from `app/frontend/src/data/regions.ts`.
 - **Mobile-first & canonical routes:** Style for mobile first (`sm:`, `md:`, `lg:` upward). Every route in `app/frontend/src/router/index.ts` has one canonical path (no `alias`).
-- **Language:** All UI chrome and commits are in English; mock/seeded linguistic content (lemmas, definitions, examples, cultural notes) is authentic Spanish. The academic spec ([`1-PROJECT-SPECIFICATION.md`](../.context/academic/1-PROJECT-SPECIFICATION.md)) stays in Spanish.
+- **Language:** All UI chrome and commits are in English; mock/seeded linguistic content (lemmas, definitions, examples, cultural notes) is authentic Spanish. The academic spec ([`1-PROJECT-SPECIFICATION.md`](academic/1-PROJECT-SPECIFICATION.md)) stays in Spanish.
 - **Backend boundary:** Do not modify Go backend packages (`core-service/`, `realtime-service/`, `image-service/`, `pkg/`, `SCHEMA_FINAL.sql`) unless the ticket explicitly authorizes a backend or full-stack change.
 - **No unauthorized git mutations:** No role (Router, Investigator, Implementer, Translator, Reviewer) may commit, push, or merge without explicit user authorization. When authorized, use English Conventional Commits with a detailed body; doc-translation commits contain docs only.
 - **Verification baseline:** Frontend/desktop changes must pass `wails3 task check` (in `app/`) and `bun test` (in `app/frontend/` when touching `HTTPAdapter` or tested modules). Go changes must pass `go test -race ./...` in affected packages.
