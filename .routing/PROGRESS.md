@@ -6,29 +6,29 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 *(None)*
 
 ## Draft Tickets
-- [ ] [`.tickets/052-polish-governance-media-and-credentials/`](../.tickets/052-polish-governance-media-and-credentials/task.md) (`draft`): align `credentials_url` validation (`RN12`), support `data:image/` credential previews in `AdminEditorRequestsTab.vue`, and check `0` / `> 5 MB` file size before `file.arrayBuffer()` in `LexiconProposalForm.vue` (follow-ups from `051`).
+*(None)*
 
 ## Deferred Tickets (Spaced-Repetition Redesign)
 - [ ] [`.tickets/039-build-studio-study-session/`](../.tickets/039-build-studio-study-session/task.md) (`deferred`): `/studio/study` runner — paused until SM-2 is replaced with a more engaging mechanic.
 - [ ] [`.tickets/040-build-studio-mastery-ledger/`](../.tickets/040-build-studio-mastery-ledger/task.md) (`deferred`): `/studio/mastery` stage table, XP ledger, and achievements — paused alongside `039`.
 
 ## Active Next Steps
-- [ ] Execute or refine draft Ticket `052` (governance media & credentials polish).
+- [ ] Mobile deployment for course delivery: add Android `.apk` CI (`@capacitor/android` + `ubuntu-latest` + `https://localhost` / `http://localhost` dev CORS origins) and fix `ios-ipa.yml` / `Info.plist` ATS (`NSAllowsLocalNetworking`).
 - [ ] Decide on the replacement spaced-repetition mechanic before resuming `039` / `040`.
 - [ ] Optionally sync/rebuild `core-service` on Vagrant (`task rebuild:core`) when testing live desktop/LAN flows against the VM.
 
-## Completed Milestones (53 of 56 Tickets)
+## Completed Milestones (56 of 58 Tickets)
 
 | Area | Tickets | Summary |
 | :--- | :--- | :--- |
-| **Docs & Specs** | `001`, `002`, `008`, `012`, `016`, `020` | Translated `DOMAIN`, `INFRASTRUCTURE`, `INTERFACES`, `README`; created `ROUTES.md`; modularized 8 `services/*_service.md` specs and audited them against Go source. |
+| **Docs, Specs & Cleanup** | `001`, `002`, `008`, `012`, `016`, `020`, `057`, `058` | Translated & audited modular `services/*_service.md` specs; moved `1-PROJECT-SPECIFICATION.md` to `.routing/academic/`; removed legacy `.context/`, `local-app/`, `packages/`, `learning/`, `proposals/`, `.claude/`, `AGENT_WORKFLOW.md`, `SERVER-GUIDE.md`, `tsconfig.base.json` (`057`); rewrote `README.md` without AI slop (`058`). |
 | **App Shell & Navigation** | `003`–`007`, `013` | Scaffolded `app/` (Wails 3 + Vue 3 + Vite + Bun + UnoCSS + Satoshi), frameless `WindowBar`, `AppLayout`, responsive `TopBar` + mobile dialog + desktop popover, `AuthLayout`, and keyboard-navigable `SearchModal`. |
 | **API Layer & Offline Parity** | `022`, `015` | Pluggable `src/api/` contract + `WailsAdapter` + stateful Spanish `MockAdapter` + runtime mode switch; wired `SearchModal` and views to `api.*`. |
 | **Public Catalog & Profiles** | `009`–`011`, `014`, `021`, `023`–`026`, `043` | Backend FTS for decks/collections & dynamic top 1–3 `region_names`; built `/dictionary`, `/dictionary/word/:id`, `/collections`, `/collections/:id`, `/decks`, `/decks/:id`, and `/u/:username`. |
 | **Full-Stack Auth Hardening** | `027`–`034` | Audit (`028`), DB `token_version` + `refresh_tokens` (`029`), `pkg/auth` + sibling CORS/WS/JWT hardening (`030`), `core-service` Option B auth (`031`), Wails BFF RAM JWT + `0600` `session.json` + single-flight refresh (`032`), frontend `useAuth` + guards (`033`). Reviewer gate `APPROVED` (`034`). |
 | **Studio Workspace** | `035`–`038`, `041`, `042` | `IStudioAPI` / `IMasteryAPI` BFF & mock parity, `/studio` hub, `/studio/decks/:id`, `/studio/collections/:id`, public-to-Studio save & add-to-deck flows. Reviewer gate `APPROVED` (`042`). |
 | **Multiplayer Arena** | `017`–`019`, `044`–`046` | Public waiting rooms & room-code lookup endpoints, `/arena` lobby, `/arena/history` + `MatchReplayDialog`, live WS bridge + stateful mock simulator, `/arena/room/:roomCode` (lobby, question stage, round results, podium). Reviewer & `ui-ux-audit` gate passed (`046`). |
-| **Governance, Curation & Settings** | `047`–`051` | `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI` contracts + BFF tests + mock parity; `meta.allowedRoles` guards; `/editor` 3-step proposal wizard & quorum queue; `/admin` console; `/settings` profile/password/ticket/editor-request flows + content reporting. Reviewer gate `APPROVED` (`051`). |
+| **Governance, Curation & Settings** | `047`–`052` | `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI` contracts + BFF tests + mock parity; `meta.allowedRoles` guards; `/editor` 3-step proposal wizard & quorum queue; `/admin` console; `/settings` profile/password/ticket/upload-only credentials & content reporting; `RN12` host-check hardening & safe `<img>` previews (`052`). Reviewer gate `APPROVED` (`051`). |
 | **Mobile / Capacitor & HTTP** | `053`–`056` | Full `HTTPAdapter` (auth + 7 domain modules + browser WS + 9/9 `bun test`), Vite LAN proxy (`dev:lan`, `.env.lan`), runtime `WindowBar` guard + iOS safe-area insets, `@capacitor/ios`, and unsigned `.ipa` GitHub Actions workflow. |
 
 ## Open Gaps & Backlog
@@ -42,11 +42,9 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 - [ ] **Font hosting:** Decide whether to self-host Satoshi instead of loading via Fontshare CDN at runtime.
 
 ### Localization & Terminology
-- [ ] Translate remaining Spanish docs (`AGENT_WORKFLOW.md`, `proposals/`) using `gemini-3.8-flash` (verify translated length stays within 100 lines of original).
 - [ ] Translate Spanish `summary:` strings in `app/Taskfile.yml`.
 - [ ] Approve proposed English/Spanish glossary entries from `001` & `002` before translating further:
   - `Canonical Lemma` (*Lema Canónico*), `Sense` (*Acepción / Sentido Dialectal*), `Anchor Dialect` (*Dialecto Ancla*), `Engaging Cultural Blurb` (*Reseña Cultural Amena*), `Transdialectal Heteronymy` (*Heteronimia Transdialectal*), `Prompt` (*Reactivo*), `Deck` (*Baraja*), `Ledger` (*Libro mayor*), `Invitation Ticket` (*Boleto de invitación*), `Internal Prompt` (*Reactivo interno*), `Batch Flush` (*Descarga por lotes*), `Session Vault` (*Bóveda de sesión*).
 
 ### Build & Scaffold Follow-Ups
 - [ ] Replace template metadata (company, product ID, description, copyright) in `app/build/config.yml`.
-- [ ] Delete legacy `packages/ui/` once the deferred Astro website scope is revisited.
