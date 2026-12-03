@@ -78,4 +78,7 @@ Desktop.ini
 *.sublime-workspace
 *.sublime-project
 
+# Personal notes
+.LEARNING.md
+
 /local-app-prototype

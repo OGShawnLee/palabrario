@@ -15,38 +15,38 @@ includes:
 
 tasks:
   build:
-    summary: Compila la aplicación de escritorio
+    summary: Build the desktop application
     cmds:
       - task: "{{.GOOS}}:build"
 
   package:
-    summary: Empaqueta la versión de producción
+    summary: Package the production build
     cmds:
       - task: "{{.GOOS}}:package"
 
   run:
-    summary: Ejecuta el binario compilado
+    summary: Run the compiled binary
     cmds:
       - task: "{{.GOOS}}:run"
 
   start:
-    summary: Compila y lanza la aplicación inmediatamente
+    summary: Build and launch the application immediately
     cmds:
       - task: build
       - task: run
 
   dev:
-    summary: Modo desarrollo en vivo (Hot-Reload)
+    summary: Live development mode (Hot-Reload)
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
   bindings:
-    summary: Regenera bindings TypeScript desde Go
+    summary: Regenerate TypeScript bindings from Go
     cmds:
       - wails3 generate bindings -clean=true -ts
 
   check:
-    summary: Verificación rápida total (Bindings + Tipos TS + Vite + Go)
+    summary: Full quick verification (Bindings + TS types + Vite + Go)
     cmds:
       - task: bindings
       - bun run --cwd frontend type-check

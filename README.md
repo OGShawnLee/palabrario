@@ -119,4 +119,3 @@ Offline `MockAdapter` mode uses `aprendiz@palabrario.app` (`LEARNER`) and `edito
 | [`.routing/PROGRESS.md`](.routing/PROGRESS.md) | Active milestone status, deferred items, and open work |
 | [`.routing/academic/1-PROJECT-SPECIFICATION.md`](.routing/academic/1-PROJECT-SPECIFICATION.md) | Course specification document (Spanish) |
 | [`SCHEMA_FINAL.sql`](SCHEMA_FINAL.sql) | Canonical PostgreSQL 17 schema, triggers, and seed data |
-| [`app/frontend/README-IOS.md`](app/frontend/README-IOS.md) | iOS LAN development and unsigned `.ipa` sideloading guide |

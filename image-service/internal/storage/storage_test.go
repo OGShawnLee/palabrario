@@ -41,3 +41,21 @@ func TestLocalDiskStorage(t *testing.T) {
 		t.Errorf("contenido leído no coincide con los datos guardados")
 	}
 }
+
+func TestLocalDiskStorageRelativeBaseURL(t *testing.T) {
+	uploadDir := t.TempDir()
+	s := NewLocalDiskStorage(uploadDir, "/")
+
+	url, err := s.Save(context.Background(), "dictionary", "webp", []byte("webp-bytes"))
+	if err != nil {
+		t.Fatalf("unexpected error saving file: %v", err)
+	}
+
+	expectedPrefix := "/uploads/dictionary/"
+	if !strings.HasPrefix(url, expectedPrefix) {
+		t.Errorf("expected relative URL prefix %q, got %q", expectedPrefix, url)
+	}
+	if !strings.HasSuffix(url, ".webp") {
+		t.Errorf("expected .webp suffix, got %q", url)
+	}
+}
