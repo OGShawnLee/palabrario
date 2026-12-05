@@ -1,0 +1,21 @@
+{
+  "name": "Palabrario",
+  "short_name": "Palabrario",
+  "description": "Pan-Hispanic Spanish dialectal dictionary, Studio, and Arena",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    },
+    {
+      "src": "/wails.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}
