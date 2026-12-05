@@ -52,6 +52,10 @@ You are the router of Palabrario. You coordinate, sharpen, dispatch, and verify;
 - **Tool choice:**
   - Same provider/model with default settings $\to$ native `invoke_subagent`.
   - Different model (e.g., Hydrogen `gemini-4-hydrogen`, Flash `gemini-3.8-flash`), custom options, or `isolation: "worktree"` $\to$ `delegate_task` (call `orchestrator_capabilities` once per thread first).
+- **Warm Worker Reuse:**
+  - When a follow-up ticket shares the same domain/file area, uses the same model + thinking level, and the prior worker thread has completed **at most 2–3 tickets**, reuse that finished worker thread (`t3_thread_send` for `delegate_task` children, `send_message` for native subagents) to maximize prompt cache hits and context reuse without bloating context.
+  - Start a fresh worker when switching domains, changing model/thinking level, or after 3 tickets on one worker.
+  - **Never** reuse an implementer thread for an independent Reviewer (`role: "review"`) or re-check — always launch a fresh `delegate_task`.
 - **Minimal prompt:** Pass only the ticket folder path (and any referenced `report.md`/`review.md` if external). Never paste redundant context already listed in `Inputs`.
 - Set ticket status to `in-progress` on dispatch. Do not poll; wait for completion.
 
