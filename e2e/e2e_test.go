@@ -242,11 +242,11 @@ func TestE2E_PublicDiscoveryAndSearch(t *testing.T) {
 	// 4. Verify /collections and /decks render items
 	navigateHash(t, ctx, baseURL, "/collections")
 	waitForBodyText(t, ctx, "Collections", defaultTimeout)
-	waitForSelector(t, ctx, `a[href*="/collections/"]`, defaultTimeout)
+	waitForBodyText(t, ctx, "Explore Collection", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/decks")
 	waitForBodyText(t, ctx, "Decks", defaultTimeout)
-	waitForSelector(t, ctx, `a[href*="/decks/"]`, defaultTimeout)
+	waitForBodyText(t, ctx, "Featured Deck", defaultTimeout)
 }
 
 func TestE2E_AuthGuardsSignInAndProfile(t *testing.T) {

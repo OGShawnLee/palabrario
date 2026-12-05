@@ -16,7 +16,7 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 - [ ] Push `main` to `origin` (triggers `ci.yml` including `e2e`), then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/DEPLOYMENT.md`](DEPLOYMENT.md).
 - [ ] Decide on the replacement spaced-repetition mechanic before resuming `039` / `040`.
 
-## Completed Milestones (68 of 70 Tickets)
+## Completed Milestones (69 of 71 Tickets)
 
 | Area | Tickets | Summary |
 | :--- | :--- | :--- |
