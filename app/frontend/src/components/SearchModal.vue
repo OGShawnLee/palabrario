@@ -42,6 +42,7 @@ const dictionaryResults = ref<WordSearchResult[]>([])
 const deckResults = ref<DeckSearchResult[]>([])
 const collectionResults = ref<CollectionSearchResult[]>([])
 const isLoading = ref(false)
+const searchError = ref<string | null>(null)
 
 // Monotonic counter used to discard responses from superseded requests.
 let latestRequestId = 0
@@ -50,6 +51,7 @@ function clearResults() {
   dictionaryResults.value = []
   deckResults.value = []
   collectionResults.value = []
+  searchError.value = null
 }
 
 async function runSearch() {
@@ -62,21 +64,31 @@ async function runSearch() {
     return
   }
 
+  searchError.value = null
   isLoading.value = true
   try {
-    const [words, decks, collections] = await Promise.all([
+    const [wordsRes, decksRes, collectionsRes] = await Promise.allSettled([
       api.dictionary.searchWords(trimmedQuery, "", SEARCH_LIMIT),
       api.studio.searchDecks(trimmedQuery, SEARCH_LIMIT),
       api.studio.searchCollections(trimmedQuery, SEARCH_LIMIT),
     ])
     if (requestId !== latestRequestId) return
-    dictionaryResults.value = words ?? []
-    deckResults.value = decks ?? []
-    collectionResults.value = collections ?? []
+
+    const failedCount = [wordsRes, decksRes, collectionsRes].filter(
+      (res) => res.status === "rejected"
+    ).length
+
+    dictionaryResults.value = wordsRes.status === "fulfilled" ? (wordsRes.value ?? []) : []
+    deckResults.value = decksRes.status === "fulfilled" ? (decksRes.value ?? []) : []
+    collectionResults.value =
+      collectionsRes.status === "fulfilled" ? (collectionsRes.value ?? []) : []
     highlightedIndex.value = 0
-  } catch {
-    if (requestId !== latestRequestId) return
-    clearResults()
+
+    if (failedCount === 3) {
+      searchError.value = "Search is temporarily unavailable. Check your connection and try again."
+    } else if (failedCount > 0) {
+      searchError.value = "Some search categories could not be loaded. Showing available results."
+    }
   } finally {
     if (requestId === latestRequestId) {
       isLoading.value = false
@@ -124,6 +136,8 @@ watch(
     if (isOpen) {
       highlightedIndex.value = 0
       focusInput()
+    } else {
+      searchError.value = null
     }
   }
 )
@@ -316,6 +330,14 @@ function onInputKeydown(e: KeyboardEvent) {
         <!-- Results Area -->
         <div class="flex-1 overflow-y-auto p-4 md:p-6 min-h-0">
           <div
+            v-if="searchError"
+            role="alert"
+            class="mb-4 border border-main bg-white px-4 py-3 text-sm text-main"
+          >
+            {{ searchError }}
+          </div>
+
+          <div
             v-if="!hasQuery"
             class="py-12 px-4 text-center flex flex-col items-center justify-center"
           >
@@ -330,7 +352,7 @@ function onInputKeydown(e: KeyboardEvent) {
             class="py-12 px-4 text-center flex flex-col items-center justify-center"
           >
             <div v-if="isLoading" class="text-base font-bold text-main mb-1">Searching...</div>
-            <template v-else>
+            <template v-else-if="!searchError">
               <div class="text-base font-bold text-main mb-1">No results found</div>
               <p class="text-xs text-dull max-w-sm">
                 Nothing matched "{{ query }}". Try a different word, region, or title.

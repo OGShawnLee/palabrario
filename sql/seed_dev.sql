@@ -163,6 +163,15 @@ INSERT INTO deck_items (id_deck, id_sense, sort_order) VALUES
 (1, 112, 8)  -- escuincle
 ON CONFLICT (id_deck, id_sense) DO NOTHING;
 
+-- 8. Colección Oficial Destacada (para desarrollo y pruebas en /dictionary y /collections)
+INSERT INTO collections (id_collection, id_user, title, description, is_public, is_featured, is_official) VALUES
+(1, 'b1111111-0000-0000-0000-000000000001', 'Rutas del Español Mexicano', 'Selección curada de mazos esenciales para explorar expresiones, modismos y raíces léxicas de México.', true, true, true)
+ON CONFLICT (id_collection) DO NOTHING;
+
+INSERT INTO collection_decks (id_collection, id_deck, sort_order) VALUES
+(1, 1, 1)
+ON CONFLICT (id_collection, id_deck) DO NOTHING;
+
 -- 9. Sincronización Dinámica de Secuencias SERIAL (100% agnóstica a cambios de esquema)
 DO $$
 DECLARE

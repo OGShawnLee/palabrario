@@ -8,6 +8,7 @@ export type { APIMode } from "./config"
 
 function createAPIInstance(): IPalabrarioAPI {
   const kind = resolveAdapterKind()
+  console.info(`[Palabrario] API adapter: ${kind}`)
   if (kind === "wails") return new WailsAdapter()
   if (kind === "http") return new HTTPAdapter()
   return new MockAdapter()

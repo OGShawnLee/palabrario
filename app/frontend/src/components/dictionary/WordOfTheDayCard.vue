@@ -124,11 +124,11 @@ function formatFrequency(frequency: string, regionName?: string): string {
       <span>Regional Lexicon</span>
     </div>
 
-    <component :is="headingTag" class="text-5xl sm:text-6xl md:text-7xl font-black text-main leading-none mt-2">
+    <component :is="headingTag" class="text-5xl sm:text-6xl md:text-7xl font-black text-main leading-tight mt-2">
       {{ word.lemma }}
     </component>
 
-    <div class="text-sm text-dull mt-1 mb-9">
+    <div class="text-sm text-dull mt-3 mb-9">
       {{ word.part_of_speech }}
     </div>
 

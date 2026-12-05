@@ -3,7 +3,6 @@ import { isCapacitorRuntime } from "@/api/config"
 import type { AuthResponse } from "@bindings/palabrario/pkg/models/index.js"
 
 const REFRESH_TOKEN_STORAGE_KEY = "palabrario_refresh_token"
-export const SERVER_URL_STORAGE_KEY = "palabrario_server_url"
 const DEFAULT_EXPIRED_MESSAGE = "Your session has expired. Please sign in again."
 
 function normalizeBaseUrl(raw: unknown): string {
@@ -27,45 +26,8 @@ function toWsBaseUrl(raw: string): string {
   return clean
 }
 
-export function getServerUrlOverride(): string {
-  try {
-    if (typeof localStorage !== "undefined") {
-      return normalizeBaseUrl(localStorage.getItem(SERVER_URL_STORAGE_KEY))
-    }
-  } catch {
-    // localStorage may be unavailable.
-  }
-  return ""
-}
-
-export function setServerUrlOverride(url: string): void {
-  const clean = normalizeBaseUrl(url)
-  try {
-    if (typeof localStorage !== "undefined") {
-      if (clean) {
-        localStorage.setItem(SERVER_URL_STORAGE_KEY, clean)
-      } else {
-        localStorage.removeItem(SERVER_URL_STORAGE_KEY)
-      }
-    }
-  } catch {
-    // localStorage may be unavailable.
-  }
-}
-
-export function clearServerUrlOverride(): void {
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.removeItem(SERVER_URL_STORAGE_KEY)
-    }
-  } catch {
-    // localStorage may be unavailable.
-  }
-}
-
 export function buildCoreUrl(path: string): string {
   const base =
-    getServerUrlOverride() ||
     normalizeBaseUrl(import.meta.env.VITE_CORE_API_URL) ||
     normalizeBaseUrl(import.meta.env.VITE_SERVER_URL)
   return `${base}${normalizePath(path)}`
@@ -73,7 +35,6 @@ export function buildCoreUrl(path: string): string {
 
 export function buildImageUrl(path: string): string {
   const base =
-    getServerUrlOverride() ||
     normalizeBaseUrl(import.meta.env.VITE_IMAGE_API_URL) ||
     normalizeBaseUrl(import.meta.env.VITE_SERVER_URL)
   return `${base}${normalizePath(path)}`
@@ -82,7 +43,6 @@ export function buildImageUrl(path: string): string {
 export function buildRealtimeWsUrl(path: string): string {
   const normalized = normalizePath(path)
   const wsBase =
-    toWsBaseUrl(getServerUrlOverride()) ||
     normalizeBaseUrl(import.meta.env.VITE_REALTIME_WS_URL) ||
     toWsBaseUrl(normalizeBaseUrl(import.meta.env.VITE_SERVER_URL))
   if (wsBase) {
