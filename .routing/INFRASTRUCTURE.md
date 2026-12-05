@@ -43,7 +43,7 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
 | **Run fast Go tests against live `:5433`** | `go test -race -count=1 ./core-service/...` (or `task test:fast`) |
 | **Full desktop/frontend verification gate** | `task client:check` (`wails3 task check` in `app/`) |
 | **Run frontend adapter unit tests** | `task client:test` (`bun test` in `app/frontend/`) |
-| **Run headless Chrome E2E suite** | `task test:e2e` (`go test -v -count=1 ./...` in `e2e/`) |
+| **Run headless Chrome E2E (mock / live stack)** | `task test:e2e` / `task test:e2e:live` (`e2e/` against `:9245` or `:8080`) |
 | **Run client (Wails / HTTP / Mock)** | `task dev:wails` / `task dev:http` / `task dev:mock` |
 | **Load dev seed data into Vagrant DB** | `task seed` (`sql/seed_dev.sql`) |
 | **Graceful shutdown** | `task down:all` + `task vm:down` (or `docker compose down`) |

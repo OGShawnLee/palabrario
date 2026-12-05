@@ -16,12 +16,21 @@ const (
 	defaultTimeout = 15 * time.Second
 )
 
-func getBaseURL() string {
-	if v := strings.TrimSpace(os.Getenv("E2E_BASE_URL")); v != "" {
-		return strings.TrimRight(v, "/")
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
 	}
-	return defaultBaseURL
+	return fallback
 }
+
+func getBaseURL() string {
+	return strings.TrimRight(envOr("E2E_BASE_URL", defaultBaseURL), "/")
+}
+
+func learnerEmail() string { return envOr("E2E_LEARNER_EMAIL", "gael@palabrario.org") }
+func editorEmail() string  { return envOr("E2E_EDITOR_EMAIL", "silas@palabrario.org") }
+func adminEmail() string   { return envOr("E2E_ADMIN_EMAIL", "admin@palabrario.org") }
+func demoPassword() string { return envOr("E2E_PASSWORD", "password123") }
 
 func newBrowserContext(t *testing.T) context.Context {
 	t.Helper()
@@ -97,6 +106,22 @@ func waitForBodyText(t *testing.T, ctx context.Context, substr string, timeout t
 		time.Sleep(150 * time.Millisecond)
 	}
 	failWithSnapshot(t, ctx, fmt.Sprintf("timed out waiting for body text %q", substr))
+}
+
+func waitForBodyTextFold(t *testing.T, ctx context.Context, substr string, timeout time.Duration) {
+	t.Helper()
+	needle := strings.ToLower(substr)
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		var bodyText string
+		if err := chromedp.Run(ctx, chromedp.Evaluate(`document.body ? document.body.innerText : ""`, &bodyText)); err == nil {
+			if strings.Contains(strings.ToLower(bodyText), needle) {
+				return
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	failWithSnapshot(t, ctx, fmt.Sprintf("timed out waiting for body text (case-insensitive) %q", substr))
 }
 
 func waitForURLContains(t *testing.T, ctx context.Context, substr string, timeout time.Duration) {
@@ -201,7 +226,7 @@ func TestE2E_PublicDiscoveryAndSearch(t *testing.T) {
 		failWithSnapshot(t, ctx, fmt.Sprintf("type search query failed: %v", err))
 	}
 	waitForBodyText(t, ctx, "Live Dictionary Results", defaultTimeout)
-	waitForBodyText(t, ctx, "Guagua", defaultTimeout)
+	waitForBodyTextFold(t, ctx, "guagua", defaultTimeout)
 
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`(() => {
@@ -233,17 +258,17 @@ func TestE2E_AuthGuardsSignInAndProfile(t *testing.T) {
 	waitForURLContains(t, ctx, "/auth/sign-in", defaultTimeout)
 
 	// 2. Invalid credentials show role="alert"
-	signIn(t, ctx, baseURL, "wrong@palabrario.app", "wrongpass")
+	signIn(t, ctx, baseURL, "wrong@palabrario.org", "wrongpass")
 	waitForSelector(t, ctx, `[role="alert"]`, defaultTimeout)
 
 	// 3. Valid mock learner credentials sign in and redirect away from /auth/sign-in
-	signIn(t, ctx, baseURL, "aprendiz@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, learnerEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	// 4. /settings loads authenticated profile & sign-out works
 	navigateHash(t, ctx, baseURL, "/settings")
 	waitForBodyText(t, ctx, "Settings", defaultTimeout)
-	waitForBodyText(t, ctx, "aprendiz@palabrario.app", defaultTimeout)
+	waitForBodyText(t, ctx, learnerEmail(), defaultTimeout)
 
 	signOutDesktop(t, ctx)
 }
@@ -252,7 +277,7 @@ func TestE2E_StudioCreateDeck(t *testing.T) {
 	ctx := newBrowserContext(t)
 	baseURL := getBaseURL()
 
-	signIn(t, ctx, baseURL, "aprendiz@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, learnerEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/studio")
@@ -269,9 +294,10 @@ func TestE2E_StudioCreateDeck(t *testing.T) {
 		failWithSnapshot(t, ctx, fmt.Sprintf("open New Deck dialog failed: %v", err))
 	}
 
+	deckTitle := fmt.Sprintf("E2E Cono Sur Deck %d", time.Now().Unix())
 	waitForSelector(t, ctx, "#deck-form-title", defaultTimeout)
 	if err := chromedp.Run(ctx,
-		chromedp.SendKeys("#deck-form-title", "E2E Cono Sur Deck", chromedp.ByQuery),
+		chromedp.SendKeys("#deck-form-title", deckTitle, chromedp.ByQuery),
 		chromedp.SendKeys("#deck-form-description", "Automated chromedp test deck", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const form = document.querySelector("#deck-form-title")?.closest("form");
@@ -284,14 +310,14 @@ func TestE2E_StudioCreateDeck(t *testing.T) {
 	}
 
 	waitForURLContains(t, ctx, "/studio/decks/", defaultTimeout)
-	waitForBodyText(t, ctx, "E2E Cono Sur Deck", defaultTimeout)
+	waitForBodyText(t, ctx, deckTitle, defaultTimeout)
 }
 
 func TestE2E_ArenaLobbyAndHistory(t *testing.T) {
 	ctx := newBrowserContext(t)
 	baseURL := getBaseURL()
 
-	signIn(t, ctx, baseURL, "aprendiz@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, learnerEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/arena")
@@ -307,7 +333,7 @@ func TestE2E_EditorRoleAccess(t *testing.T) {
 	ctx := newBrowserContext(t)
 	baseURL := getBaseURL()
 
-	signIn(t, ctx, baseURL, "editora@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, editorEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/editor")
@@ -333,7 +359,7 @@ func TestE2E_AdminOrRoleGuard(t *testing.T) {
 	baseURL := getBaseURL()
 
 	// 1. Learner visiting /admin is redirected away to /dictionary
-	signIn(t, ctx, baseURL, "aprendiz@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, learnerEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/admin")
@@ -341,7 +367,7 @@ func TestE2E_AdminOrRoleGuard(t *testing.T) {
 
 	// 2. Admin visiting /admin renders Admin Console
 	signOutDesktop(t, ctx)
-	signIn(t, ctx, baseURL, "admin@palabrario.app", "password123")
+	signIn(t, ctx, baseURL, adminEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/admin")

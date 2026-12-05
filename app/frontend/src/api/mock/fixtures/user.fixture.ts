@@ -1,8 +1,8 @@
 import { AccountRole, AchievementStatus, UserProfile } from "@bindings/palabrario/pkg/models/index.js"
 
-export const MOCK_LEARNER_EMAIL = "aprendiz@palabrario.app"
-export const MOCK_EDITOR_EMAIL = "editora@palabrario.app"
-export const MOCK_SUSPENDED_EMAIL = "suspended@palabrario.app"
+export const MOCK_LEARNER_EMAIL = "gael@palabrario.org"
+export const MOCK_EDITOR_EMAIL = "silas@palabrario.org"
+export const MOCK_SUSPENDED_EMAIL = "suspended@palabrario.org"
 export const MOCK_DEMO_PASSWORD = "password123"
 
 export interface MockAccountRecord {

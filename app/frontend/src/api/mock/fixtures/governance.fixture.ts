@@ -14,7 +14,7 @@ import {
 } from "@bindings/palabrario/pkg/models/index.js"
 import { MOCK_DEMO_PASSWORD, type MockAccountRecord } from "./user.fixture"
 
-export const MOCK_ADMIN_EMAIL = "admin@palabrario.app"
+export const MOCK_ADMIN_EMAIL = "admin@palabrario.org"
 
 export const mockAdminProfile: UserProfile = new UserProfile({
   id_user: "00000000-0000-4000-8000-000000000007",
@@ -283,7 +283,7 @@ export const mockEditorRequests: EditorRequest[] = [
     id_user: "00000000-0000-4000-8000-000000000002",
     user_name: "valentina_ospina",
     user_full_name: "Valentina Ospina",
-    user_email: "editora@palabrario.app",
+    user_email: "silas@palabrario.org",
     institution_name: "Universidad de Antioquia",
     justification:
       "Profesora de lingüística hispánica y coordinadora de glosarios dialectales andinos.",

@@ -181,6 +181,15 @@ tasks:
     cmds:
       - go test -v -count=1 ./...
 
+  test:e2e:live:
+    desc: 'Ejecuta suite E2E headless Chrome (chromedp) contra el stack Docker Compose en http://127.0.0.1:8080'
+    dir: e2e
+    env:
+      GOWORK: 'off'
+      E2E_BASE_URL: 'http://127.0.0.1:8080'
+    cmds:
+      - go test -v -count=1 ./...
+
   # ============================================================================
   # 6. MÉTRICAS Y VOLUMETRÍA DE CÓDIGO
   # ============================================================================

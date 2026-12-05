@@ -41,7 +41,7 @@ app/frontend/src/api/
 | :--- | :--- | :--- |
 | **`WailsAdapter`** (`live/wails/`) | Desktop (Wails v3) | Delegates to Go BFF (`app/app*.go`) via `@bindings/palabrario/app/app.js`. Access JWT stays in Go RAM; refresh token lives in `0600` `session.json`; single-flight `401` refresh + `"auth:expired"` Wails event. Arena WS bridges `"arena:ws_message"` / `"arena:ws_closed"`. |
 | **`HTTPAdapter`** (`live/http/`) | Mobile / Web / PWA | Direct `fetch` + browser `WebSocket` via `http.client.ts`. Access JWT stays in JS RAM; refresh token uses `@capacitor/preferences` (native) or `localStorage` (web) under `palabrario_refresh_token`; single-flight `401` refresh + in-process `sessionExpired` listeners. Base URL resolution: specific `VITE_*_API_URL`/`VITE_REALTIME_WS_URL` $\to$ unified `VITE_SERVER_URL` $\to$ same-origin (Caddy / Vite proxy). |
-| **`MockAdapter`** (`mock/`) | Offline dev / browser preview | Pure Spanish fixtures (zero `flag_emoji` or raw dialect codes), 50–150 ms simulated latency, `localStorage` session & domain persistence, and full `RN02`–`RN13` / SM-2 / Arena WS parity (`mock.arena-socket.ts`). Demo password: `password123` (`aprendiz@palabrario.app`, `editora@palabrario.app`, `admin@palabrario.app`). |
+| **`MockAdapter`** (`mock/`) | Offline dev / browser preview | Pure Spanish fixtures (zero `flag_emoji` or raw dialect codes), 50–150 ms simulated latency, `localStorage` session & domain persistence, and full `RN02`–`RN13` / SM-2 / Arena WS parity (`mock.arena-socket.ts`). Unified demo accounts (password `password123`): `gael@palabrario.org`, `silas@palabrario.org`, `admin@palabrario.org`. |
 
 ## 4. Go-to-TypeScript Sync Pillars & Agent Rules
 

@@ -100,15 +100,13 @@ For post-deploy verification against a running stack (or `task smoke`), run `bas
 
 ## Seed Accounts (Dev and Mock)
 
-Local PostgreSQL seed accounts (from [`SCHEMA_FINAL.sql`](SCHEMA_FINAL.sql), password `password123`):
+Both local PostgreSQL ([`sql/seed_dev.sql`](sql/seed_dev.sql) via `task seed`) and offline `MockAdapter` (`task dev:mock`) use the exact same 3 demo accounts (password `password123`):
 
 | Email | Username | Role | Region |
 | :--- | :--- | :--- | :--- |
 | `admin@palabrario.org` | `admin` | `ADMIN` | Mexico |
 | `silas@palabrario.org` | `silas_editor` | `EDITOR` | Mexico |
 | `gael@palabrario.org` | `gael_learner` | `LEARNER` | Mexico |
-
-Offline `MockAdapter` mode uses `aprendiz@palabrario.app` (`LEARNER`) and `editora@palabrario.app` (`EDITOR`) with password `password123`.
 
 ## Documentation
 

@@ -78,15 +78,70 @@ jobs:
         working-directory: app
         run: go test -race -count=1 ./...
 
-  docker-build:
+  fullstack-e2e:
     runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: development
+      JWT_SECRET: ci-placeholder-secret-at-least-32-chars
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: palabrario
+      PUBLIC_BASE_URL: /
+      CADDY_SITE: :80
+      CADDY_HTTP_PORT: "8080"
+      CADDY_HTTPS_PORT: "8443"
+      INTERNAL_BIND_HOST: 0.0.0.0
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Docker Compose images
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend (http mode)
         env:
-          JWT_SECRET: ci-placeholder-secret-at-least-32-chars
-        run: docker compose build
+          VITE_API_MODE: http
+        run: bun run --cwd app/frontend build
+
+      - name: Start full Docker Compose stack
+        run: docker compose up -d --build
+
+      - name: Wait for Caddy & core-service readiness
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8080/api/v1/regions >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Stack failed to become ready on :8080"
+          exit 1
+
+      - name: Seed dev fixtures
+        run: docker compose exec -T postgres psql -U postgres -d palabrario < sql/seed_dev.sql
+
+      - name: Run HTTP smoke tests
+        run: bash scripts/smoke.sh http://127.0.0.1:8080
+
+      - name: Run chromedp E2E suite against live stack
+        working-directory: e2e
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+          GOWORK: "off"
+        run: go test -v -count=1 ./...
+
+      - name: Dump Docker Compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
 
   e2e:
     runs-on: ubuntu-latest

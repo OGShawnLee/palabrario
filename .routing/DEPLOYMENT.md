@@ -42,7 +42,7 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
 
 ## 3. Sequential Deployment Flow
 
-1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Initializes ephemeral `palabrario_test` with `SCHEMA_FINAL.sql` + `sql/seed_dev.sql`, runs `go vet` and `go test -race`, verifies `app/frontend` (`bun test`, `vue-tsc`, `vite build`) and `app/` Go BFF tests, validates `docker compose build`, and runs the headless Chrome `chromedp` E2E suite (`e2e/`) against the mock build.
+1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Runs `backend` (Postgres 17 + Go `-race`), `frontend-and-bff` (`bun test`, `vue-tsc`, `vite build`, BFF `-race`), `e2e` (headless Chrome `chromedp` against mock preview), and `fullstack-e2e` (full `docker compose up -d --build` + `sql/seed_dev.sql` + `scripts/smoke.sh` + `chromedp` against live Caddy `:8080`).
 2. **Infrastructure Provisioning (`infra/terraform/`):** Human runs `terraform apply` locally against Azure. Terraform creates networking, Static IP + `<dns_label>.<region>.cloudapp.azure.com` FQDN, NSG (`22/80/443`), and Ubuntu 24.04 VM; `cloud-init.yaml` installs Docker, `rsync`, and `/opt/palabrario`.
 3. **Production Deployment (`deploy.yml`):** Triggered via `workflow_dispatch` or `v*` tag under GitHub `production` Environment:
    - Installs Bun deps and builds `app/frontend/dist` (`VITE_API_MODE=http`).
