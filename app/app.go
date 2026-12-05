@@ -53,6 +53,16 @@ type App struct {
 	wsStop chan struct{}
 }
 
+// defaultServerURL can be overridden at build time via -ldflags="-X main.defaultServerURL=https://...".
+var defaultServerURL = ""
+
+func effectiveServerURL(envVal, buildDefault string) string {
+	if strings.TrimSpace(envVal) != "" {
+		return envVal
+	}
+	return buildDefault
+}
+
 // resolveBackendURLs resolves the core, realtime, and image service base URLs.
 // When serverURL is non-empty, it serves as the default base for all three services
 // (with http(s):// converted to ws(s):// for realtime), while explicit service URLs
@@ -103,7 +113,7 @@ func resolveBackendURLs(serverURL, coreURL, realtimeURL, imageURL string) (core,
 // NewApp instantiates the App service reading environment defaults and loading any persisted refresh token.
 func NewApp() *App {
 	coreURL, realtimeURL, imageURL := resolveBackendURLs(
-		os.Getenv("PALABRARIO_SERVER_URL"),
+		effectiveServerURL(os.Getenv("PALABRARIO_SERVER_URL"), defaultServerURL),
 		os.Getenv("PALABRARIO_CORE_URL"),
 		os.Getenv("PALABRARIO_REALTIME_URL"),
 		os.Getenv("PALABRARIO_IMAGE_URL"),

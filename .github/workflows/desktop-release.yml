@@ -1,0 +1,64 @@
+name: Desktop Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Backend HTTPS/HTTP URL (defaults to production vars.PUBLIC_BASE_URL)"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend
+        run: bun run --cwd app/frontend build
+
+      - name: Build portable Windows executable
+        working-directory: app
+        env:
+          INPUT_SERVER_URL: ${{ inputs.server_url }}
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          SERVER_URL="${INPUT_SERVER_URL:-$PUBLIC_BASE_URL}"
+          if [ -z "$SERVER_URL" ]; then
+            echo "Error: SERVER_URL is empty (provide server_url input or configure production vars.PUBLIC_BASE_URL)." >&2
+            exit 1
+          fi
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
+            -tags production -trimpath -buildvcs=false \
+            -ldflags="-w -s -H windowsgui -X main.defaultServerURL=${SERVER_URL}" \
+            -o Palabrario-windows-amd64.exe .
+
+      - name: Upload Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Palabrario-windows-amd64
+          path: app/Palabrario-windows-amd64.exe
+          if-no-files-found: error
+
+      - name: Attach Windows executable to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/Palabrario-windows-amd64.exe

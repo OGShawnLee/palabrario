@@ -38,12 +38,12 @@ SIGN_IN_BODY="$(curl -fsS --max-time 10 \
   -d "{\"email\":\"$AUTH_EMAIL\",\"password\":\"$AUTH_PASSWORD\"}" \
   "$BASE_URL/api/v1/auth/sign-in")"
 
-TOKEN="$(printf '%s' "$SIGN_IN_BODY" | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+TOKEN="$(printf '%s' "$SIGN_IN_BODY" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 if [ -z "$TOKEN" ]; then
-  echo "FAIL: POST $BASE_URL/api/v1/auth/sign-in did not return access_token" >&2
+  echo "FAIL: POST $BASE_URL/api/v1/auth/sign-in did not return token" >&2
   exit 1
 fi
-echo "PASS: POST $BASE_URL/api/v1/auth/sign-in (access_token received)"
+echo "PASS: POST $BASE_URL/api/v1/auth/sign-in (token received)"
 
 curl -fsS --max-time 10 \
   -H "Authorization: Bearer $TOKEN" \

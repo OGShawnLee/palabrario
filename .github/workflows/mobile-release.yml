@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "Backend HTTPS/HTTP URL (defaults to APP_URL secret)"
+        description: "Backend HTTPS/HTTP URL (defaults to production vars.PUBLIC_BASE_URL)"
         required: false
         default: ""
         type: string
@@ -20,9 +20,13 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v4
 
@@ -44,8 +48,13 @@ jobs:
         working-directory: app/frontend
         env:
           VITE_API_MODE: ${{ inputs.api_mode || 'http' }}
-          VITE_SERVER_URL: ${{ inputs.server_url || secrets.APP_URL }}
-        run: bun run build
+          VITE_SERVER_URL: ${{ inputs.server_url || vars.PUBLIC_BASE_URL }}
+        run: |
+          if [ "$VITE_API_MODE" = "http" ] && [ -z "$VITE_SERVER_URL" ]; then
+            echo "Error: VITE_SERVER_URL is empty for api_mode=http (provide server_url input or configure production vars.PUBLIC_BASE_URL)." >&2
+            exit 1
+          fi
+          bun run build
 
       - name: Generate and sync Android project
         working-directory: app/frontend
@@ -69,3 +78,9 @@ jobs:
           name: Palabrario-android-apk
           path: app/frontend/Palabrario.apk
           if-no-files-found: error
+
+      - name: Attach APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/frontend/Palabrario.apk

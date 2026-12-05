@@ -18,8 +18,8 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
 ```
 
 - **IaC:** Terraform (`>= 1.5.0`, `hashicorp/azurerm ~> 4.0`) + `cloud-init` (provisions VM, VNet, NSG `22/80/443`, Static IP + FQDN, Docker, `/opt/palabrario`).
-- **CI/CD:** GitHub Actions (`ci.yml`, `deploy.yml`, `mobile-release.yml`) with GitHub `production` Environment Secrets/Variables (zero manual `.env` SSH editing).
-- **Mobile:** On-demand Android `.apk` (`@capacitor/android`) built in CI; iPhone installs as a standalone Home Screen PWA (`manifest.webmanifest`).
+- **CI/CD:** GitHub Actions (`ci.yml`, `deploy.yml`, `desktop-release.yml`, `mobile-release.yml`) with GitHub `production` Environment Secrets/Variables (zero manual `.env` SSH editing).
+- **Clients:** Portable Windows `.exe` (`desktop-release.yml`, baked-in `defaultServerURL`), Android `.apk` (`mobile-release.yml`, `@capacitor/android`), and iPhone standalone Home Screen PWA (`manifest.webmanifest`). Pushing a `v*` tag attaches both `.exe` and `.apk` to a GitHub Release automatically.
 
 ## 2. File Ownership Map
 
@@ -33,7 +33,8 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
 | [`infra/terraform/terraform.tfvars.example`](../infra/terraform/terraform.tfvars.example) | Local tfvars template | Copy to gitignored `terraform.tfvars` |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR/push validation (`main`) | Postgres 17 + Go `-race`, `bun test`, `vue-tsc`, `vite build`, BFF tests, `docker compose build` |
 | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Azure VM deploy (`workflow_dispatch` / `v*` tag) | Builds `dist`, `rsync`s, renders `/opt/palabrario/.env` (`0600`), rebuilds stack, runs `smoke.sh` |
-| [`.github/workflows/mobile-release.yml`](../.github/workflows/mobile-release.yml) | On-demand Android `Palabrario.apk` build | Generates `android/` in CI; zero native boilerplate in Git |
+| [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) | Portable Windows `Palabrario-windows-amd64.exe` | Cross-compiles Wails v3 (`CGO_ENABLED=0`) with `-X main.defaultServerURL=` from `vars.PUBLIC_BASE_URL`; attaches to GitHub Release on `v*` tags |
+| [`.github/workflows/mobile-release.yml`](../.github/workflows/mobile-release.yml) | On-demand Android `Palabrario.apk` build | Generates `android/` in CI using `vars.PUBLIC_BASE_URL`; attaches to GitHub Release on `v*` tags |
 | [`Dockerfile`](../Dockerfile) & [`.dockerignore`](../.dockerignore) | Unified multi-stage Go 1.25 image (`ARG SERVICE`) | Non-root `appuser` on `alpine:3.21`; `.dockerignore` allowlists Go sources only |
 | [`docker-compose.yml`](../docker-compose.yml) & [`Caddyfile`](../Caddyfile) | Container stack & single-origin HTTPS gateway | `/api/*` → core, `/ws/*` → realtime, `/uploads/*` → image, `/*` → SPA |
 | [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) vs [`sql/seed_dev.sql`](../sql/seed_dev.sql) | Prod clean schema vs dev/test fixtures | Prod mounts only `SCHEMA_FINAL.sql` (DDL + `regions` + `achievements`) |
@@ -42,7 +43,7 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
 
 ## 3. Sequential Deployment Flow
 
-1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Runs `backend` (Postgres 17 + Go `-race`), `frontend-and-bff` (`bun test`, `vue-tsc`, `vite build`, BFF `-race`), `e2e` (headless Chrome `chromedp` against mock preview), and `fullstack-e2e` (full `docker compose up -d --build` + `sql/seed_dev.sql` + `scripts/smoke.sh` + `chromedp` against live Caddy `:8080`).
+1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Runs 3 jobs: `backend` (Postgres 17 + Go `-race`), `frontend-and-bff` (`bun test`, `vue-tsc`, `vite build`, BFF `-race`), and `fullstack-e2e` (full `docker compose up -d --build` + `sql/seed_dev.sql` + `scripts/smoke.sh` + `chromedp` against live Caddy `:8080`).
 2. **Infrastructure Provisioning (`infra/terraform/`):** Human runs `terraform apply` locally against Azure. Terraform creates networking, Static IP + `<dns_label>.<region>.cloudapp.azure.com` FQDN, NSG (`22/80/443`), and Ubuntu 24.04 VM; `cloud-init.yaml` installs Docker, `rsync`, and `/opt/palabrario`.
 3. **Production Deployment (`deploy.yml`):** Triggered via `workflow_dispatch` or `v*` tag under GitHub `production` Environment:
    - Installs Bun deps and builds `app/frontend/dist` (`VITE_API_MODE=http`).
@@ -50,8 +51,9 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
    - Validates required secrets/vars and streams `/opt/palabrario/.env` atomically over SSH stdin (`umask 077`, `chmod 600`, `mv .env.tmp .env`).
    - Runs `docker compose up -d --build --remove-orphans` (Postgres initializes empty schema; `core-service` bootstraps first `ADMIN` if none exists; Caddy obtains Let's Encrypt TLS certificate automatically).
    - Executes `bash scripts/smoke.sh "$PUBLIC_BASE_URL"` (`/` + `/api/v1/regions`).
-4. **Mobile Distribution:**
-   - **Android:** Trigger `mobile-release.yml` (`workflow_dispatch` with `server_url` = `https://<fqdn>`), download `Palabrario.apk` artifact, install on device.
+4. **Client Distribution (`workflow_dispatch` or `v*` tag Release):**
+   - **Windows Desktop:** Run `desktop-release.yml` (or push `v*` tag) → downloads portable `Palabrario-windows-amd64.exe` pre-pointed at `https://<fqdn>` (double-click to run; `PALABRARIO_SERVER_URL` still overrides locally).
+   - **Android:** Run `mobile-release.yml` (or push `v*` tag) → downloads `Palabrario.apk` pre-pointed at `https://<fqdn>`.
    - **iPhone:** Open `https://<fqdn>` in Safari → Share → **Add to Home Screen** (standalone PWA via `manifest.webmanifest`).
 
 ## 4. Environment & Secrets Contract
