@@ -26,11 +26,9 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
   - `bun test` in `app/frontend/` (`HTTPAdapter` unit tests, 12 tests).
   - `task smoke` ([`scripts/smoke.sh`](../scripts/smoke.sh)): end-to-end check against the live Caddy gateway (`/`, word-of-the-day, sign-in, `/auth/me`).
 
-## 3. CI/CD, Azure Deployment & Mobile Releases
+## 3. CI/CD, Cloud Deployment & Mobile Releases
 
-- **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):** Runs on `push`/`pull_request` to `main` (`ubuntu-latest`): Go `-race` tests against `postgres:17-alpine` (`SCHEMA_FINAL.sql`), `bun test`, `vue-tsc`, `vite build`, `app/` Go BFF `-race` tests, and `docker compose build`.
-- **Azure VM IaC & CD ([`infra/terraform/`](../infra/terraform/), [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)):** Terraform provisions the Azure Ubuntu 24.04 VM, Static IP + FQDN, NSG (`22/80/443`), Docker, and `/opt/palabrario` via `cloud-init.yaml`. On `workflow_dispatch` or `v*` tag, `deploy.yml` (`environment: production`) builds `app/frontend/dist`, rsyncs to `/opt/palabrario/` (excluding `infra`), atomically renders `/opt/palabrario/.env` (`chmod 600`) from GitHub `production` Environment Secrets/Variables over SSH stdin, runs `docker compose up -d --build --remove-orphans`, and verifies live HTTPS via `scripts/smoke.sh`. Full runbook: [AZURE-DEPLOY.md](AZURE-DEPLOY.md).
-- **Mobile ([`.github/workflows/mobile-release.yml`](../.github/workflows/mobile-release.yml)):** On-demand `ubuntu-latest` Android `.apk` build (`Palabrario.apk`, zero committed `android/` boilerplate); iPhone installs directly as a standalone Home Screen PWA via `manifest.webmanifest`.
+- Full topology, Terraform IaC (`infra/terraform/`), GitHub Actions (`ci.yml`, `deploy.yml`, `mobile-release.yml`), secrets contract, and operator runbook live in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 ## 4. Common Commands
 

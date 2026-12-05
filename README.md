@@ -117,7 +117,8 @@ Offline `MockAdapter` mode uses `aprendiz@palabrario.app` (`LEARNER`) and `edito
 | [`.routing/API.md`](.routing/API.md) | Frontend API contract (`IPalabrarioAPI`) and transport adapters |
 | [`.routing/DESIGN.md`](.routing/DESIGN.md) | Monochrome design tokens, typography, and UnoCSS shortcuts |
 | [`.routing/ROUTES.md`](.routing/ROUTES.md) | Canonical Vue route table, layouts, and navigation guards |
-| [`.routing/INFRASTRUCTURE.md`](.routing/INFRASTRUCTURE.md) | Ports, Docker Compose, `sqlc`, testing harness, and iOS CI |
+| [`.routing/INFRASTRUCTURE.md`](.routing/INFRASTRUCTURE.md) | Local Docker Compose, ports, `sqlc`, testing harness, and `Taskfile.yml` |
+| [`.routing/DEPLOYMENT.md`](.routing/DEPLOYMENT.md) | Azure Terraform IaC, GitHub Actions CI/CD, secrets contract, and mobile releases |
 | [`.routing/PROGRESS.md`](.routing/PROGRESS.md) | Active milestone status, deferred items, and open work |
 | [`.routing/academic/1-PROJECT-SPECIFICATION.md`](.routing/academic/1-PROJECT-SPECIFICATION.md) | Course specification document (Spanish) |
 | [`SCHEMA_FINAL.sql`](SCHEMA_FINAL.sql) | Canonical PostgreSQL 17 schema, triggers, and seed data |

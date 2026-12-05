@@ -8,7 +8,8 @@ Central routing index for all Palabrario agents. Read this first.
 - [ROUTES.md](ROUTES.md): canonical route inventory, layouts, and navigation/role guards. Read when touching routes.
 - [API.md](API.md): frontend API adapters (`WailsAdapter`, `HTTPAdapter`, `MockAdapter`), sync rules, and contract invariants. Read when touching `app/frontend/src/api/` or views calling `api.*`.
 - [DOMAIN.md](DOMAIN.md): bounded-context dispatcher, `RN01–RN13` index, contract-first rules, and error-to-HTTP mapping. Open only the specific [`services/*_service.md`](services/) file(s) a ticket needs.
-- [INFRASTRUCTURE.md](INFRASTRUCTURE.md): ports, Vagrant/Docker setup, `sqlc`, testing (`:5433` RAM DB, `bun test`, `wails3 task check`), LAN mobile dev, and iOS CI.
+- [INFRASTRUCTURE.md](INFRASTRUCTURE.md): local Docker/Vagrant setup, ports, `sqlc`, testing pyramid (`:5433` RAM DB, `bun test`, `wails3 task check`), and `Taskfile.yml` commands.
+- [DEPLOYMENT.md](DEPLOYMENT.md): cloud topology, Terraform Azure IaC (`infra/terraform/`), GitHub Actions CI/CD, secrets contract, human runbook, and Android APK / iPhone PWA releases. Read when touching `infra/`, `.github/workflows/`, `Dockerfile`, `Caddyfile`, `scripts/smoke.sh`, or env contracts.
 
 ## Project & Stack
 - **Palabrario:** Pan-Hispanic Spanish vocabulary platform featuring a dialectal dictionary, personal Studio (decks & collections), real-time multiplayer Arena, editorial curation quorum, and institutional governance.

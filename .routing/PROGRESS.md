@@ -13,7 +13,7 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 - [ ] [`.tickets/040-build-studio-mastery-ledger/`](../.tickets/040-build-studio-mastery-ledger/task.md) (`deferred`): `/studio/mastery` stage table, XP ledger, and achievements — paused alongside `039`.
 
 ## Active Next Steps
-- [ ] Commit & push Phase 2 (`063`, `064`, `065`, `066`), then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/AZURE-DEPLOY.md`](AZURE-DEPLOY.md).
+- [ ] Push `main` to `origin`, then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/DEPLOYMENT.md`](DEPLOYMENT.md).
 - [ ] Collect any remaining live-testing bugs into draft Ticket `062` and dispatch once ready.
 - [ ] Decide on the replacement spaced-repetition mechanic before resuming `039` / `040`.
 

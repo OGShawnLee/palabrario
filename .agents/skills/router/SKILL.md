@@ -20,7 +20,8 @@ You are the router of Palabrario. You coordinate, sharpen, dispatch, and verify;
    - Routes / navigation / guards: [ROUTES.md](../../../.routing/ROUTES.md)
    - Frontend API / mocks / Wails / HTTP: [API.md](../../../.routing/API.md)
    - Domain rules / backend endpoints: [DOMAIN.md](../../../.routing/DOMAIN.md) $\to$ specific `.routing/services/*_service.md` file(s) only.
-   - Ports / Docker / Vagrant / CI / tests: [INFRASTRUCTURE.md](../../../.routing/INFRASTRUCTURE.md)
+   - Local ports / Docker / Vagrant / tests / `Taskfile.yml`: [INFRASTRUCTURE.md](../../../.routing/INFRASTRUCTURE.md)
+   - Cloud deploy / Terraform / GitHub Actions / secrets / mobile APK: [DEPLOYMENT.md](../../../.routing/DEPLOYMENT.md)
 
 ## Workflow
 
@@ -80,5 +81,6 @@ Update every `.routing/` file affected by the accepted ticket (never duplicate a
 - Touched `src/api/` contracts, adapters, or invariants: [API.md](../../../.routing/API.md).
 - Approved new `uno.config.ts` tokens/shortcuts: [DESIGN.md](../../../.routing/DESIGN.md).
 - Touched backend endpoints, DTOs, or `RN01`–`RN13`: [DOMAIN.md](../../../.routing/DOMAIN.md) and the specific `.routing/services/*_service.md`.
-- Touched ports, CI, tests, or scripts: [INFRASTRUCTURE.md](../../../.routing/INFRASTRUCTURE.md).
+- Touched local ports, Docker, tests, or `Taskfile.yml`: [INFRASTRUCTURE.md](../../../.routing/INFRASTRUCTURE.md).
+- Touched `infra/`, `.github/workflows/`, `Dockerfile`, `Caddyfile`, `scripts/smoke.sh`, or production env/secrets contracts: [DEPLOYMENT.md](../../../.routing/DEPLOYMENT.md).
 - Report back concisely to the user, naming each ticket folder and what to review for final sign-off.
