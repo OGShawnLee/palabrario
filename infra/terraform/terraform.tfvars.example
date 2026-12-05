@@ -1,0 +1,8 @@
+# Copy this file to terraform.tfvars and fill in your values.
+# Never commit terraform.tfvars or any real secrets.
+
+subscription_id     = "00000000-0000-0000-0000-000000000000"
+dns_label           = "palabrario-example"
+location            = "eastus"
+vm_size             = "Standard_B1ms"
+ssh_public_key_path = "~/.ssh/palabrario_azure.pub"

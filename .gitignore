@@ -34,21 +34,6 @@ out/
 .eslintcache
 
 # ==========================================
-# Python & FastAPI (image-service)
-# ==========================================
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-.venv/
-pip-log.txt
-pip-delete-this-directory.txt
-.pytest_cache/
-
-# ==========================================
 # Databases & Docker
 # ==========================================
 postgres_data/
@@ -81,4 +66,17 @@ Desktop.ini
 # Personal notes
 .LEARNING.md
 
-/local-app-prototype
+# Capacitor generated native Android project (built on-demand in CI)
+app/frontend/android/
+
+# ==========================================
+# Terraform
+# ==========================================
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json

@@ -94,6 +94,8 @@ task client:check          # runs `wails3 task check` in app/ (bindings, vue-tsc
 bun test                   # run inside app/frontend/ for HTTPAdapter unit tests
 ```
 
+For post-deploy verification against a running stack (or `task smoke`), run `bash scripts/smoke.sh [BASE_URL]` (checks `/`, `/api/v1/regions`, and optional JWT auth via `SMOKE_EMAIL` / `SMOKE_PASSWORD`).
+
 ## Seed Accounts (Dev and Mock)
 
 Local PostgreSQL seed accounts (from [`SCHEMA_FINAL.sql`](SCHEMA_FINAL.sql), password `password123`):

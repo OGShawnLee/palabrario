@@ -105,6 +105,12 @@ tasks:
       - vagrant rsync
       - vagrant ssh -c "cd {{.VM_DIR}} && docker compose up -d --build"
 
+  seed:
+    desc: 'Carga datos semilla de desarrollo (sql/seed_dev.sql) en PostgreSQL de Vagrant'
+    cmds:
+      - vagrant rsync
+      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose exec -T postgres psql -U postgres -d palabrario < sql/seed_dev.sql"
+
   # ============================================================================
   # 4. GENERACIÓN DE CÓDIGO Y COMPILACIÓN (Contract-First & SQL Schema-First)
   # ============================================================================
@@ -150,6 +156,22 @@ tasks:
     dir: app
     cmds:
       - wails3 task bindings
+
+  client:mock:
+    desc: 'Prototipado rápido de UI con MockAdapter en memoria (sin Docker ni DB)'
+    cmds:
+      - bun run --cwd app/frontend dev:mock
+
+  client:lan:
+    desc: 'Servidor Vite en red local (0.0.0.0:9245) con proxy al backend'
+    cmds:
+      - bun run --cwd app/frontend dev:lan
+
+  client:test:
+    desc: 'Ejecuta pruebas unitarias del frontend (HTTPAdapter en bun test)'
+    dir: app/frontend
+    cmds:
+      - bun test
 
   # ============================================================================
   # 6. MÉTRICAS Y VOLUMETRÍA DE CÓDIGO

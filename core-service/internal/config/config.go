@@ -20,9 +20,12 @@ type Config struct {
 	AccessTokenTTL     time.Duration
 	RefreshTokenTTL    time.Duration
 	JWTExpirationHours time.Duration
-	ImageServiceURL    string
-	RealtimeServiceURL string
-	AllowedOrigins     []string
+	ImageServiceURL        string
+	RealtimeServiceURL     string
+	AllowedOrigins         []string
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
+	BootstrapAdminName     string
 }
 
 // Load reads, strictly validates, and structures environment variables.
@@ -93,16 +96,24 @@ func Load() (*Config, error) {
 	}
 	allowedOrigins := auth.ParseCORSAllowedOrigins(corsRaw)
 
+	bootstrapAdminName := strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_NAME"))
+	if bootstrapAdminName == "" {
+		bootstrapAdminName = "Palabrario Admin"
+	}
+
 	return &Config{
-		Port:               port,
-		Environment:        env,
-		DatabaseURL:        dbURL,
-		JWTSecret:          jwtSecret,
-		AccessTokenTTL:     accessTTL,
-		RefreshTokenTTL:    refreshTTL,
-		JWTExpirationHours: refreshTTL,
-		ImageServiceURL:    strings.TrimSpace(os.Getenv("IMAGE_SERVICE_URL")),
-		RealtimeServiceURL: strings.TrimSpace(os.Getenv("REALTIME_SERVICE_URL")),
-		AllowedOrigins:     allowedOrigins,
+		Port:                   port,
+		Environment:            env,
+		DatabaseURL:            dbURL,
+		JWTSecret:              jwtSecret,
+		AccessTokenTTL:         accessTTL,
+		RefreshTokenTTL:        refreshTTL,
+		JWTExpirationHours:     refreshTTL,
+		ImageServiceURL:        strings.TrimSpace(os.Getenv("IMAGE_SERVICE_URL")),
+		RealtimeServiceURL:     strings.TrimSpace(os.Getenv("REALTIME_SERVICE_URL")),
+		AllowedOrigins:         allowedOrigins,
+		BootstrapAdminEmail:    strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),
+		BootstrapAdminPassword: os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"),
+		BootstrapAdminName:     bootstrapAdminName,
 	}, nil
 }

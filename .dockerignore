@@ -1,0 +1,12 @@
+*
+!go.mod
+!go.sum
+!pkg/
+!pkg/**
+!core-service/
+!core-service/**
+!realtime-service/
+!realtime-service/**
+!image-service/
+!image-service/**
+!**/*_test.go

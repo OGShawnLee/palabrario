@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - "5433:5432"
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install postgresql-client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Initialize test database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h 127.0.0.1 -p 5433 -U postgres palabrario_test
+          psql -h 127.0.0.1 -p 5433 -U postgres -d palabrario_test -f SCHEMA_FINAL.sql
+          psql -h 127.0.0.1 -p 5433 -U postgres -d palabrario_test -f sql/seed_dev.sql
+
+      - name: Run go vet
+        run: go vet ./pkg/... ./core-service/... ./realtime-service/... ./image-service/...
+
+      - name: Run backend tests
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable
+        run: go test -race -count=1 ./pkg/... ./core-service/... ./realtime-service/... ./image-service/...
+
+  frontend-and-bff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run frontend tests
+        working-directory: app/frontend
+        run: bun test
+
+      - name: Type-check frontend
+        run: bun run --cwd app/frontend type-check
+
+      - name: Build frontend
+        run: bun run --cwd app/frontend build
+
+      - name: Run BFF Go tests
+        working-directory: app
+        run: go test -race -count=1 ./...
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker Compose images
+        env:
+          JWT_SECRET: ci-placeholder-secret-at-least-32-chars
+        run: docker compose build

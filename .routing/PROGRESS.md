@@ -6,18 +6,18 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 *(None)*
 
 ## Draft Tickets
-*(None)*
+- [ ] [`.tickets/062-fix-frontend-live-testing-bugs/`](../.tickets/062-fix-frontend-live-testing-bugs/task.md) (`draft`): live QA bugfix batch — starts with `SearchModal.vue` `Promise.allSettled` partial-failure resilience & `role="alert"` banner; open for additional issues found during live Vagrant testing.
 
 ## Deferred Tickets (Spaced-Repetition Redesign)
 - [ ] [`.tickets/039-build-studio-study-session/`](../.tickets/039-build-studio-study-session/task.md) (`deferred`): `/studio/study` runner — paused until SM-2 is replaced with a more engaging mechanic.
 - [ ] [`.tickets/040-build-studio-mastery-ledger/`](../.tickets/040-build-studio-mastery-ledger/task.md) (`deferred`): `/studio/mastery` stage table, XP ledger, and achievements — paused alongside `039`.
 
 ## Active Next Steps
-- [ ] **Phase 2A (Ticket `062`):** Add GitHub Actions CI (`ci.yml`), Azure Ubuntu VM one-push CD (`deploy.yml`), and Azure VM bootstrap runbook (`palabrario.<region>.cloudapp.azure.com` + automatic Let's Encrypt HTTPS via Caddy).
-- [ ] **Phase 2B (Ticket `063`):** Add `@capacitor/android` + `ubuntu-latest` `mobile-release.yml` (`Palabrario.apk`) and iPhone Home Screen PWA (`manifest.webmanifest` + icons).
+- [ ] Commit & push Phase 2 (`063`, `064`, `065`, `066`), then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/AZURE-DEPLOY.md`](AZURE-DEPLOY.md).
+- [ ] Collect any remaining live-testing bugs into draft Ticket `062` and dispatch once ready.
 - [ ] Decide on the replacement spaced-repetition mechanic before resuming `039` / `040`.
 
-## Completed Milestones (59 of 61 Tickets)
+## Completed Milestones (63 of 66 Tickets)
 
 | Area | Tickets | Summary |
 | :--- | :--- | :--- |
@@ -29,7 +29,7 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 | **Studio Workspace** | `035`–`038`, `041`, `042` | `IStudioAPI` / `IMasteryAPI` BFF & mock parity, `/studio` hub, `/studio/decks/:id`, `/studio/collections/:id`, public-to-Studio save & add-to-deck flows. Reviewer gate `APPROVED` (`042`). |
 | **Multiplayer Arena** | `017`–`019`, `044`–`046` | Public waiting rooms & room-code lookup endpoints, `/arena` lobby, `/arena/history` + `MatchReplayDialog`, live WS bridge + stateful mock simulator, `/arena/room/:roomCode` (lobby, question stage, round results, podium). Reviewer & `ui-ux-audit` gate passed (`046`). |
 | **Governance, Curation & Settings** | `047`–`052` | `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI` contracts + BFF tests + mock parity; `meta.allowedRoles` guards; `/editor` 3-step proposal wizard & quorum queue; `/admin` console; `/settings` profile/password/ticket/upload-only credentials & content reporting; `RN12` host-check hardening & safe `<img>` previews (`052`). Reviewer gate `APPROVED` (`051`). |
-| **Mobile, HTTP & Local Infra** | `053`–`056`, `059`–`061` | Full `HTTPAdapter` (`14/14` `bun test`) + Vite LAN proxy (`053`–`056`); Phase 1 minimal local foundation: unified Go 1.25 `Dockerfile`, single root `.env`, `Caddyfile` + Caddy gateway, dropped iOS bloat & dead scripts (`059`), single `SERVER_URL` in `app.go`/`http.client.ts`, Android dev CORS origins, self-hosted Satoshi WOFF2, and `scripts/smoke.sh` (`060`), browser/PWA `"http"` default + `?api=` toggle + `dev:mock` + Vagrant `:8080` (`061`). |
+| **Mobile, CI/CD & Cloud Deploy** | `053`–`056`, `059`–`061`, `063`–`066` | Full `HTTPAdapter` (`14/14` `bun test`) (`053`–`056`); Phase 1 minimal local foundation: unified Go 1.25 `Dockerfile`, single `.env`, `Caddyfile`, single `SERVER_URL`, Android CORS, self-hosted Satoshi, `scripts/smoke.sh`, `"http"` browser default + `?api=` toggle (`059`–`061`); Phase 2 online deployment: `ci.yml` + Azure `deploy.yml` (`063`), `@capacitor/android` `mobile-release.yml` (`Palabrario.apk`) + iPhone PWA (`064`), Terraform Azure VM + `cloud-init` IaC (`infra/terraform/`) + zero-SSH GitHub `production` Environment `.env` rendering (`065`), clean empty prod DB split (`SCHEMA_FINAL.sql` vs `sql/seed_dev.sql`), minimal empty-DB `BootstrapProductionAdmin`, `smoke.sh` `/api/v1/regions` fix & docs, `.dockerignore`, and `.gemini/` cleanup (`066`). |
 
 ## Open Gaps & Backlog
 

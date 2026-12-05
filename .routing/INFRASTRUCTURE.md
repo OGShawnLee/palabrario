@@ -18,7 +18,7 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
 
 ## 2. Database & Testing Architecture
 
-- **SQL Schema-First:** [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) is canonical (tables, extensions, triggers, seed data, `setval` sync). Typed queries in `sql/queries/*.sql` compile to `core-service/internal/db/` via `sqlc generate` ([`sqlc.yaml`](../sqlc.yaml)).
+- **SQL Schema-First:** [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) is canonical for production (tables, extensions, triggers, static `regions` & `achievements` reference catalog, `setval` sync — zero demo accounts/words). Dev/test fixtures live in [`sql/seed_dev.sql`](../sql/seed_dev.sql) (loaded only by `postgres-test` and `ci.yml`). Typed queries in `sql/queries/*.sql` compile to `core-service/internal/db/` via `sqlc generate` ([`sqlc.yaml`](../sqlc.yaml)).
 - **Backend 80/20 Pyramid (`:5433`):** `SetupTestDB(t)` clones `palabrario_test` in RAM and drops it on `t.Cleanup()`. ~80% direct SOA/DAO tests (`internal/service/*_test.go`), ~20% Chi HTTP/middleware smoke tests (`internal/api/*_test.go`).
 - **Desktop BFF, Frontend & Live Smoke Tests:**
   - `go test -race ./...` in `app/`, `pkg/`, `realtime-service/`, `image-service/`.
@@ -26,7 +26,13 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
   - `bun test` in `app/frontend/` (`HTTPAdapter` unit tests, 12 tests).
   - `task smoke` ([`scripts/smoke.sh`](../scripts/smoke.sh)): end-to-end check against the live Caddy gateway (`/`, word-of-the-day, sign-in, `/auth/me`).
 
-## 3. Common Commands
+## 3. CI/CD, Azure Deployment & Mobile Releases
+
+- **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):** Runs on `push`/`pull_request` to `main` (`ubuntu-latest`): Go `-race` tests against `postgres:17-alpine` (`SCHEMA_FINAL.sql`), `bun test`, `vue-tsc`, `vite build`, `app/` Go BFF `-race` tests, and `docker compose build`.
+- **Azure VM IaC & CD ([`infra/terraform/`](../infra/terraform/), [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)):** Terraform provisions the Azure Ubuntu 24.04 VM, Static IP + FQDN, NSG (`22/80/443`), Docker, and `/opt/palabrario` via `cloud-init.yaml`. On `workflow_dispatch` or `v*` tag, `deploy.yml` (`environment: production`) builds `app/frontend/dist`, rsyncs to `/opt/palabrario/` (excluding `infra`), atomically renders `/opt/palabrario/.env` (`chmod 600`) from GitHub `production` Environment Secrets/Variables over SSH stdin, runs `docker compose up -d --build --remove-orphans`, and verifies live HTTPS via `scripts/smoke.sh`. Full runbook: [AZURE-DEPLOY.md](AZURE-DEPLOY.md).
+- **Mobile ([`.github/workflows/mobile-release.yml`](../.github/workflows/mobile-release.yml)):** On-demand `ubuntu-latest` Android `.apk` build (`Palabrario.apk`, zero committed `android/` boilerplate); iPhone installs directly as a standalone Home Screen PWA via `manifest.webmanifest`.
+
+## 4. Common Commands
 
 | Action | Command |
 | :--- | :--- |

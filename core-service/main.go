@@ -14,6 +14,7 @@ import (
 	"palabrario/core-service/internal/api"
 	"palabrario/core-service/internal/config"
 	"palabrario/core-service/internal/database"
+	"palabrario/core-service/internal/service"
 )
 
 func main() {
@@ -33,6 +34,10 @@ func main() {
 	}
 	defer db.Close()
 	log.Println("✅ Conexión con PostgreSQL 17 establecida correctamente.")
+
+	if err := service.BootstrapProductionAdmin(ctx, db.Pool, cfg); err != nil {
+		log.Fatalf("🚨 ERROR DE BOOTSTRAP EN PRODUCCIÓN: %v", err)
+	}
 
 	router := api.NewRouter(cfg, db)
 	handler := router.Setup()
