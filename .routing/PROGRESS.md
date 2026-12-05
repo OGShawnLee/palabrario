@@ -6,18 +6,17 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 *(None)*
 
 ## Draft Tickets
-- [ ] [`.tickets/062-fix-frontend-live-testing-bugs/`](../.tickets/062-fix-frontend-live-testing-bugs/task.md) (`draft`): live QA bugfix batch — starts with `SearchModal.vue` `Promise.allSettled` partial-failure resilience & `role="alert"` banner; open for additional issues found during live Vagrant testing.
+*(None)*
 
 ## Deferred Tickets (Spaced-Repetition Redesign)
 - [ ] [`.tickets/039-build-studio-study-session/`](../.tickets/039-build-studio-study-session/task.md) (`deferred`): `/studio/study` runner — paused until SM-2 is replaced with a more engaging mechanic.
 - [ ] [`.tickets/040-build-studio-mastery-ledger/`](../.tickets/040-build-studio-mastery-ledger/task.md) (`deferred`): `/studio/mastery` stage table, XP ledger, and achievements — paused alongside `039`.
 
 ## Active Next Steps
-- [ ] Push `main` to `origin`, then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/DEPLOYMENT.md`](DEPLOYMENT.md).
-- [ ] Collect any remaining live-testing bugs into draft Ticket `062` and dispatch once ready.
+- [ ] Push `main` to `origin` (triggers `ci.yml` including `e2e`), then run `terraform init && terraform apply` in `infra/terraform/` and configure GitHub `production` Environment Secrets/Variables per [`.routing/DEPLOYMENT.md`](DEPLOYMENT.md).
 - [ ] Decide on the replacement spaced-repetition mechanic before resuming `039` / `040`.
 
-## Completed Milestones (63 of 66 Tickets)
+## Completed Milestones (65 of 67 Tickets)
 
 | Area | Tickets | Summary |
 | :--- | :--- | :--- |
@@ -29,7 +28,7 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 | **Studio Workspace** | `035`–`038`, `041`, `042` | `IStudioAPI` / `IMasteryAPI` BFF & mock parity, `/studio` hub, `/studio/decks/:id`, `/studio/collections/:id`, public-to-Studio save & add-to-deck flows. Reviewer gate `APPROVED` (`042`). |
 | **Multiplayer Arena** | `017`–`019`, `044`–`046` | Public waiting rooms & room-code lookup endpoints, `/arena` lobby, `/arena/history` + `MatchReplayDialog`, live WS bridge + stateful mock simulator, `/arena/room/:roomCode` (lobby, question stage, round results, podium). Reviewer & `ui-ux-audit` gate passed (`046`). |
 | **Governance, Curation & Settings** | `047`–`052` | `IGovernanceAPI`, `ICurationAPI`, `IMediaAPI` contracts + BFF tests + mock parity; `meta.allowedRoles` guards; `/editor` 3-step proposal wizard & quorum queue; `/admin` console; `/settings` profile/password/ticket/upload-only credentials & content reporting; `RN12` host-check hardening & safe `<img>` previews (`052`). Reviewer gate `APPROVED` (`051`). |
-| **Mobile, CI/CD & Cloud Deploy** | `053`–`056`, `059`–`061`, `063`–`066` | Full `HTTPAdapter` (`14/14` `bun test`) (`053`–`056`); Phase 1 minimal local foundation: unified Go 1.25 `Dockerfile`, single `.env`, `Caddyfile`, single `SERVER_URL`, Android CORS, self-hosted Satoshi, `scripts/smoke.sh`, `"http"` browser default + `?api=` toggle (`059`–`061`); Phase 2 online deployment: `ci.yml` + Azure `deploy.yml` (`063`), `@capacitor/android` `mobile-release.yml` (`Palabrario.apk`) + iPhone PWA (`064`), Terraform Azure VM + `cloud-init` IaC (`infra/terraform/`) + zero-SSH GitHub `production` Environment `.env` rendering (`065`), clean empty prod DB split (`SCHEMA_FINAL.sql` vs `sql/seed_dev.sql`), minimal empty-DB `BootstrapProductionAdmin`, `smoke.sh` `/api/v1/regions` fix & docs, `.dockerignore`, and `.gemini/` cleanup (`066`). |
+| **Mobile, CI/CD, QA & Cloud Deploy** | `053`–`056`, `059`–`067` | Full `HTTPAdapter` (`053`–`056`); Phase 1 minimal local foundation (`059`–`061`); Phase 2 Azure Terraform IaC, CI/CD, Android APK + iPhone PWA, clean empty prod DB split, minimal admin bootstrap, `smoke.sh` (`063`–`066`); Frontend QA fixes (`SearchModal` `Promise.allSettled`, `WordOfTheDayCard` descender spacing, simplified `config.ts`/`http.client.ts`, dev collection seed) (`062`); isolated Go `chromedp` E2E suite (6 journeys + `ci.yml`) & `WailsAdapter` unit tests (`18/18` `bun test`) (`067`). |
 
 ## Open Gaps & Backlog
 

@@ -61,16 +61,18 @@ curl http://localhost:8002/health
 
 ### 2. Run a Client
 
-- **Desktop (Wails v3 hot reload on `:9245`):**
+- **Desktop (`WailsAdapter`, Wails v3 hot reload on `:9245`):**
   ```bash
-  task client:dev
+  task dev:wails
   ```
-- **Web LAN / Mobile Safari (proxies `/api`, `/uploads`, `/ws` to `127.0.0.1`):**
+- **Web / LAN (`HTTPAdapter`, proxies `/api`, `/uploads`, `/ws` to backend):**
   ```bash
-  bun run --cwd app/frontend dev:lan
+  task dev:http
   ```
-- **Offline Mock Mode (no backend required):**
-  Set `VITE_API_MODE=mock` (or run `bun run --cwd app/frontend dev` when outside Wails/Capacitor, which falls back to `mock` automatically).
+- **Offline Mock Mode (`MockAdapter`, zero Docker/DB required):**
+  ```bash
+  task dev:mock
+  ```
 
 ## Testing and Verification
 

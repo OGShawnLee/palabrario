@@ -23,8 +23,9 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
 - **Desktop BFF, Frontend & Live Smoke Tests:**
   - `go test -race ./...` in `app/`, `pkg/`, `realtime-service/`, `image-service/`.
   - `wails3 task check` in `app/` (bindings $\to$ `vue-tsc --noEmit` $\to$ Vite build $\to$ `go build .`).
-  - `bun test` in `app/frontend/` (`HTTPAdapter` unit tests, 12 tests).
-  - `task smoke` ([`scripts/smoke.sh`](../scripts/smoke.sh)): end-to-end check against the live Caddy gateway (`/`, word-of-the-day, sign-in, `/auth/me`).
+  - `bun test` in `app/frontend/` (`HTTPAdapter` + `WailsAdapter` unit tests, 18 tests).
+  - `task test:e2e` (`e2e/` isolated Go `chromedp` module): 6 headless Chrome full-flow UI journeys against `E2E_BASE_URL` (default `http://127.0.0.1:9245` mock preview; also runs automatically in `ci.yml`).
+  - `task smoke` ([`scripts/smoke.sh`](../scripts/smoke.sh)): end-to-end check against the live Caddy gateway (`/`, `/api/v1/regions`, optional auth).
 
 ## 3. CI/CD, Cloud Deployment & Mobile Releases
 
@@ -41,6 +42,8 @@ All three Go services build from the **single root [`Dockerfile`](../Dockerfile)
 | **Run full backend test cycle (RAM `:5433`)** | `task test` (`.\scripts\test.ps1`; `task test:up` / `task test:down` for fast loops) |
 | **Run fast Go tests against live `:5433`** | `go test -race -count=1 ./core-service/...` (or `task test:fast`) |
 | **Full desktop/frontend verification gate** | `task client:check` (`wails3 task check` in `app/`) |
-| **Run frontend `HTTPAdapter` tests** | `bun test` (in `app/frontend/`) |
-| **Run desktop dev / LAN dev** | `task client:dev` / `bun run --cwd app/frontend dev:lan` |
+| **Run frontend adapter unit tests** | `task client:test` (`bun test` in `app/frontend/`) |
+| **Run headless Chrome E2E suite** | `task test:e2e` (`go test -v -count=1 ./...` in `e2e/`) |
+| **Run client (Wails / HTTP / Mock)** | `task dev:wails` / `task dev:http` / `task dev:mock` |
+| **Load dev seed data into Vagrant DB** | `task seed` (`sql/seed_dev.sql`) |
 | **Graceful shutdown** | `task down:all` + `task vm:down` (or `docker compose down`) |

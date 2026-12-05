@@ -87,3 +87,37 @@ jobs:
         env:
           JWT_SECRET: ci-placeholder-secret-at-least-32-chars
         run: docker compose build
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend (mock mode)
+        run: bun run --cwd app/frontend build -- --mode mock
+
+      - name: Run chromedp E2E suite against mock preview
+        working-directory: e2e
+        env:
+          E2E_BASE_URL: http://127.0.0.1:9245
+          GOWORK: "off"
+        run: |
+          bun run --cwd ../app/frontend preview -- --host 127.0.0.1 --port 9245 &
+          PREVIEW_PID=$!
+          trap "kill $PREVIEW_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9245 >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          go test -v -count=1 ./...

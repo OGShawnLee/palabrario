@@ -145,11 +145,21 @@ tasks:
     cmds:
       - wails3 task start
 
-  client:dev:
-    desc: 'Modo desarrollo en caliente (Vite + Wails hot reload en :9245)'
+  dev:wails:
+    desc: 'Cliente Desktop Wails v3 con hot reload (WailsAdapter + Go BFF en :9245)'
     dir: app
     cmds:
       - wails3 task dev
+
+  dev:http:
+    desc: 'Cliente Web / LAN en navegador (HTTPAdapter en 0.0.0.0:9245 con proxy al backend)'
+    cmds:
+      - bun run --cwd app/frontend dev:lan
+
+  dev:mock:
+    desc: 'Prototipado rápido de UI sin Docker ni DB (MockAdapter en memoria)'
+    cmds:
+      - bun run --cwd app/frontend dev:mock
 
   client:bindings:
     desc: 'Regenera únicamente los bindings TypeScript desde Go'
@@ -157,21 +167,19 @@ tasks:
     cmds:
       - wails3 task bindings
 
-  client:mock:
-    desc: 'Prototipado rápido de UI con MockAdapter en memoria (sin Docker ni DB)'
-    cmds:
-      - bun run --cwd app/frontend dev:mock
-
-  client:lan:
-    desc: 'Servidor Vite en red local (0.0.0.0:9245) con proxy al backend'
-    cmds:
-      - bun run --cwd app/frontend dev:lan
-
   client:test:
     desc: 'Ejecuta pruebas unitarias del frontend (HTTPAdapter en bun test)'
     dir: app/frontend
     cmds:
       - bun test
+
+  test:e2e:
+    desc: 'Ejecuta suite E2E headless Chrome (chromedp) contra E2E_BASE_URL (default http://127.0.0.1:9245)'
+    dir: e2e
+    env:
+      GOWORK: 'off'
+    cmds:
+      - go test -v -count=1 ./...
 
   # ============================================================================
   # 6. MÉTRICAS Y VOLUMETRÍA DE CÓDIGO
