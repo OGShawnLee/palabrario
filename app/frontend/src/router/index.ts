@@ -29,7 +29,6 @@ const router = createRouter({
           component: () => import("@/views/WordDetailView.vue"),
           meta: {
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Dictionary", to: "/dictionary" },
               { label: "Word Detail" },
             ],
@@ -39,7 +38,6 @@ const router = createRouter({
           path: "collections",
           name: "collections",
           component: () => import("@/views/CollectionsView.vue"),
-          meta: { breadcrumb: [{ label: "Home", to: "/" }, { label: "Collections" }] },
         },
         {
           path: "collections/:id",
@@ -47,7 +45,6 @@ const router = createRouter({
           component: () => import("@/views/CollectionDetailView.vue"),
           meta: {
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Collections", to: "/collections" },
               { label: "Collection Detail" },
             ],
@@ -57,7 +54,6 @@ const router = createRouter({
           path: "decks",
           name: "decks",
           component: () => import("@/views/DecksView.vue"),
-          meta: { breadcrumb: [{ label: "Home", to: "/" }, { label: "Decks" }] },
         },
         {
           path: "decks/:id",
@@ -65,7 +61,6 @@ const router = createRouter({
           component: () => import("@/views/DeckDetailView.vue"),
           meta: {
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Decks", to: "/decks" },
               { label: "Deck Detail" },
             ],
@@ -75,7 +70,6 @@ const router = createRouter({
           path: "arena",
           name: "arena",
           component: () => import("@/views/ArenaView.vue"),
-          meta: { breadcrumb: [{ label: "Home", to: "/" }, { label: "Arena" }] },
         },
         {
           path: "arena/room/:roomCode",
@@ -84,7 +78,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Arena", to: "/arena" },
               { label: "Room" },
             ],
@@ -97,7 +90,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Arena", to: "/arena" },
               { label: "Match History" },
             ],
@@ -107,13 +99,6 @@ const router = createRouter({
           path: "u/:username",
           name: "profile",
           component: () => import("@/views/ProfileView.vue"),
-          meta: {
-            breadcrumb: [
-              { label: "Home", to: "/" },
-              { label: "Profile" },
-              { label: "User" },
-            ],
-          },
         },
         {
           path: "studio",
@@ -121,7 +106,6 @@ const router = createRouter({
           component: () => import("@/views/StudioView.vue"),
           meta: {
             requiresAuth: true,
-            breadcrumb: [{ label: "Home", to: "/" }, { label: "Studio" }],
           },
         },
         {
@@ -131,7 +115,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Studio", to: "/studio" },
               { label: "Deck" },
             ],
@@ -144,7 +127,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             breadcrumb: [
-              { label: "Home", to: "/" },
               { label: "Studio", to: "/studio" },
               { label: "Collection" },
             ],
@@ -157,7 +139,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             allowedRoles: [AccountRole.RoleEditor, AccountRole.RoleAdmin],
-            breadcrumb: [{ label: "Home", to: "/" }, { label: "Editor" }],
           },
         },
         {
@@ -167,7 +148,6 @@ const router = createRouter({
           meta: {
             requiresAuth: true,
             allowedRoles: [AccountRole.RoleAdmin],
-            breadcrumb: [{ label: "Home", to: "/" }, { label: "Admin" }],
           },
         },
         {
@@ -176,7 +156,6 @@ const router = createRouter({
           component: () => import("@/views/SettingsView.vue"),
           meta: {
             requiresAuth: true,
-            breadcrumb: [{ label: "Home", to: "/" }, { label: "Settings" }],
           },
         },
       ],

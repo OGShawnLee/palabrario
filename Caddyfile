@@ -1,6 +1,10 @@
 {$CADDY_SITE::80} {
 	encode zstd gzip
 
+	handle /api/v1/images/* {
+		reverse_proxy image-service:8002
+	}
+
 	handle /api/* {
 		reverse_proxy core-service:8000
 	}

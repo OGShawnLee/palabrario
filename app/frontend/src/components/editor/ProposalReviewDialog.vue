@@ -245,44 +245,49 @@ async function submitOverride() {
 
     <div v-else class="flex flex-col gap-6">
       <section class="border border-light bg-ground p-4 flex flex-col gap-4">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div class="flex flex-col gap-1">
-            <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-2.5">
               <h3 class="text-2xl font-black tracking-tight text-main">
                 {{ detail.proposal.lemma }}
               </h3>
-              <span class="badge-main">{{ formatCefrLabel(detail.proposal.cefr_level) }}</span>
               <span class="badge-side">{{ formatStateLabel(detail.proposal.state) }}</span>
-              <span class="badge-side">
-                {{ formatRegionName(detail.proposal.region_code, detail.proposal.region_name) }}
+            </div>
+
+            <div class="flex flex-col items-start sm:items-end gap-1.5 min-w-36">
+              <span class="text-xs font-bold text-main tabular-nums">
+                Quorum {{ detail.proposal.approvals_count }} / {{ requiredQuorum }}
               </span>
-              <span class="badge-side">
-                {{ formatFrequencyLabel(detail.proposal.usage_frequency) }}
-              </span>
-              <span v-if="detail.proposal.is_taboo_or_vulgar" class="badge-side">
+              <div class="grid grid-cols-3 gap-1 w-36" aria-hidden="true">
+                <span
+                  v-for="slot in requiredQuorum"
+                  :key="slot"
+                  class="h-1.5"
+                  :class="slot <= detail.proposal.approvals_count ? 'bg-main' : 'bg-light'"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1 text-xs text-dull">
+            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span>{{ detail.proposal.part_of_speech }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ formatRegionName(detail.proposal.region_code, detail.proposal.region_name) }}</span>
+              <span aria-hidden="true">·</span>
+              <span class="font-bold text-main">{{ formatCefrLabel(detail.proposal.cefr_level) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ formatFrequencyLabel(detail.proposal.usage_frequency) }}</span>
+              <span v-if="detail.proposal.is_taboo_or_vulgar" class="badge-side ml-1">
                 Taboo or vulgar
               </span>
             </div>
-            <p class="text-xs text-dull">
-              {{ detail.proposal.part_of_speech }} · Proposed by
+            <p>
+              Proposed by
               <span class="font-bold text-main">{{ detail.proposal.author_full_name }}</span>
               (@{{ detail.proposal.author_user_name }}) ·
               {{ formatDate(detail.proposal.created_at) }}
             </p>
-          </div>
-
-          <div class="flex flex-col items-start sm:items-end gap-1.5 min-w-36">
-            <span class="text-xs font-bold text-main tabular-nums">
-              Quorum: {{ detail.proposal.approvals_count }} / {{ requiredQuorum }}
-            </span>
-            <div class="grid grid-cols-3 gap-1 w-36" aria-hidden="true">
-              <span
-                v-for="slot in requiredQuorum"
-                :key="slot"
-                class="h-1.5"
-                :class="slot <= detail.proposal.approvals_count ? 'bg-main' : 'bg-light'"
-              />
-            </div>
           </div>
         </div>
 
@@ -366,7 +371,7 @@ async function submitOverride() {
         v-if="isOwnProposal"
         class="border border-light bg-ground p-4 text-sm text-side"
       >
-        You cannot vote on your own proposal (RN07).
+        You cannot vote on your own proposal.
       </section>
 
       <section
@@ -436,7 +441,7 @@ async function submitOverride() {
       >
         <div class="flex items-center justify-between gap-2">
           <h4 class="section-label !mb-0">Admin override</h4>
-          <span class="text-xs text-dull">Direct state transition (RN08)</span>
+          <span class="text-xs text-dull">Direct state transition</span>
         </div>
 
         <div class="grid grid-cols-2 gap-2">

@@ -21,7 +21,7 @@ const crumbs = computed(() => {
 </script>
 
 <template>
-  <nav v-if="crumbs.length > 0" aria-label="Breadcrumb" class="w-full">
+  <nav v-if="crumbs.length >= 2" aria-label="Breadcrumb" class="w-full">
     <ol class="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-1.5 text-xs text-dull">
       <template v-for="(crumb, index) in crumbs" :key="`${index}-${crumb.label}`">
         <li v-if="index > 0" aria-hidden="true">/</li>
