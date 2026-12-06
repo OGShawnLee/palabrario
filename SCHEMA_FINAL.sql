@@ -34,7 +34,7 @@ CREATE TYPE request_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
 CREATE TYPE word_gender AS ENUM ('MALE', 'FEMALE', 'NEUTRAL', 'AMBIGUOUS');
 CREATE TYPE cefr_level AS ENUM ('A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'NATIVO');
 CREATE TYPE usage_frequency AS ENUM ('EVERYDAY', 'COMMON', 'RARE', 'SLANG', 'ARCHAIC');
-CREATE TYPE review_state AS ENUM ('DRAFT', 'APPROVED', 'HIDDEN');
+CREATE TYPE review_state AS ENUM ('DRAFT', 'PROPOSED', 'APPROVED', 'HIDDEN');
 CREATE TYPE review_decision AS ENUM ('APPROVE', 'REQUEST_CHANGES', 'REJECT');
 CREATE TYPE report_target_type AS ENUM ('WORD', 'SENSE', 'EXAMPLE');
 CREATE TYPE report_reason AS ENUM ('INACCURATE', 'OFFENSIVE_UNMARKED', 'SPAM_OR_VANDALISM', 'DUPLICATE', 'OTHER');
@@ -254,16 +254,29 @@ CREATE TABLE sense_approvals (
   PRIMARY KEY (id_sense, id_editor)
 );
 
--- RN07: Un editor no puede votar sobre su propia propuesta
+-- RN07 & RN06: Un editor no puede votar sobre su propia propuesta, y solo se votan sentidos en PROPOSED
 CREATE OR REPLACE FUNCTION fn_prevent_self_approval()
 RETURNS TRIGGER AS $$
+DECLARE
+  v_editor UUID;
+  v_state review_state;
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM senses
-    WHERE id_sense = NEW.id_sense AND id_editor = NEW.id_editor
-  ) THEN
+  SELECT id_editor, state INTO v_editor, v_state
+  FROM senses
+  WHERE id_sense = NEW.id_sense;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Sentido no encontrado (%).', NEW.id_sense;
+  END IF;
+
+  IF v_state IS DISTINCT FROM 'PROPOSED' THEN
+    RAISE EXCEPTION 'Regla RN06: Solo se pueden votar sentidos en estado PROPOSED (estado actual: %).', v_state;
+  END IF;
+
+  IF v_editor = NEW.id_editor THEN
     RAISE EXCEPTION 'Regla RN07: Un editor no puede emitir votos sobre su propia propuesta.';
   END IF;
+
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
@@ -272,7 +285,7 @@ CREATE TRIGGER trg_prevent_self_approval
 BEFORE INSERT OR UPDATE ON sense_approvals
 FOR EACH ROW EXECUTE FUNCTION fn_prevent_self_approval();
 
--- RN06: Tras 3 aprobaciones de editores distintos, se publica automáticamente
+-- RN06: Tras 3 aprobaciones de editores distintos sobre un sentido PROPOSED, se publica automáticamente
 CREATE OR REPLACE FUNCTION fn_check_sense_approvals()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -285,7 +298,7 @@ BEGIN
   IF approval_count >= 3 THEN
     UPDATE senses
     SET state = 'APPROVED', updated_at = now()
-    WHERE id_sense = NEW.id_sense;
+    WHERE id_sense = NEW.id_sense AND state = 'PROPOSED';
   END IF;
 
   RETURN NEW;

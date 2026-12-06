@@ -277,6 +277,11 @@ func TestCurationService_RN07_SelfApprovalForbidden(t *testing.T) {
 	}
 	senseID := queue[0].IDSense
 
+	// 2b. Silas envía la propuesta a revisión (DRAFT -> PROPOSED)
+	if _, err := curationSvc.SubmitProposal(ctx, silasID, models.RoleEditor, senseID); err != nil {
+		t.Fatalf("SubmitProposal falló: %v", err)
+	}
+
 	// 3. Regla RN07: Silas intenta auto-aprobar su propia propuesta
 	_, err = curationSvc.SubmitVote(ctx, silasID, senseID, models.SubmitVoteRequest{
 		Decision: models.DecisionApprove,
@@ -322,6 +327,15 @@ func TestCurationService_RN06_QuorumThreeVotesAutoApprove(t *testing.T) {
 	}
 	senseID := queue[0].IDSense
 
+	// 1b. Silas envía el borrador a la cola de revisión (DRAFT -> PROPOSED)
+	submitted, err := curationSvc.SubmitProposal(ctx, silasID, models.RoleEditor, senseID)
+	if err != nil {
+		t.Fatalf("SubmitProposal falló: %v", err)
+	}
+	if submitted.Proposal.State != "PROPOSED" {
+		t.Fatalf("se esperaba PROPOSED tras SubmitProposal, obtenido: %s", submitted.Proposal.State)
+	}
+
 	// 2. Sembrar 3 editores independientes en la base efímera
 	editor1ID := "c1111111-0000-0000-0000-000000000001"
 	editor2ID := "c1111111-0000-0000-0000-000000000002"
@@ -349,29 +363,29 @@ func TestCurationService_RN06_QuorumThreeVotesAutoApprove(t *testing.T) {
 		}
 	}
 
-	// 3. Primer voto favorable (Editor 1) -> Estado aún debe ser DRAFT, approvals_count = 1
+	// 3. Primer voto favorable (Editor 1) -> Estado aún debe ser PROPOSED, approvals_count = 1
 	detail1, err := curationSvc.SubmitVote(ctx, editor1ID, senseID, models.SubmitVoteRequest{
 		Decision: models.DecisionApprove,
 	})
 	if err != nil {
 		t.Fatalf("voto 1 falló: %v", err)
 	}
-	if detail1.Proposal.State != "DRAFT" {
-		t.Errorf("tras 1 voto se esperaba DRAFT, obtenido: %s", detail1.Proposal.State)
+	if detail1.Proposal.State != "PROPOSED" {
+		t.Errorf("tras 1 voto se esperaba PROPOSED, obtenido: %s", detail1.Proposal.State)
 	}
 	if detail1.Proposal.ApprovalsCount != 1 {
 		t.Errorf("se esperaba approvals_count = 1, obtenido: %d", detail1.Proposal.ApprovalsCount)
 	}
 
-	// 4. Segundo voto favorable (Editor 2) -> Estado aún debe ser DRAFT, approvals_count = 2
+	// 4. Segundo voto favorable (Editor 2) -> Estado aún debe ser PROPOSED, approvals_count = 2
 	detail2, err := curationSvc.SubmitVote(ctx, editor2ID, senseID, models.SubmitVoteRequest{
 		Decision: models.DecisionApprove,
 	})
 	if err != nil {
 		t.Fatalf("voto 2 falló: %v", err)
 	}
-	if detail2.Proposal.State != "DRAFT" {
-		t.Errorf("tras 2 votos se esperaba DRAFT, obtenido: %s", detail2.Proposal.State)
+	if detail2.Proposal.State != "PROPOSED" {
+		t.Errorf("tras 2 votos se esperaba PROPOSED, obtenido: %s", detail2.Proposal.State)
 	}
 	if detail2.Proposal.ApprovalsCount != 2 {
 		t.Errorf("se esperaba approvals_count = 2, obtenido: %d", detail2.Proposal.ApprovalsCount)
@@ -426,6 +440,11 @@ func TestCurationService_RN08_AdminOverrideState(t *testing.T) {
 		t.Fatalf("no se encontró propuesta: %v", err)
 	}
 	senseID := queue[0].IDSense
+
+	// 1b. Silas envía la propuesta a revisión (DRAFT -> PROPOSED) antes de que el Admin pueda aprobarla
+	if _, err := curationSvc.SubmitProposal(ctx, silasID, models.RoleEditor, senseID); err != nil {
+		t.Fatalf("SubmitProposal falló: %v", err)
+	}
 
 	// 2. Administrador aprueba directamente (RN08)
 	reason := "Aprobación canónica directa por administrador editorial"
@@ -539,7 +558,7 @@ func TestDictionaryService_CreateWordProposal_MediaURLValidation_RN12(t *testing
 		t.Errorf("no se encontró la propuesta 'palabratestvalida' en la lista de propuestas del editor")
 	}
 
-	// 4. Si un ADMIN crea la propuesta (RN08), el sentido pasa a APPROVED inmediatamente y GetWordDetail lo proyecta
+	// 4. Si un ADMIN crea la propuesta con submit_for_review=true (RN08), el sentido pasa a APPROVED inmediatamente y GetWordDetail lo proyecta
 	adminID := "b1111111-0000-0000-0000-000000000001"
 	adminWord, err := dictSvc.CreateWordProposal(ctx, adminID, models.RoleAdmin, models.CreateWordProposalRequest{
 		Lemma:        "palabraadminvalida",
@@ -551,6 +570,7 @@ func TestDictionaryService_CreateWordProposal_MediaURLValidation_RN12(t *testing
 			Definition:      "Definición detallada aprobada directa con URL multimedia.",
 			ImageURL:        &validSenseURL,
 			IsPrimary:       true,
+			SubmitForReview: true,
 		},
 	})
 	if err != nil {
@@ -1078,6 +1098,127 @@ func TestErrors_MapDBError(t *testing.T) {
 			mapped := service.MapDBError(tc.err, "default error")
 			assertDomainCode(t, mapped, tc.wantBase, tc.wantCode)
 		})
+	}
+}
+
+func TestCurationService_ProposedStateLifecycleAndPrivacy(t *testing.T) {
+	testDB := testutil.SetupTestDB(t)
+	if testDB == nil {
+		return
+	}
+
+	dictSvc := service.NewDictionaryService(testDB)
+	curationSvc := service.NewCurationService(testDB)
+	ctx := context.Background()
+
+	adminID := "b1111111-0000-0000-0000-000000000001"
+	silasID := "b1111111-0000-0000-0000-000000000002"
+	otherEditorID := "d1111111-0000-0000-0000-000000000001"
+	reviewer2ID := "d1111111-0000-0000-0000-000000000002"
+
+	for i, id := range []string{otherEditorID, reviewer2ID} {
+		_, err := testDB.Pool.Exec(ctx, `
+			INSERT INTO accounts (id_account, email, password_hash, role)
+			VALUES ($1, $2, 'dummy_hash', 'EDITOR')
+		`, id, fmt.Sprintf("priv_ed%d@palabrario.org", i+1))
+		if err != nil {
+			t.Fatalf("error sembrando cuenta de editor: %v", err)
+		}
+		_, err = testDB.Pool.Exec(ctx, `
+			INSERT INTO users (id_user, name, user_name, anchor_dialect)
+			VALUES ($1, $2, $3, 'MX')
+		`, id, fmt.Sprintf("Priv Editor %d", i+1), fmt.Sprintf("prived%d", i+1))
+		if err != nil {
+			t.Fatalf("error sembrando usuario de editor: %v", err)
+		}
+	}
+
+	// 1. Silas crea un borrador privado (submit_for_review=false)
+	_, err := dictSvc.CreateWordProposal(ctx, silasID, models.RoleEditor, models.CreateWordProposalRequest{
+		Lemma:        "achicopalar",
+		PartOfSpeech: "verbo",
+		InitialSense: models.CreateSenseRequest{
+			RegionCode:      "MX",
+			ShortDefinition: "Desanimar o entristecer a alguien.",
+			Definition:      "Causar abatimiento o tristeza pasajera.",
+			IsPrimary:       true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateWordProposal falló: %v", err)
+	}
+
+	proposals, err := curationSvc.ListMyProposals(ctx, silasID, nil)
+	if err != nil || len(proposals) == 0 {
+		t.Fatalf("ListMyProposals falló: %v", err)
+	}
+	senseID := proposals[0].IDSense
+
+	// 2. Privacidad estricta de DRAFT: otro editor Y un admin reciben 403 en GetProposalDetail, UpdateSense, AdminOverrideState
+	if _, err := curationSvc.GetProposalDetail(ctx, otherEditorID, models.RoleEditor, senseID); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("otro editor debería recibir ErrForbidden al ver DRAFT, obtenido: %v", err)
+	}
+	if _, err := curationSvc.GetProposalDetail(ctx, adminID, models.RoleAdmin, senseID); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al ver DRAFT ajeno, obtenido: %v", err)
+	}
+	if _, err := dictSvc.UpdateSense(ctx, adminID, models.RoleAdmin, senseID, models.UpdateSenseRequest{
+		RegionCode: "MX", ShortDefinition: "x", Definition: "y",
+	}); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al editar DRAFT ajeno, obtenido: %v", err)
+	}
+	if _, err := curationSvc.AdminOverrideState(ctx, adminID, senseID, models.AdminOverrideStateRequest{State: "APPROVED"}); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al forzar estado de DRAFT ajeno, obtenido: %v", err)
+	}
+
+	// 3. SubmitVote sobre DRAFT debe ser rechazado (ErrConflict)
+	if _, err := curationSvc.SubmitVote(ctx, otherEditorID, senseID, models.SubmitVoteRequest{Decision: models.DecisionApprove}); !errors.Is(err, service.ErrConflict) {
+		t.Errorf("SubmitVote sobre DRAFT debería devolver ErrConflict, obtenido: %v", err)
+	}
+
+	// 4. Silas envía a revisión (DRAFT -> PROPOSED); edición del autor ahora está congelada (ErrForbidden)
+	if _, err := curationSvc.SubmitProposal(ctx, silasID, models.RoleEditor, senseID); err != nil {
+		t.Fatalf("SubmitProposal falló: %v", err)
+	}
+	if _, err := dictSvc.UpdateSense(ctx, silasID, models.RoleEditor, senseID, models.UpdateSenseRequest{
+		RegionCode: "MX", ShortDefinition: "editado", Definition: "editado",
+	}); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("autor no debería poder editar sentido en PROPOSED, obtenido: %v", err)
+	}
+
+	// 5. Un revisor aprueba y otro solicita cambios; luego Silas retira (PROPOSED -> DRAFT)
+	if _, err := curationSvc.SubmitVote(ctx, otherEditorID, senseID, models.SubmitVoteRequest{Decision: models.DecisionApprove}); err != nil {
+		t.Fatalf("voto APPROVE falló: %v", err)
+	}
+	note := "Falta especificar registro coloquial"
+	if _, err := curationSvc.SubmitVote(ctx, reviewer2ID, senseID, models.SubmitVoteRequest{
+		Decision:      models.DecisionRequestChanges,
+		FeedbackNotes: &note,
+	}); err != nil {
+		t.Fatalf("voto REQUEST_CHANGES falló: %v", err)
+	}
+
+	withdrawn, err := curationSvc.WithdrawProposal(ctx, silasID, models.RoleEditor, senseID)
+	if err != nil {
+		t.Fatalf("WithdrawProposal falló: %v", err)
+	}
+	if withdrawn.Proposal.State != "DRAFT" {
+		t.Errorf("se esperaba estado DRAFT tras retiro, obtenido: %s", withdrawn.Proposal.State)
+	}
+	if withdrawn.Proposal.ApprovalsCount != 0 {
+		t.Errorf("se esperaba approvals_count=0 tras retiro (votos APPROVE eliminados), obtenido: %d", withdrawn.Proposal.ApprovalsCount)
+	}
+	if len(withdrawn.Votes) != 1 || withdrawn.Votes[0].Decision != models.DecisionRequestChanges {
+		t.Errorf("se esperaba conservar la nota REQUEST_CHANGES tras retiro, obtenido: %+v", withdrawn.Votes)
+	}
+
+	// 6. Tras retirar a DRAFT, el autor puede editar nuevamente
+	if _, err := dictSvc.UpdateSense(ctx, silasID, models.RoleEditor, senseID, models.UpdateSenseRequest{
+		RegionCode:      "MX",
+		ShortDefinition: "Desanimar o entristecer a alguien (coloquial).",
+		Definition:      "Causar abatimiento o tristeza pasajera en registro coloquial.",
+		IsPrimary:       true,
+	}); err != nil {
+		t.Errorf("autor debería poder editar tras retirar a DRAFT, falló: %v", err)
 	}
 }
 

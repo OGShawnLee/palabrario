@@ -2,7 +2,7 @@
 -- CURADURÍA EDITORIAL POR QUÓRUM Y MODERACIÓN (sqlc)
 -- ==============================================================================
 
--- 1. Cola de Revisión de Quórum Pendiente (state = 'DRAFT')
+-- 1. Cola de Revisión de Quórum Pendiente (state = 'PROPOSED')
 -- name: ListPendingQuorumQueue :many
 SELECT 
     s.id_sense,
@@ -30,7 +30,7 @@ FROM senses s
 JOIN words w ON w.id_word = s.id_word
 JOIN regions r ON r.id_region = s.id_region
 JOIN users u ON u.id_user = s.id_editor
-WHERE s.state = 'DRAFT'
+WHERE s.state = 'PROPOSED'
   AND (sqlc.narg('region_code')::VARCHAR IS NULL OR sqlc.narg('region_code')::VARCHAR = '' OR r.code = sqlc.narg('region_code')::VARCHAR)
 ORDER BY s.created_at ASC;
 
@@ -128,6 +128,11 @@ ON CONFLICT (id_sense, id_editor) DO UPDATE SET
   feedback_notes = EXCLUDED.feedback_notes,
   approved_at = now()
 RETURNING id_sense, id_editor, decision, feedback_notes, approved_at;
+
+-- 5b. Eliminar votos por decisión al retirar una propuesta (PROPOSED -> DRAFT, RN06b)
+-- name: DeleteSenseApprovalsByDecision :exec
+DELETE FROM sense_approvals
+WHERE id_sense = $1 AND decision = $2;
 
 -- 6. Administrador: Forzar Estado de un Sentido (RN08)
 -- name: AdminUpdateSenseState :one

@@ -941,6 +941,11 @@ export class CreateSenseRequest {
      */
     "examples"?: CreateExampleInput[];
 
+    /**
+     * Opcional: false (default) -> DRAFT; true -> PROPOSED
+     */
+    "submit_for_review"?: boolean;
+
     /** Creates a new CreateSenseRequest instance. */
     constructor($$source: Partial<CreateSenseRequest> = {}) {
         if (!("region_code" in $$source)) {
@@ -2660,7 +2665,7 @@ export class SenseQuorumItem {
     "is_taboo_or_vulgar": boolean;
 
     /**
-     * 'DRAFT', 'APPROVED', 'HIDDEN'
+     * 'DRAFT', 'PROPOSED', 'APPROVED', 'HIDDEN'
      */
     "state": string;
     "author_id": string;

@@ -308,6 +308,26 @@ func (a *App) GetProposalDetail(senseId int) (*models.SenseQuorumDetail, error) 
 	return &detail, nil
 }
 
+// SubmitProposal envía un borrador privado (DRAFT) a la cola de revisión (PROPOSED).
+func (a *App) SubmitProposal(senseId int) (*models.SenseQuorumDetail, error) {
+	var detail models.SenseQuorumDetail
+	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/submit"
+	if err := a.doRequest(a.context(), http.MethodPost, targetURL, nil, &detail); err != nil {
+		return nil, err
+	}
+	return &detail, nil
+}
+
+// WithdrawProposal retira una propuesta en revisión (PROPOSED) de regreso a borrador (DRAFT).
+func (a *App) WithdrawProposal(senseId int) (*models.SenseQuorumDetail, error) {
+	var detail models.SenseQuorumDetail
+	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/withdraw"
+	if err := a.doRequest(a.context(), http.MethodPost, targetURL, nil, &detail); err != nil {
+		return nil, err
+	}
+	return &detail, nil
+}
+
 // SubmitProposalReview emite voto de revisión tripartita sobre una propuesta.
 func (a *App) SubmitProposalReview(senseId int, req models.SubmitVoteRequest) (*models.SenseQuorumDetail, error) {
 	return a.SubmitVote(senseId, req)

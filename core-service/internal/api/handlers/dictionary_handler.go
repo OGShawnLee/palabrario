@@ -373,6 +373,12 @@ func (h *DictionaryHandler) CreateConcept(w http.ResponseWriter, r *http.Request
 
 // LinkConcept maneja POST /api/v1/senses/{senseId}/concepts/{conceptId}
 func (h *DictionaryHandler) LinkConcept(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		return
+	}
+
 	senseID, ok := parsePositiveIntParam(w, r, "senseId", "senseId inválido")
 	if !ok {
 		return
@@ -382,7 +388,7 @@ func (h *DictionaryHandler) LinkConcept(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := h.dictService.LinkSenseToConcept(r.Context(), senseID, conceptID); err != nil {
+	if err := h.dictService.LinkSenseToConcept(r.Context(), claims.UserID, claims.Role, senseID, conceptID); err != nil {
 		status, msg := service.HTTPStatusAndMessage(err, "Error al vincular concepto")
 		response.Error(w, status, msg)
 		return
@@ -393,6 +399,12 @@ func (h *DictionaryHandler) LinkConcept(w http.ResponseWriter, r *http.Request) 
 
 // UnlinkConcept maneja DELETE /api/v1/senses/{senseId}/concepts/{conceptId}
 func (h *DictionaryHandler) UnlinkConcept(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		return
+	}
+
 	senseID, ok := parsePositiveIntParam(w, r, "senseId", "senseId inválido")
 	if !ok {
 		return
@@ -402,7 +414,7 @@ func (h *DictionaryHandler) UnlinkConcept(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := h.dictService.UnlinkSenseFromConcept(r.Context(), senseID, conceptID); err != nil {
+	if err := h.dictService.UnlinkSenseFromConcept(r.Context(), claims.UserID, claims.Role, senseID, conceptID); err != nil {
 		status, msg := service.HTTPStatusAndMessage(err, "Error al desvincular concepto")
 		response.Error(w, status, msg)
 		return

@@ -171,6 +171,22 @@ func (q *Queries) CreateContentReport(ctx context.Context, arg CreateContentRepo
 	return i, err
 }
 
+const deleteSenseApprovalsByDecision = `-- name: DeleteSenseApprovalsByDecision :exec
+DELETE FROM sense_approvals
+WHERE id_sense = $1 AND decision = $2
+`
+
+type DeleteSenseApprovalsByDecisionParams struct {
+	IDSense  int32          `json:"id_sense"`
+	Decision ReviewDecision `json:"decision"`
+}
+
+// 5b. Eliminar votos por decisión al retirar una propuesta (PROPOSED -> DRAFT, RN06b)
+func (q *Queries) DeleteSenseApprovalsByDecision(ctx context.Context, arg DeleteSenseApprovalsByDecisionParams) error {
+	_, err := q.db.Exec(ctx, deleteSenseApprovalsByDecision, arg.IDSense, arg.Decision)
+	return err
+}
+
 const getContentReportByID = `-- name: GetContentReportByID :one
 SELECT 
     cr.id_report,
@@ -551,7 +567,7 @@ FROM senses s
 JOIN words w ON w.id_word = s.id_word
 JOIN regions r ON r.id_region = s.id_region
 JOIN users u ON u.id_user = s.id_editor
-WHERE s.state = 'DRAFT'
+WHERE s.state = 'PROPOSED'
   AND ($1::VARCHAR IS NULL OR $1::VARCHAR = '' OR r.code = $1::VARCHAR)
 ORDER BY s.created_at ASC
 `
@@ -583,7 +599,7 @@ type ListPendingQuorumQueueRow struct {
 // ==============================================================================
 // CURADURÍA EDITORIAL POR QUÓRUM Y MODERACIÓN (sqlc)
 // ==============================================================================
-// 1. Cola de Revisión de Quórum Pendiente (state = 'DRAFT')
+// 1. Cola de Revisión de Quórum Pendiente (state = 'PROPOSED')
 func (q *Queries) ListPendingQuorumQueue(ctx context.Context, regionCode pgtype.Text) ([]ListPendingQuorumQueueRow, error) {
 	rows, err := q.db.Query(ctx, listPendingQuorumQueue, regionCode)
 	if err != nil {

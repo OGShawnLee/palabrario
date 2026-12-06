@@ -546,6 +546,7 @@ type ReviewState string
 
 const (
 	ReviewStateDRAFT    ReviewState = "DRAFT"
+	ReviewStatePROPOSED ReviewState = "PROPOSED"
 	ReviewStateAPPROVED ReviewState = "APPROVED"
 	ReviewStateHIDDEN   ReviewState = "HIDDEN"
 )

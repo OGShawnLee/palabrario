@@ -2,6 +2,15 @@ package models
 
 import "time"
 
+type ReviewState string
+
+const (
+	StateDraft    ReviewState = "DRAFT"
+	StateProposed ReviewState = "PROPOSED"
+	StateApproved ReviewState = "APPROVED"
+	StateHidden   ReviewState = "HIDDEN"
+)
+
 type ReviewDecision string
 
 const (
@@ -36,7 +45,7 @@ type SenseQuorumItem struct {
 	CEFRLevel       string    `json:"cefr_level"`
 	UsageFrequency  string    `json:"usage_frequency"`
 	IsTabooOrVulgar bool      `json:"is_taboo_or_vulgar"`
-	State           string    `json:"state"` // 'DRAFT', 'APPROVED', 'HIDDEN'
+	State           string    `json:"state"` // 'DRAFT', 'PROPOSED', 'APPROVED', 'HIDDEN'
 	AuthorID        string    `json:"author_id"`
 	AuthorUserName  string    `json:"author_user_name"`
 	AuthorFullName  string    `json:"author_full_name"`

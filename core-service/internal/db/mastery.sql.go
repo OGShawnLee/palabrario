@@ -73,7 +73,7 @@ JOIN senses s ON s.id_sense = di.id_sense
 LEFT JOIN saved_decks sd ON sd.id_deck = d.id_deck AND sd.id_user = $1
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
 WHERE (d.id_user = $1 OR sd.id_user IS NOT NULL)
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 `
 
@@ -91,7 +91,7 @@ FROM deck_items di
 JOIN senses s ON s.id_sense = di.id_sense
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
 WHERE di.id_deck = $2
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 `
 
@@ -219,7 +219,7 @@ JOIN regions r ON r.id_region = s.id_region
 LEFT JOIN saved_decks sd ON sd.id_deck = d.id_deck AND sd.id_user = $1
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
 WHERE (d.id_user = $1 OR sd.id_user IS NOT NULL)
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 ORDER BY s.id_sense, COALESCE(um.next_review_at, '1970-01-01'::timestamptz) ASC
 LIMIT $2
@@ -321,7 +321,7 @@ JOIN words w ON w.id_word = s.id_word
 JOIN regions r ON r.id_region = s.id_region
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
 WHERE di.id_deck = $2
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 ORDER BY COALESCE(um.next_review_at, '1970-01-01'::timestamptz) ASC, di.sort_order ASC
 LIMIT $3

@@ -126,8 +126,9 @@ type CreateSenseRequest struct {
 	ImageURL        *string              `json:"image_url,omitempty"`   // Opcional, URL procesada por image-service (RN12)
 	CEFRLevel       string               `json:"cefr_level"`            // Default 'B1'
 	UsageFrequency  string               `json:"usage_frequency"`       // Default 'COMMON'
-	ConceptIDs      []int                `json:"concept_ids,omitempty"` // Opcional: vincular heterónimos
-	Examples        []CreateExampleInput `json:"examples,omitempty"`    // Ejemplos iniciales
+	ConceptIDs      []int                `json:"concept_ids,omitempty"`     // Opcional: vincular heterónimos
+	Examples        []CreateExampleInput `json:"examples,omitempty"`        // Ejemplos iniciales
+	SubmitForReview bool                 `json:"submit_for_review,omitempty"` // Opcional: false (default) -> DRAFT; true -> PROPOSED
 }
 
 type CreateWordProposalRequest struct {

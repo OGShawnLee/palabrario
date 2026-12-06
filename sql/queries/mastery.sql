@@ -30,7 +30,7 @@ JOIN words w ON w.id_word = s.id_word
 JOIN regions r ON r.id_region = s.id_region
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = @user_id
 WHERE di.id_deck = @deck_id
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 ORDER BY COALESCE(um.next_review_at, '1970-01-01'::timestamptz) ASC, di.sort_order ASC
 LIMIT @limit_val;
@@ -42,7 +42,7 @@ FROM deck_items di
 JOIN senses s ON s.id_sense = di.id_sense
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = @user_id
 WHERE di.id_deck = @deck_id
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now());
 
 -- 3. Recuperar Tarjetas de Sesión de Estudio de Todo el Studio (Propias + Guardadas)
@@ -75,7 +75,7 @@ JOIN regions r ON r.id_region = s.id_region
 LEFT JOIN saved_decks sd ON sd.id_deck = d.id_deck AND sd.id_user = @user_id
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = @user_id
 WHERE (d.id_user = @user_id OR sd.id_user IS NOT NULL)
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now())
 ORDER BY s.id_sense, COALESCE(um.next_review_at, '1970-01-01'::timestamptz) ASC
 LIMIT @limit_val;
@@ -89,7 +89,7 @@ JOIN senses s ON s.id_sense = di.id_sense
 LEFT JOIN saved_decks sd ON sd.id_deck = d.id_deck AND sd.id_user = @user_id
 LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = @user_id
 WHERE (d.id_user = @user_id OR sd.id_user IS NOT NULL)
-  AND s.state != 'HIDDEN'
+  AND s.state = 'APPROVED'
   AND (um.id_user IS NULL OR um.next_review_at <= now());
 
 -- 5. Obtener Estado de Maestría de un Sentido Específico

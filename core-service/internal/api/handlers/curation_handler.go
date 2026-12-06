@@ -64,14 +64,66 @@ func (h *CurationHandler) ListMyProposals(w http.ResponseWriter, r *http.Request
 
 // GetProposalDetail maneja GET /api/v1/curation/senses/{senseId}
 func (h *CurationHandler) GetProposalDetail(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		return
+	}
+
 	senseID, ok := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
 	if !ok {
 		return
 	}
 
-	detail, err := h.curationService.GetProposalDetail(r.Context(), senseID)
+	detail, err := h.curationService.GetProposalDetail(r.Context(), claims.UserID, claims.Role, senseID)
 	if err != nil {
 		status, msg := service.HTTPStatusAndMessage(err, "Error al consultar detalle de propuesta")
+		response.Error(w, status, msg)
+		return
+	}
+
+	response.JSON(w, http.StatusOK, detail)
+}
+
+// SubmitProposal maneja POST /api/v1/curation/senses/{senseId}/submit
+func (h *CurationHandler) SubmitProposal(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		return
+	}
+
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	if !valid {
+		return
+	}
+
+	detail, err := h.curationService.SubmitProposal(r.Context(), claims.UserID, claims.Role, senseID)
+	if err != nil {
+		status, msg := service.HTTPStatusAndMessage(err, "Error al enviar propuesta a revisión")
+		response.Error(w, status, msg)
+		return
+	}
+
+	response.JSON(w, http.StatusOK, detail)
+}
+
+// WithdrawProposal maneja POST /api/v1/curation/senses/{senseId}/withdraw
+func (h *CurationHandler) WithdrawProposal(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		return
+	}
+
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	if !valid {
+		return
+	}
+
+	detail, err := h.curationService.WithdrawProposal(r.Context(), claims.UserID, claims.Role, senseID)
+	if err != nil {
+		status, msg := service.HTTPStatusAndMessage(err, "Error al retirar propuesta a borrador")
 		response.Error(w, status, msg)
 		return
 	}

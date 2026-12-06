@@ -704,6 +704,15 @@ export function SubmitArenaAnswer(roundNumber: number, selectedOption: string): 
 }
 
 /**
+ * SubmitProposal envía un borrador privado (DRAFT) a la cola de revisión (PROPOSED).
+ */
+export function SubmitProposal(senseId: number): $CancellablePromise<models$0.SenseQuorumDetail | null> {
+    return $Call.ByID(3654646231, senseId).then(($result: any) => {
+        return $$createType31($result);
+    });
+}
+
+/**
  * SubmitProposalReview emite voto de revisión tripartita sobre una propuesta.
  */
 export function SubmitProposalReview(senseId: number, req: models$0.SubmitVoteRequest): $CancellablePromise<models$0.SenseQuorumDetail | null> {
@@ -839,6 +848,15 @@ export function UpdateWordProposal(id: number, req: models$0.UpdateWordRequest):
 export function UploadImage(category: string, filename: string, fileBytes: string): $CancellablePromise<models$0.ImageUploadResponse | null> {
     return $Call.ByID(3459446289, category, filename, fileBytes).then(($result: any) => {
         return $$createType67($result);
+    });
+}
+
+/**
+ * WithdrawProposal retira una propuesta en revisión (PROPOSED) de regreso a borrador (DRAFT).
+ */
+export function WithdrawProposal(senseId: number): $CancellablePromise<models$0.SenseQuorumDetail | null> {
+    return $Call.ByID(2977287089, senseId).then(($result: any) => {
+        return $$createType31($result);
     });
 }
 

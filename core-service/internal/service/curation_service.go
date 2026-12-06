@@ -19,7 +19,9 @@ import (
 type CurationService interface {
 	ListPendingQueue(ctx context.Context, regionFilter *string) ([]models.SenseQuorumItem, error)
 	ListMyProposals(ctx context.Context, editorID string, stateFilter *string) ([]models.SenseQuorumItem, error)
-	GetProposalDetail(ctx context.Context, senseID int) (*models.SenseQuorumDetail, error)
+	GetProposalDetail(ctx context.Context, viewerID string, viewerRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
+	SubmitProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
+	WithdrawProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
 	SubmitVote(ctx context.Context, editorID string, senseID int, req models.SubmitVoteRequest) (*models.SenseQuorumDetail, error)
 	AdminOverrideState(ctx context.Context, adminID string, senseID int, req models.AdminOverrideStateRequest) (*models.SenseDetail, error)
 
@@ -130,7 +132,7 @@ func (s *curationService) ListMyProposals(ctx context.Context, editorID string, 
 	return results, nil
 }
 
-func (s *curationService) GetProposalDetail(ctx context.Context, senseID int) (*models.SenseQuorumDetail, error) {
+func (s *curationService) GetProposalDetail(ctx context.Context, viewerID string, viewerRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
 	if senseID <= 0 {
 		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
 	}
@@ -138,6 +140,10 @@ func (s *curationService) GetProposalDetail(ctx context.Context, senseID int) (*
 	itemRow, err := s.queries.GetSenseQuorumItemByID(ctx, int32(senseID))
 	if err != nil {
 		return nil, MapDBError(err, "Propuesta no encontrada en la cola de curaduría")
+	}
+
+	if itemRow.State == string(models.StateDraft) && itemRow.AuthorID.String() != strings.TrimSpace(viewerID) {
+		return nil, NewDomainError(ErrForbidden, "Los borradores son estrictamente privados para su autor")
 	}
 
 	examplesRows, err := s.queries.GetExamplesBySenseID(ctx, int32(senseID))
@@ -205,6 +211,84 @@ func (s *curationService) GetProposalDetail(ctx context.Context, senseID int) (*
 	}, nil
 }
 
+func (s *curationService) SubmitProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
+	if senseID <= 0 {
+		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
+	}
+	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
+	if err != nil {
+		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+	}
+
+	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
+	if err != nil {
+		return nil, MapDBError(err, "Sentido no encontrado")
+	}
+	if senseRow.IDEditor != actorUUID {
+		return nil, NewDomainError(ErrForbidden, "Solo el autor puede enviar su borrador a revisión")
+	}
+	if senseRow.State != db.ReviewStateDRAFT {
+		return nil, NewDomainError(ErrConflict, "Solo los sentidos en estado DRAFT pueden enviarse a revisión")
+	}
+
+	if _, err := s.queries.AdminUpdateSenseState(ctx, db.AdminUpdateSenseStateParams{
+		IDSense: int32(senseID),
+		State:   db.ReviewStatePROPOSED,
+	}); err != nil {
+		return nil, MapDBError(err, "Error al enviar la propuesta a revisión")
+	}
+
+	return s.GetProposalDetail(ctx, actorID, actorRole, senseID)
+}
+
+func (s *curationService) WithdrawProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
+	if senseID <= 0 {
+		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
+	}
+	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
+	if err != nil {
+		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+	}
+
+	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
+	if err != nil {
+		return nil, MapDBError(err, "Sentido no encontrado")
+	}
+	if senseRow.IDEditor != actorUUID && actorRole != models.RoleAdmin {
+		return nil, NewDomainError(ErrForbidden, "Solo el autor o un administrador puede retirar esta propuesta")
+	}
+	if senseRow.State != db.ReviewStatePROPOSED {
+		return nil, NewDomainError(ErrConflict, "Solo los sentidos en estado PROPOSED pueden retirarse a borrador")
+	}
+
+	tx, err := s.databaseInstance.Pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("error iniciando transacción de retiro: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	qtx := s.queries.WithTx(tx)
+	if err := qtx.DeleteSenseApprovalsByDecision(ctx, db.DeleteSenseApprovalsByDecisionParams{
+		IDSense:  int32(senseID),
+		Decision: db.ReviewDecisionAPPROVE,
+	}); err != nil {
+		return nil, MapDBError(err, "Error limpiando votos de aprobación previos")
+	}
+
+	if _, err := qtx.AdminUpdateSenseState(ctx, db.AdminUpdateSenseStateParams{
+		IDSense: int32(senseID),
+		State:   db.ReviewStateDRAFT,
+	}); err != nil {
+		return nil, MapDBError(err, "Error al retirar la propuesta a borrador")
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("error confirmando retiro de propuesta: %w", err)
+	}
+
+	return s.GetProposalDetail(ctx, actorID, actorRole, senseID)
+}
+
 func (s *curationService) SubmitVote(ctx context.Context, editorID string, senseID int, req models.SubmitVoteRequest) (*models.SenseQuorumDetail, error) {
 	if req.Decision != models.DecisionApprove && req.Decision != models.DecisionRequestChanges && req.Decision != models.DecisionReject {
 		return nil, NewDomainError(ErrInvalidInput, "Decisión de revisión no válida (debe ser APPROVE, REQUEST_CHANGES o REJECT)")
@@ -219,10 +303,14 @@ func (s *curationService) SubmitVote(ctx context.Context, editorID string, sense
 		return nil, NewDomainError(ErrUnauthorized, "Identificador de editor no válido")
 	}
 
-	// 1. Obtener la acepción para validar existencia y regla RN07
+	// 1. Obtener la acepción para validar existencia, estado PROPOSED y regla RN07
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
 		return nil, MapDBError(err, "Sentido no encontrado")
+	}
+
+	if senseRow.State != db.ReviewStatePROPOSED {
+		return nil, NewDomainError(ErrConflict, "Solo se pueden votar sentidos en estado PROPOSED")
 	}
 
 	// RN07: Prohibición de auto-aprobación en código Go (también protegida por trigger DB)
@@ -232,7 +320,7 @@ func (s *curationService) SubmitVote(ctx context.Context, editorID string, sense
 
 	// 2. Insertar o actualizar voto en sense_approvals
 	// El trigger 'trg_auto_approve_sense' en PostgreSQL se disparará automáticamente tras el INSERT/UPDATE:
-	// si se alcanzan 3 votos con decision = 'APPROVE', actualizará senses.state = 'APPROVED'
+	// si se alcanzan 3 votos con decision = 'APPROVE' sobre PROPOSED, actualizará senses.state = 'APPROVED'
 	_, err = s.queries.UpsertSenseApproval(ctx, db.UpsertSenseApprovalParams{
 		IDSense:       int32(senseID),
 		IDEditor:      editorUUID,
@@ -244,7 +332,7 @@ func (s *curationService) SubmitVote(ctx context.Context, editorID string, sense
 	}
 
 	// 3. Devolver la propuesta actualizada con votos y estado (si cambió a APPROVED por el trigger RN06)
-	return s.GetProposalDetail(ctx, senseID)
+	return s.GetProposalDetail(ctx, editorID, "", senseID)
 }
 
 func (s *curationService) AdminOverrideState(ctx context.Context, adminID string, senseID int, req models.AdminOverrideStateRequest) (*models.SenseDetail, error) {
@@ -253,7 +341,20 @@ func (s *curationService) AdminOverrideState(ctx context.Context, adminID string
 		return nil, NewDomainError(ErrInvalidInput, "El estado debe ser 'APPROVED' o 'HIDDEN'")
 	}
 
-	_, err := s.queries.AdminUpdateSenseState(ctx, db.AdminUpdateSenseStateParams{
+	adminUUID, err := uuid.Parse(strings.TrimSpace(adminID))
+	if err != nil {
+		return nil, NewDomainError(ErrUnauthorized, "Identificador de administrador no válido")
+	}
+
+	existingSense, err := s.queries.GetSenseByID(ctx, int32(senseID))
+	if err != nil {
+		return nil, MapDBError(err, "Sentido no encontrado")
+	}
+	if existingSense.State == db.ReviewStateDRAFT && existingSense.IDEditor != adminUUID {
+		return nil, NewDomainError(ErrForbidden, "Los borradores son estrictamente privados para su autor")
+	}
+
+	_, err = s.queries.AdminUpdateSenseState(ctx, db.AdminUpdateSenseStateParams{
 		IDSense: int32(senseID),
 		State:   db.ReviewState(st),
 	})

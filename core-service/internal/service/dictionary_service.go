@@ -33,8 +33,8 @@ type DictionaryService interface {
 	DeleteExample(ctx context.Context, actorID string, actorRole models.AccountRole, exampleID int) error
 	ListSemanticConcepts(ctx context.Context, search string) ([]models.SemanticConcept, error)
 	CreateSemanticConcept(ctx context.Context, req models.CreateConceptRequest) (*models.SemanticConcept, error)
-	LinkSenseToConcept(ctx context.Context, senseID int, conceptID int) error
-	UnlinkSenseFromConcept(ctx context.Context, senseID int, conceptID int) error
+	LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error
+	UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error
 }
 
 type dictionaryService struct {
@@ -445,11 +445,8 @@ func (s *dictionaryService) CreateWordProposal(ctx context.Context, actorID stri
 		return nil, MapDBError(err, "Error al comprobar existencia de la palabra")
 	}
 
-	// 4. Determinar estado inicial (RN08: ADMIN puede publicar directamente; EDITOR crea DRAFT)
-	initialState := db.ReviewStateDRAFT
-	if actorRole == models.RoleAdmin {
-		initialState = db.ReviewStateAPPROVED
-	}
+	// 4. Determinar estado inicial (DRAFT por defecto; submit_for_review=true -> PROPOSED para EDITOR, APPROVED para ADMIN)
+	initialState := resolveInitialSenseState(actorRole, initSense.SubmitForReview)
 
 	cefrVal := db.CefrLevelB1
 	if initSense.CEFRLevel != "" {
@@ -583,10 +580,7 @@ func (s *dictionaryService) CreateSense(ctx context.Context, actorID string, act
 		return nil, NewDomainError(ErrInvalidInput, "Región dialectal no válida")
 	}
 
-	initialState := db.ReviewStateDRAFT
-	if actorRole == models.RoleAdmin {
-		initialState = db.ReviewStateAPPROVED
-	}
+	initialState := resolveInitialSenseState(actorRole, req.SubmitForReview)
 
 	cefrVal := db.CefrLevelB1
 	if req.CEFRLevel != "" {
@@ -638,22 +632,41 @@ func (s *dictionaryService) CreateSense(ctx context.Context, actorID string, act
 	return s.getSenseDetailByID(ctx, int(createdSense.IDSense))
 }
 
+func resolveInitialSenseState(actorRole models.AccountRole, submitForReview bool) db.ReviewState {
+	if !submitForReview {
+		return db.ReviewStateDRAFT
+	}
+	if actorRole == models.RoleAdmin {
+		return db.ReviewStateAPPROVED
+	}
+	return db.ReviewStatePROPOSED
+}
+
+func authorizeSenseEdit(actorID string, actorRole models.AccountRole, sense db.GetSenseByIDRow) error {
+	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
+	if err != nil {
+		return NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+	}
+	if sense.State == db.ReviewStateDRAFT {
+		if sense.IDEditor != actorUUID {
+			return NewDomainError(ErrForbidden, "Los borradores son estrictamente privados para su autor")
+		}
+		return nil
+	}
+	if actorRole != models.RoleAdmin {
+		return NewDomainError(ErrForbidden, "Solo un administrador puede modificar acepciones fuera de estado borrador")
+	}
+	return nil
+}
+
 func (s *dictionaryService) UpdateSense(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, req models.UpdateSenseRequest) (*models.SenseDetail, error) {
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
 		return nil, MapDBError(err, "Acepción no encontrada")
 	}
 
-	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
-	if err != nil {
-		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
-	}
-
-	// CU06 2a: Si el actor es EDITOR (no ADMIN), solo puede modificar acepciones propias en DRAFT
-	if actorRole != models.RoleAdmin {
-		if senseRow.IDEditor != actorUUID || senseRow.State != db.ReviewStateDRAFT {
-			return nil, NewDomainError(ErrForbidden, "Solo puedes modificar acepciones en borrador de tu propia autoría")
-		}
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return nil, err
 	}
 
 	senseRegion, err := s.queries.GetRegionByCode(ctx, strings.ToUpper(strings.TrimSpace(req.RegionCode)))
@@ -700,15 +713,8 @@ func (s *dictionaryService) DeleteSense(ctx context.Context, actorID string, act
 		return MapDBError(err, "Acepción no encontrada")
 	}
 
-	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
-	if err != nil {
-		return NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
-	}
-
-	if actorRole != models.RoleAdmin {
-		if senseRow.IDEditor != actorUUID || senseRow.State != db.ReviewStateDRAFT {
-			return NewDomainError(ErrForbidden, "Solo puedes eliminar acepciones en borrador de tu propia autoría")
-		}
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return err
 	}
 
 	if err := s.queries.DeleteSense(ctx, int32(senseID)); err != nil {
@@ -733,10 +739,8 @@ func (s *dictionaryService) CreateExample(ctx context.Context, actorID string, a
 		return nil, MapDBError(err, "Acepción no encontrada")
 	}
 
-	if actorRole != models.RoleAdmin {
-		if senseRow.IDEditor != actorUUID || senseRow.State != db.ReviewStateDRAFT {
-			return nil, NewDomainError(ErrForbidden, "No tienes permiso para agregar ejemplos a esta acepción")
-		}
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return nil, err
 	}
 
 	exRow, err := s.queries.CreateExample(ctx, db.CreateExampleParams{
@@ -763,20 +767,18 @@ func (s *dictionaryService) UpdateExample(ctx context.Context, actorID string, a
 		return nil, NewDomainError(ErrInvalidInput, "La oración de ejemplo debe tener al menos 5 caracteres")
 	}
 
-	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
-	if err != nil {
-		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
-	}
-
 	exRow, err := s.queries.GetExampleByID(ctx, int32(exampleID))
 	if err != nil {
 		return nil, MapDBError(err, "Ejemplo no encontrado")
 	}
 
-	if actorRole != models.RoleAdmin {
-		if exRow.IDEditor != actorUUID {
-			return nil, NewDomainError(ErrForbidden, "Solo puedes modificar ejemplos de tu propia autoría")
-		}
+	senseRow, err := s.queries.GetSenseByID(ctx, exRow.IDSense)
+	if err != nil {
+		return nil, MapDBError(err, "Acepción no encontrada")
+	}
+
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return nil, err
 	}
 
 	updated, err := s.queries.UpdateExample(ctx, db.UpdateExampleParams{
@@ -797,20 +799,18 @@ func (s *dictionaryService) UpdateExample(ctx context.Context, actorID string, a
 }
 
 func (s *dictionaryService) DeleteExample(ctx context.Context, actorID string, actorRole models.AccountRole, exampleID int) error {
-	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
-	if err != nil {
-		return NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
-	}
-
 	exRow, err := s.queries.GetExampleByID(ctx, int32(exampleID))
 	if err != nil {
 		return MapDBError(err, "Ejemplo no encontrado")
 	}
 
-	if actorRole != models.RoleAdmin {
-		if exRow.IDEditor != actorUUID {
-			return NewDomainError(ErrForbidden, "Solo puedes eliminar ejemplos de tu propia autoría")
-		}
+	senseRow, err := s.queries.GetSenseByID(ctx, exRow.IDSense)
+	if err != nil {
+		return MapDBError(err, "Acepción no encontrada")
+	}
+
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return err
 	}
 
 	if err := s.queries.DeleteExample(ctx, int32(exampleID)); err != nil {
@@ -860,8 +860,16 @@ func (s *dictionaryService) CreateSemanticConcept(ctx context.Context, req model
 	}, nil
 }
 
-func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, senseID int, conceptID int) error {
-	err := s.queries.LinkSenseToConcept(ctx, db.LinkSenseToConceptParams{
+func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error {
+	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
+	if err != nil {
+		return MapDBError(err, "Acepción no encontrada")
+	}
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return err
+	}
+
+	err = s.queries.LinkSenseToConcept(ctx, db.LinkSenseToConceptParams{
 		IDConcept: int32(conceptID),
 		IDSense:   int32(senseID),
 	})
@@ -871,8 +879,16 @@ func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, senseID int,
 	return nil
 }
 
-func (s *dictionaryService) UnlinkSenseFromConcept(ctx context.Context, senseID int, conceptID int) error {
-	err := s.queries.UnlinkSenseFromConcept(ctx, db.UnlinkSenseFromConceptParams{
+func (s *dictionaryService) UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error {
+	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
+	if err != nil {
+		return MapDBError(err, "Acepción no encontrada")
+	}
+	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
+		return err
+	}
+
+	err = s.queries.UnlinkSenseFromConcept(ctx, db.UnlinkSenseFromConceptParams{
 		IDConcept: int32(conceptID),
 		IDSense:   int32(senseID),
 	})

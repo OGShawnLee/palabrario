@@ -198,6 +198,8 @@ func (rt *Router) Setup() http.Handler {
 				r.Get("/queue", curationHandler.ListPendingQueue)
 				r.Get("/my-proposals", curationHandler.ListMyProposals)
 				r.Get("/senses/{senseId}", curationHandler.GetProposalDetail)
+				r.Post("/senses/{senseId}/submit", curationHandler.SubmitProposal)
+				r.Post("/senses/{senseId}/withdraw", curationHandler.WithdrawProposal)
 				r.Post("/senses/{senseId}/vote", curationHandler.SubmitVote)
 			})
 
