@@ -146,3 +146,141 @@ func TestGetDeckPreserves404And403APIErrors(t *testing.T) {
 		t.Fatalf("expected 403 *APIError, got %T %v", err, err)
 	}
 }
+
+func TestStudyRoundBFFMethods(t *testing.T) {
+	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
+	deckID := 7
+	deckTitle := "Modismos del Caribe"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer access-round" {
+			t.Fatalf("expected Authorization header 'Bearer access-round', got %q", got)
+		}
+
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/studio/study-rounds":
+			writeJSON(t, w, http.StatusOK, models.StudyRoundPayload{
+				IDRound:   "11111111-2222-3333-4444-555555555555",
+				DeckID:    &deckID,
+				DeckTitle: &deckTitle,
+				Mode:      "DUE",
+				TotalDue:  1,
+				Questions: []models.StudyRoundQuestion{
+					{
+						ItemOrder: 1,
+						IDSense:   201,
+						Modality:  "WORD_TO_DEFINITION",
+						Prompt:    "What does «Guagua» mean in Cuba?",
+						Options:   []string{"Autobús", "Tren", "Avión", "Barco"},
+						HintText:  "Cuba · sustantivo · usage: common",
+						WasDue:    true,
+						Card: models.StudyCardItem{
+							IDSense:         201,
+							IDWord:          101,
+							Lemma:           "Guagua",
+							RegionCode:      "CU",
+							RegionName:      "Cuba",
+							ShortDefinition: "Autobús",
+						},
+					},
+				},
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/studio/study-rounds/11111111-2222-3333-4444-555555555555/answer":
+			writeJSON(t, w, http.StatusOK, models.RoundAnswerResult{
+				IDSense:       201,
+				IsCorrect:     true,
+				CorrectAnswer: "Autobús",
+				Explanation:   "«Guagua» (Cuba) means \"Autobús\".",
+				XPAwarded:     15,
+				CurrentChain:  1,
+				BestChain:     1,
+				NewTotalXP:    115,
+				NewLevel:      1,
+				CurrentStreak: 2,
+				UpdatedMastery: models.UserMastery{
+					IDSense:             201,
+					ProgressStage:       models.StageLearning,
+					MasteryPercentage:   40,
+					ConsecutiveCorrect:  1,
+					TimesReviewed:       1,
+					CurrentIntervalDays: 1,
+				},
+				Card: models.StudyCardItem{
+					IDSense: 201,
+					Lemma:   "Guagua",
+				},
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/studio/study-rounds/11111111-2222-3333-4444-555555555555/complete":
+			writeJSON(t, w, http.StatusOK, models.RoundSummaryPayload{
+				IDRound:         "11111111-2222-3333-4444-555555555555",
+				DeckID:          &deckID,
+				DeckTitle:       &deckTitle,
+				Mode:            "DUE",
+				TotalQuestions:  1,
+				CorrectFirstTry: 1,
+				AccuracyPercent: 100,
+				BestChain:       1,
+				TotalXPEarned:   40,
+				NewTotalXP:      140,
+				NewLevel:        1,
+				XPBreakdown: []models.RoundXPBreakdownItem{
+					{Reason: models.XPReasonQuizCorrect, Label: "Answers & Redemptions", AmountXP: 15},
+					{Reason: models.XPReasonDeckCompleted, Label: "Round Completion Bonus", AmountXP: 25},
+				},
+				WordDeltas: []models.RoundWordDelta{
+					{
+						IDSense:               201,
+						Lemma:                 "Guagua",
+						PreviousStage:         models.StageNew,
+						UpdatedStage:          models.StageLearning,
+						UpdatedMasteryPercent: 40,
+						FirstTryCorrect:       true,
+						XPAwarded:             15,
+					},
+				},
+				RoundAchievements: []models.AchievementStatus{},
+			})
+
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
+	app.setTokens("access-round", "refresh-round")
+
+	started, err := app.StartStudyRound(models.StartStudyRoundRequest{
+		IDDeck: &deckID,
+		Limit:  10,
+		Mode:   "AUTO",
+	})
+	if err != nil {
+		t.Fatalf("StartStudyRound failed: %v", err)
+	}
+	if started.IDRound == "" || len(started.Questions) != 1 || started.Questions[0].Modality != "WORD_TO_DEFINITION" {
+		t.Fatalf("unexpected StartStudyRound payload: %+v", started)
+	}
+
+	answered, err := app.SubmitRoundAnswer(started.IDRound, models.SubmitRoundAnswerRequest{
+		IDSense:        201,
+		SelectedOption: "Autobús",
+		TimeSpentMs:    3200,
+	})
+	if err != nil {
+		t.Fatalf("SubmitRoundAnswer failed: %v", err)
+	}
+	if !answered.IsCorrect || answered.XPAwarded != 15 || answered.CurrentChain != 1 {
+		t.Fatalf("unexpected SubmitRoundAnswer result: %+v", answered)
+	}
+
+	summary, err := app.CompleteStudyRound(started.IDRound)
+	if err != nil {
+		t.Fatalf("CompleteStudyRound failed: %v", err)
+	}
+	if summary.TotalXPEarned != 40 || len(summary.XPBreakdown) != 2 || len(summary.WordDeltas) != 1 {
+		t.Fatalf("unexpected CompleteStudyRound summary: %+v", summary)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
+
 	"palabrario/core-service/internal/service"
 	"palabrario/pkg/auth"
 	"palabrario/pkg/models"
@@ -122,4 +124,69 @@ func (h *MasteryHandler) ListXPLedger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.JSON(w, http.StatusOK, ledger)
+}
+
+// StartStudyRound handles POST /api/v1/studio/study-rounds
+func (h *MasteryHandler) StartStudyRound(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		return
+	}
+
+	var req models.StartStudyRoundRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON request body.")
+		return
+	}
+
+	payload, err := h.masteryService.StartStudyRound(r.Context(), claims.UserID, claims.Role, req)
+	if err != nil {
+		status, code, msg := service.HTTPStatusCodeAndMessage(err, "INTERNAL_ERROR", "Error starting study round.")
+		response.ErrorWithCode(w, status, code, msg)
+		return
+	}
+	response.JSON(w, http.StatusOK, payload)
+}
+
+// SubmitRoundAnswer handles POST /api/v1/studio/study-rounds/{roundId}/answer
+func (h *MasteryHandler) SubmitRoundAnswer(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		return
+	}
+
+	roundID := chi.URLParam(r, "roundId")
+	var req models.SubmitRoundAnswerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON request body.")
+		return
+	}
+
+	result, err := h.masteryService.SubmitRoundAnswer(r.Context(), claims.UserID, roundID, req)
+	if err != nil {
+		status, code, msg := service.HTTPStatusCodeAndMessage(err, "INTERNAL_ERROR", "Error submitting study round answer.")
+		response.ErrorWithCode(w, status, code, msg)
+		return
+	}
+	response.JSON(w, http.StatusOK, result)
+}
+
+// CompleteStudyRound handles POST /api/v1/studio/study-rounds/{roundId}/complete
+func (h *MasteryHandler) CompleteStudyRound(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || claims == nil {
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		return
+	}
+
+	roundID := chi.URLParam(r, "roundId")
+	summary, err := h.masteryService.CompleteStudyRound(r.Context(), claims.UserID, roundID)
+	if err != nil {
+		status, code, msg := service.HTTPStatusCodeAndMessage(err, "INTERNAL_ERROR", "Error completing study round.")
+		response.ErrorWithCode(w, status, code, msg)
+		return
+	}
+	response.JSON(w, http.StatusOK, summary)
 }

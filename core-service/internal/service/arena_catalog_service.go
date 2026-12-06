@@ -683,6 +683,13 @@ func (s *arenaCatalogService) ConsolidateMatch(ctx context.Context, req models.C
 				return nil, MapDBError(err, "Error al actualizar la maestría del sentido errado")
 			}
 		}
+
+		// Evaluar logro repetible ojo_critico
+		if finishedCount, err := qtx.CountUserArenaMatchesFinished(ctx, pUUID); err == nil {
+			if _, _, err := recordAchievementProgress(ctx, qtx, pUUID, "ojo_critico", int(finishedCount), 0); err != nil {
+				return nil, fmt.Errorf("error al evaluar logro ojo_critico: %w", err)
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

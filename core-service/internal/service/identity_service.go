@@ -568,23 +568,7 @@ func (s *identityService) GetPublicProfileByUsername(ctx context.Context, viewer
 	}
 	unlockedBadges := make([]models.AchievementStatus, 0, len(achRows))
 	for _, a := range achRows {
-		var unlAt *time.Time
-		if a.UnlockedAt.Valid {
-			t := a.UnlockedAt.Time
-			unlAt = &t
-		}
-		unlockedBadges = append(unlockedBadges, models.AchievementStatus{
-			IDAchievement: fmt.Sprintf("%d", a.IDAchievement),
-			Code:          a.Slug,
-			Name:          a.Title,
-			Description:   a.Description,
-			Category:      a.Category,
-			Tier:          a.Tier,
-			IconName:      a.BadgeIconUrl,
-			XPReward:      int(a.XpReward),
-			IsUnlocked:    a.IsUnlocked,
-			UnlockedAt:    unlAt,
-		})
+		unlockedBadges = append(unlockedBadges, mapListUserAchievementRow(a))
 	}
 
 	// 2. Public decks

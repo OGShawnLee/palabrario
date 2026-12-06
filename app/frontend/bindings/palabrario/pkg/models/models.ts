@@ -16,6 +16,39 @@ export enum AccountRole {
     RoleAdmin = "ADMIN",
 };
 
+export class AchievementMilestone {
+    "target": number;
+    "tier": string;
+    "xp_bonus": number;
+    "is_reached": boolean;
+
+    /** Creates a new AchievementMilestone instance. */
+    constructor($$source: Partial<AchievementMilestone> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = 0;
+        }
+        if (!("tier" in $$source)) {
+            this["tier"] = "";
+        }
+        if (!("xp_bonus" in $$source)) {
+            this["xp_bonus"] = 0;
+        }
+        if (!("is_reached" in $$source)) {
+            this["is_reached"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AchievementMilestone instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AchievementMilestone {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AchievementMilestone($$parsedSource as Partial<AchievementMilestone>);
+    }
+}
+
 export class AchievementStatus {
     "id_achievement": string;
     "code": string;
@@ -31,6 +64,12 @@ export class AchievementStatus {
     "xp_reward": number;
     "is_unlocked": boolean;
     "unlocked_at"?: string | null;
+    "is_repeatable": boolean;
+    "times_earned": number;
+    "progress_current": number;
+    "first_earned_at"?: string | null;
+    "last_earned_at"?: string | null;
+    "milestones"?: AchievementMilestone[];
 
     /** Creates a new AchievementStatus instance. */
     constructor($$source: Partial<AchievementStatus> = {}) {
@@ -61,6 +100,15 @@ export class AchievementStatus {
         if (!("is_unlocked" in $$source)) {
             this["is_unlocked"] = false;
         }
+        if (!("is_repeatable" in $$source)) {
+            this["is_repeatable"] = false;
+        }
+        if (!("times_earned" in $$source)) {
+            this["times_earned"] = 0;
+        }
+        if (!("progress_current" in $$source)) {
+            this["progress_current"] = 0;
+        }
 
         Object.assign(this, $$source);
     }
@@ -69,7 +117,11 @@ export class AchievementStatus {
      * Creates a new AchievementStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): AchievementStatus {
+        const $$createField15_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("milestones" in $$parsedSource) {
+            $$parsedSource["milestones"] = $$createField15_0($$parsedSource["milestones"]);
+        }
         return new AchievementStatus($$parsedSource as Partial<AchievementStatus>);
     }
 }
@@ -222,7 +274,7 @@ export class ArenaQuestion {
      * Creates a new ArenaQuestion instance from a string or object.
      */
     static createFrom($$source: any = {}): ArenaQuestion {
-        const $$createField3_0 = $$createType0;
+        const $$createField3_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField3_0($$parsedSource["options"]);
@@ -275,7 +327,7 @@ export class ArenaRoomState {
      * Creates a new ArenaRoomState instance from a string or object.
      */
     static createFrom($$source: any = {}): ArenaRoomState {
-        const $$createField7_0 = $$createType2;
+        const $$createField7_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("participants" in $$parsedSource) {
             $$parsedSource["participants"] = $$createField7_0($$parsedSource["participants"]);
@@ -308,7 +360,7 @@ export class AuthResponse {
      * Creates a new AuthResponse instance from a string or object.
      */
     static createFrom($$source: any = {}): AuthResponse {
-        const $$createField2_0 = $$createType3;
+        const $$createField2_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("user" in $$parsedSource) {
             $$parsedSource["user"] = $$createField2_0($$parsedSource["user"]);
@@ -350,8 +402,8 @@ export class CardReviewResult {
      * Creates a new CardReviewResult instance from a string or object.
      */
     static createFrom($$source: any = {}): CardReviewResult {
-        const $$createField0_0 = $$createType4;
-        const $$createField5_0 = $$createType6;
+        const $$createField0_0 = $$createType6;
+        const $$createField5_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("updated_mastery" in $$parsedSource) {
             $$parsedSource["updated_mastery"] = $$createField0_0($$parsedSource["updated_mastery"]);
@@ -445,8 +497,8 @@ export class Collection {
      * Creates a new Collection instance from a string or object.
      */
     static createFrom($$source: any = {}): Collection {
-        const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType8;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("region_names" in $$parsedSource) {
             $$parsedSource["region_names"] = $$createField7_0($$parsedSource["region_names"]);
@@ -528,7 +580,7 @@ export class ConsolidateMatchRequest {
      * Creates a new ConsolidateMatchRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ConsolidateMatchRequest {
-        const $$createField2_0 = $$createType10;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("participants" in $$parsedSource) {
             $$parsedSource["participants"] = $$createField2_0($$parsedSource["participants"]);
@@ -657,7 +709,7 @@ export class CreateCollectionRequest {
      * Creates a new CreateCollectionRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CreateCollectionRequest {
-        const $$createField5_0 = $$createType11;
+        const $$createField5_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("deck_ids" in $$parsedSource) {
             $$parsedSource["deck_ids"] = $$createField5_0($$parsedSource["deck_ids"]);
@@ -735,7 +787,7 @@ export class CreateDeckRequest {
      * Creates a new CreateDeckRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CreateDeckRequest {
-        const $$createField4_0 = $$createType11;
+        const $$createField4_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sense_ids" in $$parsedSource) {
             $$parsedSource["sense_ids"] = $$createField4_0($$parsedSource["sense_ids"]);
@@ -977,8 +1029,8 @@ export class CreateSenseRequest {
      * Creates a new CreateSenseRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CreateSenseRequest {
-        const $$createField9_0 = $$createType11;
-        const $$createField10_0 = $$createType13;
+        const $$createField9_0 = $$createType13;
+        const $$createField10_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("concept_ids" in $$parsedSource) {
             $$parsedSource["concept_ids"] = $$createField9_0($$parsedSource["concept_ids"]);
@@ -1088,7 +1140,7 @@ export class CreateWordProposalRequest {
      * Creates a new CreateWordProposalRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CreateWordProposalRequest {
-        const $$createField7_0 = $$createType14;
+        const $$createField7_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("initial_sense" in $$parsedSource) {
             $$parsedSource["initial_sense"] = $$createField7_0($$parsedSource["initial_sense"]);
@@ -1147,8 +1199,8 @@ export class Deck {
      * Creates a new Deck instance from a string or object.
      */
     static createFrom($$source: any = {}): Deck {
-        const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType16;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("region_names" in $$parsedSource) {
             $$parsedSource["region_names"] = $$createField7_0($$parsedSource["region_names"]);
@@ -1185,7 +1237,7 @@ export class DeckItem {
      * Creates a new DeckItem instance from a string or object.
      */
     static createFrom($$source: any = {}): DeckItem {
-        const $$createField3_0 = $$createType18;
+        const $$createField3_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sense" in $$parsedSource) {
             $$parsedSource["sense"] = $$createField3_0($$parsedSource["sense"]);
@@ -1464,7 +1516,7 @@ export class InternalArenaQuestion {
      * Creates a new InternalArenaQuestion instance from a string or object.
      */
     static createFrom($$source: any = {}): InternalArenaQuestion {
-        const $$createField6_0 = $$createType0;
+        const $$createField6_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField6_0($$parsedSource["options"]);
@@ -1588,8 +1640,8 @@ export class MasteryDashboard {
      * Creates a new MasteryDashboard instance from a string or object.
      */
     static createFrom($$source: any = {}): MasteryDashboard {
-        const $$createField11_0 = $$createType20;
-        const $$createField12_0 = $$createType6;
+        const $$createField11_0 = $$createType22;
+        const $$createField12_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("recent_xp_transactions" in $$parsedSource) {
             $$parsedSource["recent_xp_transactions"] = $$createField11_0($$parsedSource["recent_xp_transactions"]);
@@ -1668,7 +1720,7 @@ export class MatchPackage {
      * Creates a new MatchPackage instance from a string or object.
      */
     static createFrom($$source: any = {}): MatchPackage {
-        const $$createField8_0 = $$createType22;
+        const $$createField8_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("questions" in $$parsedSource) {
             $$parsedSource["questions"] = $$createField8_0($$parsedSource["questions"]);
@@ -1730,8 +1782,8 @@ export class MatchReplayDetail {
      * Creates a new MatchReplayDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): MatchReplayDetail {
-        const $$createField8_0 = $$createType2;
-        const $$createField10_0 = $$createType24;
+        const $$createField8_0 = $$createType4;
+        const $$createField10_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("podium" in $$parsedSource) {
             $$parsedSource["podium"] = $$createField8_0($$parsedSource["podium"]);
@@ -1791,8 +1843,8 @@ export class MatchRoundReplay {
      * Creates a new MatchRoundReplay instance from a string or object.
      */
     static createFrom($$source: any = {}): MatchRoundReplay {
-        const $$createField5_0 = $$createType0;
-        const $$createField8_0 = $$createType26;
+        const $$createField5_0 = $$createType2;
+        const $$createField8_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField5_0($$parsedSource["options"]);
@@ -1864,7 +1916,7 @@ export class MatchSummary {
      * Creates a new MatchSummary instance from a string or object.
      */
     static createFrom($$source: any = {}): MatchSummary {
-        const $$createField8_0 = $$createType2;
+        const $$createField8_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("podium" in $$parsedSource) {
             $$parsedSource["podium"] = $$createField8_0($$parsedSource["podium"]);
@@ -1901,7 +1953,7 @@ export class PaginatedWords {
      * Creates a new PaginatedWords instance from a string or object.
      */
     static createFrom($$source: any = {}): PaginatedWords {
-        const $$createField0_0 = $$createType28;
+        const $$createField0_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
@@ -1957,9 +2009,9 @@ export class ParticipantFinalResult {
      * Creates a new ParticipantFinalResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ParticipantFinalResult {
-        const $$createField5_0 = $$createType11;
-        const $$createField6_0 = $$createType11;
-        const $$createField7_0 = $$createType30;
+        const $$createField5_0 = $$createType13;
+        const $$createField6_0 = $$createType13;
+        const $$createField7_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("correct_sense_ids" in $$parsedSource) {
             $$parsedSource["correct_sense_ids"] = $$createField5_0($$parsedSource["correct_sense_ids"]);
@@ -2223,9 +2275,9 @@ export class PublicUserProfile {
      * Creates a new PublicUserProfile instance from a string or object.
      */
     static createFrom($$source: any = {}): PublicUserProfile {
-        const $$createField10_0 = $$createType6;
-        const $$createField11_0 = $$createType8;
-        const $$createField12_0 = $$createType32;
+        const $$createField10_0 = $$createType8;
+        const $$createField11_0 = $$createType10;
+        const $$createField12_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unlocked_badges" in $$parsedSource) {
             $$parsedSource["unlocked_badges"] = $$createField10_0($$parsedSource["unlocked_badges"]);
@@ -2325,6 +2377,47 @@ export class Region {
     }
 }
 
+export class RegionalEquivalentItem {
+    "id_sense": number;
+    "id_word": number;
+    "lemma": string;
+    "region_code": string;
+    "region_name": string;
+    "short_definition": string;
+
+    /** Creates a new RegionalEquivalentItem instance. */
+    constructor($$source: Partial<RegionalEquivalentItem> = {}) {
+        if (!("id_sense" in $$source)) {
+            this["id_sense"] = 0;
+        }
+        if (!("id_word" in $$source)) {
+            this["id_word"] = 0;
+        }
+        if (!("lemma" in $$source)) {
+            this["lemma"] = "";
+        }
+        if (!("region_code" in $$source)) {
+            this["region_code"] = "";
+        }
+        if (!("region_name" in $$source)) {
+            this["region_name"] = "";
+        }
+        if (!("short_definition" in $$source)) {
+            this["short_definition"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegionalEquivalentItem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegionalEquivalentItem {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RegionalEquivalentItem($$parsedSource as Partial<RegionalEquivalentItem>);
+    }
+}
+
 export enum RequestStatus {
     /**
      * The Go zero value for the underlying type of the enum.
@@ -2401,6 +2494,93 @@ export enum ReviewDecision {
     DecisionReject = "REJECT",
 };
 
+export class RoundAnswerResult {
+    "id_sense": number;
+    "is_correct": boolean;
+    "correct_answer": string;
+    "explanation": string;
+    "was_redemption": boolean;
+    "previous_mastery"?: UserMastery | null;
+    "updated_mastery": UserMastery;
+    "xp_awarded": number;
+    "current_chain": number;
+    "best_chain": number;
+    "new_total_xp": number;
+    "new_level": number;
+    "current_streak": number;
+    "card": StudyCardItem;
+    "newly_unlocked_badges"?: AchievementStatus[];
+
+    /** Creates a new RoundAnswerResult instance. */
+    constructor($$source: Partial<RoundAnswerResult> = {}) {
+        if (!("id_sense" in $$source)) {
+            this["id_sense"] = 0;
+        }
+        if (!("is_correct" in $$source)) {
+            this["is_correct"] = false;
+        }
+        if (!("correct_answer" in $$source)) {
+            this["correct_answer"] = "";
+        }
+        if (!("explanation" in $$source)) {
+            this["explanation"] = "";
+        }
+        if (!("was_redemption" in $$source)) {
+            this["was_redemption"] = false;
+        }
+        if (!("updated_mastery" in $$source)) {
+            this["updated_mastery"] = (new UserMastery());
+        }
+        if (!("xp_awarded" in $$source)) {
+            this["xp_awarded"] = 0;
+        }
+        if (!("current_chain" in $$source)) {
+            this["current_chain"] = 0;
+        }
+        if (!("best_chain" in $$source)) {
+            this["best_chain"] = 0;
+        }
+        if (!("new_total_xp" in $$source)) {
+            this["new_total_xp"] = 0;
+        }
+        if (!("new_level" in $$source)) {
+            this["new_level"] = 0;
+        }
+        if (!("current_streak" in $$source)) {
+            this["current_streak"] = 0;
+        }
+        if (!("card" in $$source)) {
+            this["card"] = (new StudyCardItem());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoundAnswerResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoundAnswerResult {
+        const $$createField5_0 = $$createType35;
+        const $$createField6_0 = $$createType6;
+        const $$createField13_0 = $$createType36;
+        const $$createField14_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("previous_mastery" in $$parsedSource) {
+            $$parsedSource["previous_mastery"] = $$createField5_0($$parsedSource["previous_mastery"]);
+        }
+        if ("updated_mastery" in $$parsedSource) {
+            $$parsedSource["updated_mastery"] = $$createField6_0($$parsedSource["updated_mastery"]);
+        }
+        if ("card" in $$parsedSource) {
+            $$parsedSource["card"] = $$createField13_0($$parsedSource["card"]);
+        }
+        if ("newly_unlocked_badges" in $$parsedSource) {
+            $$parsedSource["newly_unlocked_badges"] = $$createField14_0($$parsedSource["newly_unlocked_badges"]);
+        }
+        return new RoundAnswerResult($$parsedSource as Partial<RoundAnswerResult>);
+    }
+}
+
 /**
  * Trama difundida por el servidor al cerrar una ronda en el evento WS "ROUND_RESULT"
  */
@@ -2440,12 +2620,210 @@ export class RoundResultPayload {
      * Creates a new RoundResultPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): RoundResultPayload {
-        const $$createField4_0 = $$createType2;
+        const $$createField4_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("leaderboard" in $$parsedSource) {
             $$parsedSource["leaderboard"] = $$createField4_0($$parsedSource["leaderboard"]);
         }
         return new RoundResultPayload($$parsedSource as Partial<RoundResultPayload>);
+    }
+}
+
+export class RoundSummaryPayload {
+    "id_round": string;
+    "deck_id"?: number | null;
+    "deck_title"?: string | null;
+    "mode": string;
+    "total_questions": number;
+    "correct_first_try": number;
+    "redeemed_count": number;
+    "accuracy_percent": number;
+    "best_chain": number;
+    "avg_time_ms": number;
+    "current_streak": number;
+    "longest_streak": number;
+    "total_xp_earned": number;
+    "new_total_xp": number;
+    "new_level": number;
+    "xp_breakdown": RoundXPBreakdownItem[];
+    "word_deltas": RoundWordDelta[];
+    "round_achievements": AchievementStatus[];
+    "closest_milestone"?: AchievementStatus | null;
+
+    /** Creates a new RoundSummaryPayload instance. */
+    constructor($$source: Partial<RoundSummaryPayload> = {}) {
+        if (!("id_round" in $$source)) {
+            this["id_round"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("total_questions" in $$source)) {
+            this["total_questions"] = 0;
+        }
+        if (!("correct_first_try" in $$source)) {
+            this["correct_first_try"] = 0;
+        }
+        if (!("redeemed_count" in $$source)) {
+            this["redeemed_count"] = 0;
+        }
+        if (!("accuracy_percent" in $$source)) {
+            this["accuracy_percent"] = 0;
+        }
+        if (!("best_chain" in $$source)) {
+            this["best_chain"] = 0;
+        }
+        if (!("avg_time_ms" in $$source)) {
+            this["avg_time_ms"] = 0;
+        }
+        if (!("current_streak" in $$source)) {
+            this["current_streak"] = 0;
+        }
+        if (!("longest_streak" in $$source)) {
+            this["longest_streak"] = 0;
+        }
+        if (!("total_xp_earned" in $$source)) {
+            this["total_xp_earned"] = 0;
+        }
+        if (!("new_total_xp" in $$source)) {
+            this["new_total_xp"] = 0;
+        }
+        if (!("new_level" in $$source)) {
+            this["new_level"] = 0;
+        }
+        if (!("xp_breakdown" in $$source)) {
+            this["xp_breakdown"] = [];
+        }
+        if (!("word_deltas" in $$source)) {
+            this["word_deltas"] = [];
+        }
+        if (!("round_achievements" in $$source)) {
+            this["round_achievements"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoundSummaryPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoundSummaryPayload {
+        const $$createField15_0 = $$createType38;
+        const $$createField16_0 = $$createType40;
+        const $$createField17_0 = $$createType8;
+        const $$createField18_0 = $$createType41;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("xp_breakdown" in $$parsedSource) {
+            $$parsedSource["xp_breakdown"] = $$createField15_0($$parsedSource["xp_breakdown"]);
+        }
+        if ("word_deltas" in $$parsedSource) {
+            $$parsedSource["word_deltas"] = $$createField16_0($$parsedSource["word_deltas"]);
+        }
+        if ("round_achievements" in $$parsedSource) {
+            $$parsedSource["round_achievements"] = $$createField17_0($$parsedSource["round_achievements"]);
+        }
+        if ("closest_milestone" in $$parsedSource) {
+            $$parsedSource["closest_milestone"] = $$createField18_0($$parsedSource["closest_milestone"]);
+        }
+        return new RoundSummaryPayload($$parsedSource as Partial<RoundSummaryPayload>);
+    }
+}
+
+export class RoundWordDelta {
+    "id_sense": number;
+    "id_word": number;
+    "lemma": string;
+    "region_name": string;
+    "short_definition": string;
+    "previous_stage": MasteryStage;
+    "previous_mastery_percent": number;
+    "updated_stage": MasteryStage;
+    "updated_mastery_percent": number;
+    "next_interval_days": number;
+    "first_try_correct": boolean;
+    "was_redeemed": boolean;
+    "xp_awarded": number;
+
+    /** Creates a new RoundWordDelta instance. */
+    constructor($$source: Partial<RoundWordDelta> = {}) {
+        if (!("id_sense" in $$source)) {
+            this["id_sense"] = 0;
+        }
+        if (!("id_word" in $$source)) {
+            this["id_word"] = 0;
+        }
+        if (!("lemma" in $$source)) {
+            this["lemma"] = "";
+        }
+        if (!("region_name" in $$source)) {
+            this["region_name"] = "";
+        }
+        if (!("short_definition" in $$source)) {
+            this["short_definition"] = "";
+        }
+        if (!("previous_stage" in $$source)) {
+            this["previous_stage"] = MasteryStage.$zero;
+        }
+        if (!("previous_mastery_percent" in $$source)) {
+            this["previous_mastery_percent"] = 0;
+        }
+        if (!("updated_stage" in $$source)) {
+            this["updated_stage"] = MasteryStage.$zero;
+        }
+        if (!("updated_mastery_percent" in $$source)) {
+            this["updated_mastery_percent"] = 0;
+        }
+        if (!("next_interval_days" in $$source)) {
+            this["next_interval_days"] = 0;
+        }
+        if (!("first_try_correct" in $$source)) {
+            this["first_try_correct"] = false;
+        }
+        if (!("was_redeemed" in $$source)) {
+            this["was_redeemed"] = false;
+        }
+        if (!("xp_awarded" in $$source)) {
+            this["xp_awarded"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoundWordDelta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoundWordDelta {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoundWordDelta($$parsedSource as Partial<RoundWordDelta>);
+    }
+}
+
+export class RoundXPBreakdownItem {
+    "reason": string;
+    "label": string;
+    "amount_xp": number;
+
+    /** Creates a new RoundXPBreakdownItem instance. */
+    constructor($$source: Partial<RoundXPBreakdownItem> = {}) {
+        if (!("reason" in $$source)) {
+            this["reason"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("amount_xp" in $$source)) {
+            this["amount_xp"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoundXPBreakdownItem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoundXPBreakdownItem {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoundXPBreakdownItem($$parsedSource as Partial<RoundXPBreakdownItem>);
     }
 }
 
@@ -2599,8 +2977,8 @@ export class SenseDetail {
      * Creates a new SenseDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): SenseDetail {
-        const $$createField15_0 = $$createType34;
-        const $$createField16_0 = $$createType11;
+        const $$createField15_0 = $$createType43;
+        const $$createField16_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("examples" in $$parsedSource) {
             $$parsedSource["examples"] = $$createField15_0($$parsedSource["examples"]);
@@ -2636,9 +3014,9 @@ export class SenseQuorumDetail {
      * Creates a new SenseQuorumDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): SenseQuorumDetail {
-        const $$createField0_0 = $$createType35;
-        const $$createField1_0 = $$createType34;
-        const $$createField2_0 = $$createType37;
+        const $$createField0_0 = $$createType44;
+        const $$createField1_0 = $$createType43;
+        const $$createField2_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("proposal" in $$parsedSource) {
             $$parsedSource["proposal"] = $$createField0_0($$parsedSource["proposal"]);
@@ -2756,7 +3134,7 @@ export class SenseQuorumItem {
      * Creates a new SenseQuorumItem instance from a string or object.
      */
     static createFrom($$source: any = {}): SenseQuorumItem {
-        const $$createField21_0 = $$createType11;
+        const $$createField21_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("concept_ids" in $$parsedSource) {
             $$parsedSource["concept_ids"] = $$createField21_0($$parsedSource["concept_ids"]);
@@ -2827,6 +3205,32 @@ export class SignUpRequest {
     }
 }
 
+export class StartStudyRoundRequest {
+    "id_deck"?: number | null;
+    "limit": number;
+    "mode": string;
+
+    /** Creates a new StartStudyRoundRequest instance. */
+    constructor($$source: Partial<StartStudyRoundRequest> = {}) {
+        if (!("limit" in $$source)) {
+            this["limit"] = 0;
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StartStudyRoundRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StartStudyRoundRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StartStudyRoundRequest($$parsedSource as Partial<StartStudyRoundRequest>);
+    }
+}
+
 export class StudioDeckSummary {
     "id_deck": number;
     "id_user": string;
@@ -2893,8 +3297,8 @@ export class StudioDeckSummary {
      * Creates a new StudioDeckSummary instance from a string or object.
      */
     static createFrom($$source: any = {}): StudioDeckSummary {
-        const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType16;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("region_names" in $$parsedSource) {
             $$parsedSource["region_names"] = $$createField7_0($$parsedSource["region_names"]);
@@ -2917,7 +3321,13 @@ export class StudyCardItem {
     "short_definition": string;
     "definition": string;
     "cultural_note"?: string | null;
+    "image_url"?: string | null;
+    "friendly_blurb"?: string | null;
+    "etymology"?: string | null;
+    "usage_frequency": string;
+    "is_taboo_or_vulgar": boolean;
     "examples": Example[];
+    "regional_equivalents"?: RegionalEquivalentItem[];
 
     /**
      * nil si es tarjeta NEW
@@ -2953,6 +3363,12 @@ export class StudyCardItem {
         if (!("definition" in $$source)) {
             this["definition"] = "";
         }
+        if (!("usage_frequency" in $$source)) {
+            this["usage_frequency"] = "";
+        }
+        if (!("is_taboo_or_vulgar" in $$source)) {
+            this["is_taboo_or_vulgar"] = false;
+        }
         if (!("examples" in $$source)) {
             this["examples"] = [];
         }
@@ -2964,16 +3380,120 @@ export class StudyCardItem {
      * Creates a new StudyCardItem instance from a string or object.
      */
     static createFrom($$source: any = {}): StudyCardItem {
-        const $$createField10_0 = $$createType34;
-        const $$createField11_0 = $$createType38;
+        const $$createField15_0 = $$createType43;
+        const $$createField16_0 = $$createType48;
+        const $$createField17_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("examples" in $$parsedSource) {
-            $$parsedSource["examples"] = $$createField10_0($$parsedSource["examples"]);
+            $$parsedSource["examples"] = $$createField15_0($$parsedSource["examples"]);
+        }
+        if ("regional_equivalents" in $$parsedSource) {
+            $$parsedSource["regional_equivalents"] = $$createField16_0($$parsedSource["regional_equivalents"]);
         }
         if ("current_mastery" in $$parsedSource) {
-            $$parsedSource["current_mastery"] = $$createField11_0($$parsedSource["current_mastery"]);
+            $$parsedSource["current_mastery"] = $$createField17_0($$parsedSource["current_mastery"]);
         }
         return new StudyCardItem($$parsedSource as Partial<StudyCardItem>);
+    }
+}
+
+export class StudyRoundPayload {
+    "id_round": string;
+    "deck_id"?: number | null;
+    "deck_title"?: string | null;
+    "mode": string;
+    "total_due": number;
+    "questions": StudyRoundQuestion[];
+
+    /** Creates a new StudyRoundPayload instance. */
+    constructor($$source: Partial<StudyRoundPayload> = {}) {
+        if (!("id_round" in $$source)) {
+            this["id_round"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("total_due" in $$source)) {
+            this["total_due"] = 0;
+        }
+        if (!("questions" in $$source)) {
+            this["questions"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StudyRoundPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StudyRoundPayload {
+        const $$createField5_0 = $$createType50;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("questions" in $$parsedSource) {
+            $$parsedSource["questions"] = $$createField5_0($$parsedSource["questions"]);
+        }
+        return new StudyRoundPayload($$parsedSource as Partial<StudyRoundPayload>);
+    }
+}
+
+export class StudyRoundQuestion {
+    "item_order": number;
+    "id_sense": number;
+    "modality": string;
+    "prompt": string;
+    "options": string[];
+    "accepts_typed_input": boolean;
+    "hint_text": string;
+    "was_due": boolean;
+    "card": StudyCardItem;
+
+    /** Creates a new StudyRoundQuestion instance. */
+    constructor($$source: Partial<StudyRoundQuestion> = {}) {
+        if (!("item_order" in $$source)) {
+            this["item_order"] = 0;
+        }
+        if (!("id_sense" in $$source)) {
+            this["id_sense"] = 0;
+        }
+        if (!("modality" in $$source)) {
+            this["modality"] = "";
+        }
+        if (!("prompt" in $$source)) {
+            this["prompt"] = "";
+        }
+        if (!("options" in $$source)) {
+            this["options"] = [];
+        }
+        if (!("accepts_typed_input" in $$source)) {
+            this["accepts_typed_input"] = false;
+        }
+        if (!("hint_text" in $$source)) {
+            this["hint_text"] = "";
+        }
+        if (!("was_due" in $$source)) {
+            this["was_due"] = false;
+        }
+        if (!("card" in $$source)) {
+            this["card"] = (new StudyCardItem());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StudyRoundQuestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StudyRoundQuestion {
+        const $$createField4_0 = $$createType2;
+        const $$createField8_0 = $$createType36;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("options" in $$parsedSource) {
+            $$parsedSource["options"] = $$createField4_0($$parsedSource["options"]);
+        }
+        if ("card" in $$parsedSource) {
+            $$parsedSource["card"] = $$createField8_0($$parsedSource["card"]);
+        }
+        return new StudyRoundQuestion($$parsedSource as Partial<StudyRoundQuestion>);
     }
 }
 
@@ -2998,7 +3518,7 @@ export class StudySessionPayload {
      * Creates a new StudySessionPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): StudySessionPayload {
-        const $$createField2_0 = $$createType40;
+        const $$createField2_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("session_cards" in $$parsedSource) {
             $$parsedSource["session_cards"] = $$createField2_0($$parsedSource["session_cards"]);
@@ -3083,6 +3603,43 @@ export class SubmitReviewRequest {
     }
 }
 
+export class SubmitRoundAnswerRequest {
+    "id_sense": number;
+    "selected_option": string;
+    "used_hint": boolean;
+    "is_redemption": boolean;
+    "time_spent_ms": number;
+
+    /** Creates a new SubmitRoundAnswerRequest instance. */
+    constructor($$source: Partial<SubmitRoundAnswerRequest> = {}) {
+        if (!("id_sense" in $$source)) {
+            this["id_sense"] = 0;
+        }
+        if (!("selected_option" in $$source)) {
+            this["selected_option"] = "";
+        }
+        if (!("used_hint" in $$source)) {
+            this["used_hint"] = false;
+        }
+        if (!("is_redemption" in $$source)) {
+            this["is_redemption"] = false;
+        }
+        if (!("time_spent_ms" in $$source)) {
+            this["time_spent_ms"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SubmitRoundAnswerRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SubmitRoundAnswerRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SubmitRoundAnswerRequest($$parsedSource as Partial<SubmitRoundAnswerRequest>);
+    }
+}
+
 export class SubmitVoteRequest {
     /**
      * 'APPROVE', 'REQUEST_CHANGES', 'REJECT'
@@ -3142,7 +3699,7 @@ export class UpdateCollectionRequest {
      * Creates a new UpdateCollectionRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateCollectionRequest {
-        const $$createField5_0 = $$createType11;
+        const $$createField5_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("deck_ids" in $$parsedSource) {
             $$parsedSource["deck_ids"] = $$createField5_0($$parsedSource["deck_ids"]);
@@ -3527,9 +4084,9 @@ export class WordDetail {
      * Creates a new WordDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): WordDetail {
-        const $$createField8_0 = $$createType42;
-        const $$createField9_0 = $$createType43;
-        const $$createField10_0 = $$createType45;
+        const $$createField8_0 = $$createType53;
+        const $$createField9_0 = $$createType54;
+        const $$createField10_0 = $$createType56;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin_region" in $$parsedSource) {
             $$parsedSource["origin_region"] = $$createField8_0($$parsedSource["origin_region"]);
@@ -3795,49 +4352,60 @@ export class XPTransactionItem {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = ArenaParticipant.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = UserProfile.createFrom;
-const $$createType4 = UserMastery.createFrom;
-const $$createType5 = AchievementStatus.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Deck.createFrom;
+const $$createType0 = AchievementMilestone.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = ArenaParticipant.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = UserProfile.createFrom;
+const $$createType6 = UserMastery.createFrom;
+const $$createType7 = AchievementStatus.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ParticipantFinalResult.createFrom;
+const $$createType9 = Deck.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Array($Create.Any);
-const $$createType12 = CreateExampleInput.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = CreateSenseRequest.createFrom;
-const $$createType15 = DeckItem.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = SenseDetail.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = XPTransactionItem.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = InternalArenaQuestion.createFrom;
+const $$createType11 = ParticipantFinalResult.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Array($Create.Any);
+const $$createType14 = CreateExampleInput.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = CreateSenseRequest.createFrom;
+const $$createType17 = DeckItem.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = SenseDetail.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = XPTransactionItem.createFrom;
 const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = MatchRoundReplay.createFrom;
+const $$createType23 = InternalArenaQuestion.createFrom;
 const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = ParticipantRoundAnswer.createFrom;
+const $$createType25 = MatchRoundReplay.createFrom;
 const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = WordSummaryCard.createFrom;
+const $$createType27 = ParticipantRoundAnswer.createFrom;
 const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = ParticipantRoundAttempt.createFrom;
+const $$createType29 = WordSummaryCard.createFrom;
 const $$createType30 = $Create.Array($$createType29);
-const $$createType31 = Collection.createFrom;
+const $$createType31 = ParticipantRoundAttempt.createFrom;
 const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = Example.createFrom;
+const $$createType33 = Collection.createFrom;
 const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = SenseQuorumItem.createFrom;
-const $$createType36 = SenseApprovalVote.createFrom;
-const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = $Create.Nullable($$createType4);
-const $$createType39 = StudyCardItem.createFrom;
+const $$createType35 = $Create.Nullable($$createType6);
+const $$createType36 = StudyCardItem.createFrom;
+const $$createType37 = RoundXPBreakdownItem.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = RoundWordDelta.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = Region.createFrom;
-const $$createType42 = $Create.Nullable($$createType41);
-const $$createType43 = $Create.Array($$createType17);
-const $$createType44 = HeteronymItem.createFrom;
-const $$createType45 = $Create.Array($$createType44);
+const $$createType41 = $Create.Nullable($$createType7);
+const $$createType42 = Example.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = SenseQuorumItem.createFrom;
+const $$createType45 = SenseApprovalVote.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = RegionalEquivalentItem.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = StudyRoundQuestion.createFrom;
+const $$createType50 = $Create.Array($$createType49);
+const $$createType51 = $Create.Array($$createType36);
+const $$createType52 = Region.createFrom;
+const $$createType53 = $Create.Nullable($$createType52);
+const $$createType54 = $Create.Array($$createType19);
+const $$createType55 = HeteronymItem.createFrom;
+const $$createType56 = $Create.Array($$createType55);

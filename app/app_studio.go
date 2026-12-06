@@ -390,3 +390,44 @@ func (a *App) ListXPLedger(limit int) ([]models.XPTransactionItem, error) {
 	}
 	return list, nil
 }
+
+// StartStudyRound inicia una ronda interactiva de estudio en el Studio.
+func (a *App) StartStudyRound(req models.StartStudyRoundRequest) (*models.StudyRoundPayload, error) {
+	var payload models.StudyRoundPayload
+	if err := a.doRequest(a.context(), http.MethodPost, a.coreURL+"/api/v1/studio/study-rounds", req, &payload); err != nil {
+		return nil, err
+	}
+	if payload.Questions == nil {
+		payload.Questions = []models.StudyRoundQuestion{}
+	}
+	return &payload, nil
+}
+
+// SubmitRoundAnswer envía una respuesta (primer intento o redención) de una ronda activa.
+func (a *App) SubmitRoundAnswer(roundID string, req models.SubmitRoundAnswerRequest) (*models.RoundAnswerResult, error) {
+	var res models.RoundAnswerResult
+	targetURL := a.coreURL + "/api/v1/studio/study-rounds/" + url.PathEscape(roundID) + "/answer"
+	if err := a.doRequest(a.context(), http.MethodPost, targetURL, req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// CompleteStudyRound finaliza la ronda y retorna el resumen completo con desglose de XP y logros.
+func (a *App) CompleteStudyRound(roundID string) (*models.RoundSummaryPayload, error) {
+	var summary models.RoundSummaryPayload
+	targetURL := a.coreURL + "/api/v1/studio/study-rounds/" + url.PathEscape(roundID) + "/complete"
+	if err := a.doRequest(a.context(), http.MethodPost, targetURL, nil, &summary); err != nil {
+		return nil, err
+	}
+	if summary.XPBreakdown == nil {
+		summary.XPBreakdown = []models.RoundXPBreakdownItem{}
+	}
+	if summary.WordDeltas == nil {
+		summary.WordDeltas = []models.RoundWordDelta{}
+	}
+	if summary.RoundAchievements == nil {
+		summary.RoundAchievements = []models.AchievementStatus{}
+	}
+	return &summary, nil
+}

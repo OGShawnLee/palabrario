@@ -268,9 +268,12 @@ func (rt *Router) Setup() http.Handler {
 				r.Get("/decks", studioHandler.ListStudioDecks)
 				r.Get("/collections", studioHandler.ListStudioCollections)
 
-				// Repetición Espaciada SM-2 (CU12)
+				// Repetición Espaciada SM-2 y Rondas Interactivas (CU12)
 				r.Get("/study-session", masteryHandler.GetStudySession)
 				r.Post("/study-session/review", masteryHandler.SubmitReview)
+				r.Post("/study-rounds", masteryHandler.StartStudyRound)
+				r.Post("/study-rounds/{roundId}/answer", masteryHandler.SubmitRoundAnswer)
+				r.Post("/study-rounds/{roundId}/complete", masteryHandler.CompleteStudyRound)
 
 				// Maestría y Ledger de XP (CU13)
 				r.Get("/mastery", masteryHandler.GetMasteryDashboard)
