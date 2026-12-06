@@ -68,7 +68,12 @@ const reportTarget = ref<{
 const isEditWordOpen = ref(false)
 const isEditSenseOpen = ref(false)
 const editSenseMode = ref<"edit" | "create">("edit")
-const senseToEdit = ref<SenseDetail | null>(null)
+const senseToEditId = ref<number | null>(null)
+const senseToEdit = computed(() =>
+  senseToEditId.value === null
+    ? null
+    : props.word.senses.find((s) => s.id_sense === senseToEditId.value) ?? null,
+)
 
 function handleOpenEditWord() {
   if (!effectiveCanEditWord.value) return
@@ -78,14 +83,14 @@ function handleOpenEditWord() {
 function handleOpenCreateSense() {
   if (!effectiveCanEditWord.value) return
   editSenseMode.value = "create"
-  senseToEdit.value = null
+  senseToEditId.value = null
   isEditSenseOpen.value = true
 }
 
 function handleOpenEditSense(sense: SenseDetail) {
   if (!effectiveCanEditSenses.value) return
   editSenseMode.value = "edit"
-  senseToEdit.value = sense
+  senseToEditId.value = sense.id_sense
   isEditSenseOpen.value = true
 }
 

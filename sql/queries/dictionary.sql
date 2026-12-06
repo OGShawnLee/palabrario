@@ -474,3 +474,16 @@ ON CONFLICT (id_concept, id_sense) DO NOTHING;
 -- name: UnlinkSenseFromConcept :exec
 DELETE FROM concept_mappings
 WHERE id_concept = $1 AND id_sense = $2;
+
+-- name: GetConceptIDsBySenseID :many
+SELECT id_concept
+FROM concept_mappings
+WHERE id_sense = $1
+ORDER BY id_concept ASC;
+
+-- name: GetConceptMappingsByWordID :many
+SELECT cm.id_sense, cm.id_concept
+FROM concept_mappings cm
+JOIN senses s ON s.id_sense = cm.id_sense
+WHERE s.id_word = $1
+ORDER BY cm.id_sense ASC, cm.id_concept ASC;

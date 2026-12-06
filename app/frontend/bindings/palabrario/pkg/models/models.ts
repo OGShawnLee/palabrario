@@ -2545,6 +2545,7 @@ export class SenseDetail {
     "usage_frequency": string;
     "state": string;
     "examples": Example[];
+    "concept_ids"?: number[];
 
     /** Creates a new SenseDetail instance. */
     constructor($$source: Partial<SenseDetail> = {}) {
@@ -2599,9 +2600,13 @@ export class SenseDetail {
      */
     static createFrom($$source: any = {}): SenseDetail {
         const $$createField15_0 = $$createType34;
+        const $$createField16_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("examples" in $$parsedSource) {
             $$parsedSource["examples"] = $$createField15_0($$parsedSource["examples"]);
+        }
+        if ("concept_ids" in $$parsedSource) {
+            $$parsedSource["concept_ids"] = $$createField16_0($$parsedSource["concept_ids"]);
         }
         return new SenseDetail($$parsedSource as Partial<SenseDetail>);
     }
@@ -2682,6 +2687,7 @@ export class SenseQuorumItem {
      */
     "required_quorum": number;
     "created_at": string;
+    "concept_ids"?: number[];
 
     /** Creates a new SenseQuorumItem instance. */
     constructor($$source: Partial<SenseQuorumItem> = {}) {
@@ -2750,7 +2756,11 @@ export class SenseQuorumItem {
      * Creates a new SenseQuorumItem instance from a string or object.
      */
     static createFrom($$source: any = {}): SenseQuorumItem {
+        const $$createField21_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("concept_ids" in $$parsedSource) {
+            $$parsedSource["concept_ids"] = $$createField21_0($$parsedSource["concept_ids"]);
+        }
         return new SenseQuorumItem($$parsedSource as Partial<SenseQuorumItem>);
     }
 }

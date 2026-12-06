@@ -54,6 +54,7 @@ type SenseDetail struct {
 	UsageFrequency  string    `json:"usage_frequency"`
 	State           string    `json:"state"`
 	Examples        []Example `json:"examples"`
+	ConceptIDs      []int     `json:"concept_ids,omitempty"`
 }
 
 type WordDetail struct {

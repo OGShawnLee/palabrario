@@ -52,6 +52,7 @@ type SenseQuorumItem struct {
 	ApprovalsCount  int       `json:"approvals_count"` // Votos con decision = 'APPROVE'
 	RequiredQuorum  int       `json:"required_quorum"` // Constante: 3 (RN06)
 	CreatedAt       time.Time `json:"created_at"`
+	ConceptIDs      []int     `json:"concept_ids,omitempty"`
 }
 
 // PendingSenseItem es un alias canónico para los ítems de la cola de curaduría

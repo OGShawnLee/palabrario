@@ -121,7 +121,7 @@ jobs:
           AZURE_HOST: ${{ secrets.AZURE_HOST }}
         run: |
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "${AZURE_USER}@${AZURE_HOST}" \
-            "cd /opt/palabrario && docker compose up -d --build --remove-orphans"
+            "cd /opt/palabrario && docker compose up -d --build --remove-orphans && docker compose up -d --force-recreate caddy"
 
       - name: Run live smoke check
         env:

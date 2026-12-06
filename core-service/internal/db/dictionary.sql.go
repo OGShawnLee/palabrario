@@ -537,6 +537,66 @@ func (q *Queries) GetApprovedSensesByWordID(ctx context.Context, idWord int32) (
 	return items, nil
 }
 
+const getConceptIDsBySenseID = `-- name: GetConceptIDsBySenseID :many
+SELECT id_concept
+FROM concept_mappings
+WHERE id_sense = $1
+ORDER BY id_concept ASC
+`
+
+func (q *Queries) GetConceptIDsBySenseID(ctx context.Context, idSense int32) ([]int32, error) {
+	rows, err := q.db.Query(ctx, getConceptIDsBySenseID, idSense)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id_concept int32
+		if err := rows.Scan(&id_concept); err != nil {
+			return nil, err
+		}
+		items = append(items, id_concept)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getConceptMappingsByWordID = `-- name: GetConceptMappingsByWordID :many
+SELECT cm.id_sense, cm.id_concept
+FROM concept_mappings cm
+JOIN senses s ON s.id_sense = cm.id_sense
+WHERE s.id_word = $1
+ORDER BY cm.id_sense ASC, cm.id_concept ASC
+`
+
+type GetConceptMappingsByWordIDRow struct {
+	IDSense   int32 `json:"id_sense"`
+	IDConcept int32 `json:"id_concept"`
+}
+
+func (q *Queries) GetConceptMappingsByWordID(ctx context.Context, idWord int32) ([]GetConceptMappingsByWordIDRow, error) {
+	rows, err := q.db.Query(ctx, getConceptMappingsByWordID, idWord)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetConceptMappingsByWordIDRow{}
+	for rows.Next() {
+		var i GetConceptMappingsByWordIDRow
+		if err := rows.Scan(&i.IDSense, &i.IDConcept); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getExampleByID = `-- name: GetExampleByID :one
 SELECT id_example, id_sense, id_editor, sentence, source, created_at, updated_at FROM examples WHERE id_example = $1
 `

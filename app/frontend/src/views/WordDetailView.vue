@@ -32,11 +32,16 @@ async function load() {
     return
   }
 
-  isLoading.value = true
+  const isInitialOrDifferentWord = !word.value || word.value.id_word !== id
+  if (isInitialOrDifferentWord) {
+    isLoading.value = true
+  }
   try {
     word.value = await api.dictionary.getWordById(id)
   } catch {
-    word.value = null
+    if (isInitialOrDifferentWord) {
+      word.value = null
+    }
   } finally {
     breadcrumbLeafLabel.value = word.value?.lemma ?? null
     isLoading.value = false

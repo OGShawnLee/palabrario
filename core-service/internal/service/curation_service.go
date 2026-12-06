@@ -180,6 +180,15 @@ func (s *curationService) GetProposalDetail(ctx context.Context, viewerID string
 		}
 	}
 
+	conceptIDRows, err := s.queries.GetConceptIDsBySenseID(ctx, int32(senseID))
+	if err != nil {
+		return nil, fmt.Errorf("error obteniendo conceptos de la propuesta: %w", err)
+	}
+	conceptIDs := make([]int, len(conceptIDRows))
+	for i, cid := range conceptIDRows {
+		conceptIDs[i] = int(cid)
+	}
+
 	proposalItem := models.SenseQuorumItem{
 		IDSense:         int(itemRow.IDSense),
 		IDWord:          int(itemRow.IDWord),
@@ -202,6 +211,7 @@ func (s *curationService) GetProposalDetail(ctx context.Context, viewerID string
 		ApprovalsCount:  int(itemRow.ApprovalsCount),
 		RequiredQuorum:  int(itemRow.RequiredQuorum),
 		CreatedAt:       itemRow.CreatedAt.Time,
+		ConceptIDs:      conceptIDs,
 	}
 
 	return &models.SenseQuorumDetail{

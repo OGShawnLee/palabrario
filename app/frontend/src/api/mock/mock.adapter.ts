@@ -1124,7 +1124,14 @@ class MockDictionaryAPI implements IDictionaryAPI {
   async getWordById(id: number): Promise<WordDetail | null> {
     await delay()
     const word = readWordsStorage().find((candidate) => candidate.id_word === id)
-    return word ? clone(word) : null
+    if (!word) return null
+    const senseConcepts = readSenseConceptsStorage()
+    const hydrated = clone(word)
+    hydrated.senses = (hydrated.senses ?? []).map((s) => ({
+      ...s,
+      concept_ids: senseConcepts[String(s.id_sense)] ?? s.concept_ids ?? [],
+    }))
+    return hydrated
   }
 
   async listRegions(): Promise<Region[]> {
@@ -1306,6 +1313,27 @@ class MockDictionaryAPI implements IDictionaryAPI {
       }),
     )
     writeProposalsStorage(proposals)
+
+    if (req.concept_ids && req.concept_ids.length > 0) {
+      const uniqueConceptIds = Array.from(new Set(req.concept_ids))
+      const map = readSenseConceptsStorage()
+      map[String(senseId)] = uniqueConceptIds
+      writeSenseConceptsStorage(map)
+
+      const concepts = readConceptsStorage()
+      let conceptsChanged = false
+      for (const cid of uniqueConceptIds) {
+        const concept = concepts.find((c) => c.id_concept === cid)
+        if (concept) {
+          concept.linked_senses_count += 1
+          conceptsChanged = true
+        }
+      }
+      if (conceptsChanged) {
+        writeConceptsStorage(concepts)
+      }
+      sense.concept_ids = uniqueConceptIds
+    }
 
     return clone(sense)
   }
@@ -2905,7 +2933,11 @@ class MockCurationAPI implements ICurationAPI {
     if (detail.proposal.state === "DRAFT" && detail.proposal.author_id !== user.id_user) {
       throw new Error("Forbidden: drafts are strictly private to their author.")
     }
-    return clone(detail)
+    const senseConcepts = readSenseConceptsStorage()
+    const hydrated = clone(detail)
+    hydrated.proposal.concept_ids =
+      senseConcepts[String(senseId)] ?? hydrated.proposal.concept_ids ?? []
+    return hydrated
   }
 
   async submitProposal(senseId: number): Promise<SenseQuorumDetail> {

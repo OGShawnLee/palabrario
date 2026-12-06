@@ -149,6 +149,16 @@ func (s *dictionaryService) GetWordDetail(ctx context.Context, wordID int) (*mod
 		})
 	}
 
+	// Indexar conceptos semánticos por id_sense
+	conceptRows, err := s.queries.GetConceptMappingsByWordID(ctx, int32(wordID))
+	if err != nil {
+		return nil, fmt.Errorf("error consultando conceptos semánticos: %w", err)
+	}
+	conceptsMap := make(map[int32][]int)
+	for _, cm := range conceptRows {
+		conceptsMap[cm.IDSense] = append(conceptsMap[cm.IDSense], int(cm.IDConcept))
+	}
+
 	// Construir acepciones con sus respectivos ejemplos
 	senses := make([]models.SenseDetail, len(sensesRows))
 	for i, sr := range sensesRows {
@@ -184,9 +194,13 @@ func (s *dictionaryService) GetWordDetail(ctx context.Context, wordID int) (*mod
 			UsageFrequency:  freqStr,
 			State:           string(sr.State),
 			Examples:        examplesMap[sr.IDSense],
+			ConceptIDs:      conceptsMap[sr.IDSense],
 		}
 		if senses[i].Examples == nil {
 			senses[i].Examples = []models.Example{}
+		}
+		if senses[i].ConceptIDs == nil {
+			senses[i].ConceptIDs = []int{}
 		}
 	}
 
@@ -978,6 +992,15 @@ func (s *dictionaryService) getSenseDetailByID(ctx context.Context, senseID int)
 		freqStr = string(sr.UsageFrequency.UsageFrequency)
 	}
 
+	conceptIDRows, err := s.queries.GetConceptIDsBySenseID(ctx, int32(senseID))
+	if err != nil {
+		return nil, fmt.Errorf("error consultando conceptos del sentido: %w", err)
+	}
+	conceptIDs := make([]int, len(conceptIDRows))
+	for i, cid := range conceptIDRows {
+		conceptIDs[i] = int(cid)
+	}
+
 	return &models.SenseDetail{
 		IDSense:         int(sr.IDSense),
 		IDWord:          int(sr.IDWord),
@@ -995,5 +1018,6 @@ func (s *dictionaryService) getSenseDetailByID(ctx context.Context, senseID int)
 		UsageFrequency:  freqStr,
 		State:           string(sr.State),
 		Examples:        examples,
+		ConceptIDs:      conceptIDs,
 	}, nil
 }

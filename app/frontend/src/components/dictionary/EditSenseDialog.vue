@@ -72,6 +72,7 @@ const effectiveSense = computed<{
   is_primary: boolean
   is_taboo_or_vulgar: boolean
   examples: Example[]
+  concept_ids: number[]
 } | null>(() => {
   if (props.sense) {
     return {
@@ -86,6 +87,7 @@ const effectiveSense = computed<{
       is_primary: Boolean(props.sense.is_primary),
       is_taboo_or_vulgar: Boolean(props.sense.is_taboo_or_vulgar),
       examples: props.sense.examples ?? [],
+      concept_ids: props.sense.concept_ids ?? [],
     }
   }
   if (props.proposal) {
@@ -102,6 +104,7 @@ const effectiveSense = computed<{
       is_primary: false,
       is_taboo_or_vulgar: Boolean(p.is_taboo_or_vulgar),
       examples: props.proposal.examples ?? [],
+      concept_ids: p.concept_ids ?? [],
     }
   }
   return null
@@ -207,6 +210,7 @@ function syncForm() {
     usageFrequency.value = current.usage_frequency
     isPrimary.value = current.is_primary
     isTabooOrVulgar.value = current.is_taboo_or_vulgar
+    selectedConceptIds.value = [...current.concept_ids]
     localExamples.value = current.examples.map((ex: Example) => ({
       id_example: ex.id_example,
       sentence: ex.sentence,
@@ -223,15 +227,42 @@ function syncForm() {
     usageFrequency.value = "COMMON"
     isPrimary.value = false
     isTabooOrVulgar.value = false
+    selectedConceptIds.value = []
     localExamples.value = []
   }
 }
+
+const conceptCatalog = ref<Record<number, SemanticConcept>>({})
+
+const linkedConcepts = computed(() =>
+  selectedConceptIds.value.map((id) => {
+    const found = conceptCatalog.value[id]
+    return (
+      found ?? {
+        id_concept: id,
+        concept_key: `#${id}`,
+        universal_description: "",
+        linked_senses_count: 0,
+      }
+    )
+  }),
+)
+
+const availableConcepts = computed(() =>
+  concepts.value.filter((c) => !selectedConceptIds.value.includes(c.id_concept)),
+)
 
 async function loadConcepts(query = "") {
   isLoadingConcepts.value = true
   conceptError.value = null
   try {
-    concepts.value = (await api.dictionary.listConcepts(query.trim())) ?? []
+    const loaded = (await api.dictionary.listConcepts(query.trim())) ?? []
+    concepts.value = loaded
+    const nextCatalog = { ...conceptCatalog.value }
+    for (const item of loaded) {
+      nextCatalog[item.id_concept] = item
+    }
+    conceptCatalog.value = nextCatalog
   } catch (err) {
     conceptError.value =
       err instanceof Error && err.message ? err.message : "Unable to load semantic concepts."
@@ -288,6 +319,7 @@ async function handleCreateConcept() {
       universal_description: desc,
     })
     concepts.value = [created, ...concepts.value]
+    conceptCatalog.value = { ...conceptCatalog.value, [created.id_concept]: created }
     newConceptKey.value = ""
     newConceptDesc.value = ""
     showNewConceptForm.value = false
@@ -368,8 +400,12 @@ async function ensureRegionsLoaded() {
 
 watch(
   () => [open.value, props.mode, effectiveSense.value?.id_sense] as const,
-  ([isOpen]) => {
-    if (isOpen) {
+  ([isOpen, mode, senseId], prev) => {
+    if (!isOpen) return
+    const wasOpen = prev?.[0] ?? false
+    const modeChanged = prev ? prev[1] !== mode : true
+    const senseChanged = prev ? prev[2] !== senseId : true
+    if (!wasOpen || modeChanged || senseChanged) {
       syncForm()
       void ensureRegionsLoaded()
       void loadConcepts()
@@ -952,26 +988,66 @@ async function handleConfirmDeleteSense() {
             {{ conceptError }}
           </p>
 
-          <div v-if="concepts.length > 0" class="flex flex-wrap gap-2">
-            <button
-              v-for="c in concepts"
-              :key="c.id_concept"
-              type="button"
-              class="px-2.5 py-1 text-xs border rounded-none cursor-pointer transition-colors"
-              :class="
-                selectedConceptIds.includes(c.id_concept)
-                  ? 'border-main bg-main text-white font-bold'
-                  : 'border-light bg-white text-main hover:border-main'
-              "
-              :disabled="isMutatingConcept"
-              @click="handleToggleConcept(c.id_concept)"
-            >
-              {{ c.concept_key }}
-            </button>
+          <!-- Linked concepts -->
+          <div class="flex flex-col gap-2">
+            <p class="text-xs font-bold text-main tabular-nums">
+              Linked concepts ({{ linkedConcepts.length }})
+            </p>
+            <div v-if="linkedConcepts.length > 0" class="flex flex-col gap-2">
+              <div
+                v-for="c in linkedConcepts"
+                :key="c.id_concept"
+                class="bg-main text-white px-3 py-2 flex items-center justify-between gap-2 rounded-none"
+              >
+                <div class="min-w-0 flex flex-col">
+                  <span class="text-xs font-bold truncate">{{ c.concept_key }}</span>
+                  <span v-if="c.universal_description" class="text-xs text-white/80 truncate">
+                    {{ c.universal_description }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Unlink concept"
+                  class="px-2 py-0.5 text-sm font-bold bg-transparent text-white hover:opacity-75 cursor-pointer shrink-0 rounded-none"
+                  :disabled="isMutatingConcept"
+                  @click="handleToggleConcept(c.id_concept)"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <p v-else class="text-xs text-dull">No concepts linked yet.</p>
           </div>
-          <p v-else-if="!isLoadingConcepts" class="text-xs text-dull">
-            No semantic concepts found.
-          </p>
+
+          <!-- Available concepts -->
+          <div class="flex flex-col gap-2 pt-2 border-t border-light">
+            <p class="text-xs font-bold text-main">Available concepts</p>
+            <div v-if="availableConcepts.length > 0" class="flex flex-col gap-2 max-h-56 overflow-y-auto">
+              <div
+                v-for="c in availableConcepts"
+                :key="c.id_concept"
+                class="bg-white border border-light px-3 py-2 flex items-center justify-between gap-2 rounded-none"
+              >
+                <div class="min-w-0 flex flex-col">
+                  <span class="text-xs font-bold text-main truncate">{{ c.concept_key }}</span>
+                  <span v-if="c.universal_description" class="text-xs text-dull truncate">
+                    {{ c.universal_description }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="button-side button--small cursor-pointer shrink-0"
+                  :disabled="isMutatingConcept"
+                  @click="handleToggleConcept(c.id_concept)"
+                >
+                  + Link
+                </button>
+              </div>
+            </div>
+            <p v-else-if="!isLoadingConcepts" class="text-xs text-dull">
+              No available concepts match your search.
+            </p>
+          </div>
         </section>
       </div>
 
