@@ -198,7 +198,7 @@ async function handleSubmit() {
         </div>
 
         <FormField
-          id="report-details"
+          field-id="report-details"
           label="Details"
           hint="Minimum 10 characters. Describe what needs to be corrected or reviewed."
         >

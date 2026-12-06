@@ -53,10 +53,10 @@ async function onSubmit() {
       </button>
     </div>
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
-      <FormField id="email" label="Email">
+      <FormField field-id="email" label="Email">
         <input id="email" v-model="email" type="email" required autocomplete="email" class="field w-full" />
       </FormField>
-      <FormField id="password" label="Password">
+      <FormField field-id="password" label="Password">
         <input id="password" v-model="password" type="password" required autocomplete="current-password" class="field w-full" />
       </FormField>
       <div v-if="errorMessage" role="alert" class="border border-main bg-white px-4 py-3 text-sm font-medium text-main">{{ errorMessage }}</div>

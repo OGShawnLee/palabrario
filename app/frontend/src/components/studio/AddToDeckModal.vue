@@ -316,7 +316,7 @@ async function handleCreateAndAdd() {
         @submit.prevent="handleCreateAndAdd"
       >
         <FormField
-          id="quick-deck-title"
+          field-id="quick-deck-title"
           label="Create New Private Deck"
           hint="3 to 150 characters."
         >

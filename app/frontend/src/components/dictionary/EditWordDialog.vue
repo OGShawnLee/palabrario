@@ -196,7 +196,7 @@ async function handleSubmit() {
     size="md"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="handleSubmit">
-      <FormField id="edit-word-lemma" label="Lemma">
+      <FormField field-id="edit-word-lemma" label="Lemma">
         <input
           id="edit-word-lemma"
           v-model="lemma"
@@ -208,7 +208,7 @@ async function handleSubmit() {
       </FormField>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <FormField id="edit-word-pos" label="Part of speech">
+        <FormField field-id="edit-word-pos" label="Part of speech">
           <select
             id="edit-word-pos"
             v-model="partOfSpeech"
@@ -221,7 +221,7 @@ async function handleSubmit() {
           </select>
         </FormField>
 
-        <FormField id="edit-word-gender" label="Grammatical gender">
+        <FormField field-id="edit-word-gender" label="Grammatical gender">
           <select
             id="edit-word-gender"
             v-model="gender"
@@ -235,7 +235,7 @@ async function handleSubmit() {
         </FormField>
       </div>
 
-      <FormField id="edit-word-origin" label="Origin region">
+      <FormField field-id="edit-word-origin" label="Origin region">
         <select
           id="edit-word-origin"
           v-model="originRegionCode"
@@ -249,7 +249,7 @@ async function handleSubmit() {
         </select>
       </FormField>
 
-      <FormField id="edit-word-etymology" label="Etymology">
+      <FormField field-id="edit-word-etymology" label="Etymology">
         <textarea
           id="edit-word-etymology"
           v-model="etymology"
@@ -260,7 +260,7 @@ async function handleSubmit() {
         />
       </FormField>
 
-      <FormField id="edit-word-blurb" label="Editorial overview">
+      <FormField field-id="edit-word-blurb" label="Editorial overview">
         <textarea
           id="edit-word-blurb"
           v-model="friendlyBlurb"

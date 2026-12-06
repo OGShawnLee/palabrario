@@ -31,7 +31,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
 <template>
   <div role="tabpanel" class="flex flex-col gap-4">
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <FormField id="sense-region" label="Region">
+      <FormField field-id="sense-region" label="Region">
         <select
           id="sense-region"
           v-model="regionCode"
@@ -45,7 +45,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         </select>
       </FormField>
 
-      <FormField id="sense-cefr" label="CEFR level">
+      <FormField field-id="sense-cefr" label="CEFR level">
         <select
           id="sense-cefr"
           v-model="cefrLevel"
@@ -58,7 +58,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         </select>
       </FormField>
 
-      <FormField id="sense-frequency" label="Usage frequency">
+      <FormField field-id="sense-frequency" label="Usage frequency">
         <select
           id="sense-frequency"
           v-model="usageFrequency"
@@ -72,7 +72,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
       </FormField>
     </div>
 
-    <FormField id="sense-short-def" label="Short definition">
+    <FormField field-id="sense-short-def" label="Short definition">
       <input
         id="sense-short-def"
         v-model="shortDefinition"
@@ -85,7 +85,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
       />
     </FormField>
 
-    <FormField id="sense-definition" label="Full definition">
+    <FormField field-id="sense-definition" label="Full definition">
       <textarea
         id="sense-definition"
         v-model="definition"
@@ -97,7 +97,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
       />
     </FormField>
 
-    <FormField id="sense-cultural-note" label="Cultural note (optional)">
+    <FormField field-id="sense-cultural-note" label="Cultural note (optional)">
       <textarea
         id="sense-cultural-note"
         v-model="culturalNote"

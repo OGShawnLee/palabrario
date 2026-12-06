@@ -99,22 +99,22 @@ async function onSubmit() {
       <template v-if="currentStep === 1">
         <AuthHeader title="Create your account" subtitle="Join in a few minutes." />
         <div class="flex flex-col gap-4">
-          <FormField id="user_name" label="Username" hint="Letters, numbers, or hyphens">
+          <FormField field-id="user_name" label="Username" hint="Letters, numbers, or hyphens">
             <template v-if="!showFullName" #action>
               <button type="button" class="bg-transparent text-xs font-bold text-main underline" @click="showFullName = true">+ Add full name</button>
             </template>
             <input id="user_name" v-model="form.user_name" type="text" required minlength="3" autocomplete="username" class="field w-full" />
           </FormField>
-          <FormField v-if="showFullName" id="name" label="Full name (optional)">
+          <FormField v-if="showFullName" field-id="name" label="Full name (optional)">
             <template #action>
               <button type="button" class="bg-transparent text-xs font-bold text-main underline" @click="removeFullName">Remove</button>
             </template>
             <input id="name" v-model="form.name" type="text" autocomplete="name" class="field w-full" />
           </FormField>
-          <FormField id="email" label="Email">
+          <FormField field-id="email" label="Email">
             <input id="email" v-model="form.email" type="email" required autocomplete="email" class="field w-full" />
           </FormField>
-          <FormField id="password" label="Password" hint="At least 8 characters">
+          <FormField field-id="password" label="Password" hint="At least 8 characters">
             <input id="password" v-model="form.password" type="password" required minlength="8" autocomplete="new-password" class="field w-full" />
           </FormField>
         </div>

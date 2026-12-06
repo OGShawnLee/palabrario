@@ -581,7 +581,7 @@ async function handleEditSaved() {
         </div>
 
         <FormField
-          id="vote-feedback-notes"
+          field-id="vote-feedback-notes"
           :label="requiresNotes ? 'Feedback notes (required)' : 'Feedback notes (optional)'"
           :hint="
             requiresNotes
@@ -672,7 +672,7 @@ async function handleEditSaved() {
           </button>
         </div>
 
-        <FormField id="admin-override-reason" label="Audit reason (optional)">
+        <FormField field-id="admin-override-reason" label="Audit reason (optional)">
           <textarea
             id="admin-override-reason"
             v-model="overrideReason"

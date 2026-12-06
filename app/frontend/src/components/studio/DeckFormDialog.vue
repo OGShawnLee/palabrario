@@ -131,7 +131,7 @@ async function handleSubmit() {
     size="md"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="handleSubmit">
-      <FormField id="deck-form-title" label="Title" hint="Required, 3 to 150 characters.">
+      <FormField field-id="deck-form-title" label="Title" hint="Required, 3 to 150 characters.">
         <template #action>
           <span class="text-xs text-dull tabular-nums">{{ trimmedTitleLength }}/150</span>
         </template>
@@ -146,7 +146,7 @@ async function handleSubmit() {
         />
       </FormField>
 
-      <FormField id="deck-form-description" label="Description (optional)">
+      <FormField field-id="deck-form-description" label="Description (optional)">
         <textarea
           id="deck-form-description"
           v-model="description"
