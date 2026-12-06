@@ -1242,7 +1242,11 @@ class MockDictionaryAPI implements IDictionaryAPI {
         }),
     )
 
-    const state = user.role === AccountRole.RoleAdmin ? "APPROVED" : "DRAFT"
+    const state = !req.submit_for_review
+      ? "DRAFT"
+      : user.role === AccountRole.RoleAdmin
+        ? "APPROVED"
+        : "PROPOSED"
     const sense = new SenseDetail({
       id_sense: senseId,
       id_word: wordId,
@@ -1328,11 +1332,15 @@ class MockDictionaryAPI implements IDictionaryAPI {
     const proposals = readProposalsStorage()
     const propIdx = proposals.findIndex((p) => p.proposal.id_sense === senseId)
 
-    if (user.role !== AccountRole.RoleAdmin && propIdx !== -1) {
+    if (propIdx !== -1) {
       const prop = proposals[propIdx].proposal
-      if (prop.author_id !== user.id_user || prop.state !== "DRAFT") {
+      if (prop.state === "DRAFT") {
+        if (prop.author_id !== user.id_user) {
+          throw new Error("Forbidden: drafts are strictly private to their author.")
+        }
+      } else if (user.role !== AccountRole.RoleAdmin) {
         throw new Error(
-          "Forbidden: editors can only update their own DRAFT sense proposals.",
+          "Forbidden: only administrators can update non-draft sense proposals.",
         )
       }
     }
@@ -2859,7 +2867,7 @@ class MockCurationAPI implements ICurationAPI {
     const proposals = readProposalsStorage()
     return clone(
       proposals
-        .filter((d) => d.proposal.state === "DRAFT")
+        .filter((d) => d.proposal.state === "PROPOSED")
         .filter(
           (d) =>
             !target ||
@@ -2891,7 +2899,67 @@ class MockCurationAPI implements ICurationAPI {
     requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
 
     const detail = readProposalsStorage().find((d) => d.proposal.id_sense === senseId)
-    return detail ? clone(detail) : null
+    if (!detail) {
+      return null
+    }
+    if (detail.proposal.state === "DRAFT" && detail.proposal.author_id !== user.id_user) {
+      throw new Error("Forbidden: drafts are strictly private to their author.")
+    }
+    return clone(detail)
+  }
+
+  async submitProposal(senseId: number): Promise<SenseQuorumDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const proposals = readProposalsStorage()
+    const idx = proposals.findIndex((d) => d.proposal.id_sense === senseId)
+    if (idx === -1) {
+      throw new Error("Proposal not found.")
+    }
+    const detail = proposals[idx]
+    if (detail.proposal.author_id !== user.id_user) {
+      throw new Error("Forbidden: only the author can submit a draft for review.")
+    }
+    if (detail.proposal.state !== "DRAFT") {
+      throw new Error("Conflict: only DRAFT senses can be submitted for review.")
+    }
+
+    detail.proposal.state = "PROPOSED"
+    proposals[idx] = detail
+    writeProposalsStorage(proposals)
+    this.syncSenseStateInWords(senseId, "PROPOSED", detail)
+    return clone(detail)
+  }
+
+  async withdrawProposal(senseId: number): Promise<SenseQuorumDetail> {
+    await delay()
+    const user = requireActiveSession()
+    requireRole(user, AccountRole.RoleEditor, AccountRole.RoleAdmin)
+
+    const proposals = readProposalsStorage()
+    const idx = proposals.findIndex((d) => d.proposal.id_sense === senseId)
+    if (idx === -1) {
+      throw new Error("Proposal not found.")
+    }
+    const detail = proposals[idx]
+    if (detail.proposal.author_id !== user.id_user && user.role !== AccountRole.RoleAdmin) {
+      throw new Error("Forbidden: only the author or an administrator can withdraw a proposal.")
+    }
+    if (detail.proposal.state !== "PROPOSED") {
+      throw new Error("Conflict: only PROPOSED senses can be withdrawn to draft.")
+    }
+
+    detail.votes = detail.votes.filter(
+      (v) => v.decision !== ReviewDecision.DecisionApprove,
+    )
+    detail.proposal.approvals_count = 0
+    detail.proposal.state = "DRAFT"
+    proposals[idx] = detail
+    writeProposalsStorage(proposals)
+    this.syncSenseStateInWords(senseId, "DRAFT", detail)
+    return clone(detail)
   }
 
   async submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail> {
@@ -2906,6 +2974,9 @@ class MockCurationAPI implements ICurationAPI {
     }
 
     const detail = proposals[idx]
+    if (detail.proposal.state !== "PROPOSED") {
+      throw new Error("Conflict: votes can only be cast on PROPOSED senses.")
+    }
     if (detail.proposal.author_id === user.id_user) {
       throw new Error(
         "Violación de integridad (RN07): Un editor no puede votar ni aprobar su propia contribución",
@@ -2946,7 +3017,7 @@ class MockCurationAPI implements ICurationAPI {
     ).length
     detail.proposal.approvals_count = approvalsCount
 
-    if (approvalsCount >= 3 && detail.proposal.state === "DRAFT") {
+    if (approvalsCount >= 3 && detail.proposal.state === "PROPOSED") {
       detail.proposal.state = "APPROVED"
       this.syncSenseStateInWords(senseId, "APPROVED", detail)
     }

@@ -8,7 +8,7 @@ import { REGIONS } from "@/data/regions"
 import type { SenseQuorumItem } from "@bindings/palabrario/pkg/models/index.js"
 
 type EditorTab = "queue" | "proposals" | "propose"
-type ProposalStateFilter = "" | "DRAFT" | "APPROVED" | "HIDDEN"
+type ProposalStateFilter = "" | "DRAFT" | "PROPOSED" | "APPROVED" | "HIDDEN"
 
 interface TabMeta {
   id: EditorTab
@@ -50,7 +50,9 @@ function formatRegionName(code?: string | null, fallbackName?: string | null): s
 function formatStateLabel(state: string): string {
   switch (state) {
     case "DRAFT":
-      return "Draft"
+      return "Draft (Private)"
+    case "PROPOSED":
+      return "Proposed"
     case "APPROVED":
       return "Approved"
     case "HIDDEN":
@@ -192,6 +194,7 @@ const currentTab = computed(
 const stateFilterOptions: Array<{ value: ProposalStateFilter; label: string }> = [
   { value: "", label: "All" },
   { value: "DRAFT", label: "Draft" },
+  { value: "PROPOSED", label: "Proposed" },
   { value: "APPROVED", label: "Approved" },
   { value: "HIDDEN", label: "Hidden" },
 ]

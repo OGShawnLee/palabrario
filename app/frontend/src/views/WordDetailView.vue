@@ -10,10 +10,14 @@ import { AccountRole, type WordDetail } from "@bindings/palabrario/pkg/models/in
 const route = useRoute()
 const { currentUser } = useAuth()
 
-const canEdit = computed(
+const canEditWord = computed(
   () =>
     currentUser.value?.role === AccountRole.RoleEditor ||
     currentUser.value?.role === AccountRole.RoleAdmin,
+)
+
+const canEditSenses = computed(
+  () => currentUser.value?.role === AccountRole.RoleAdmin,
 )
 
 const word = ref<WordDetail | null>(null)
@@ -62,7 +66,8 @@ onUnmounted(() => {
     <WordOfTheDayCard
       v-else
       :word="word"
-      :editable="canEdit"
+      :can-edit-word="canEditWord"
+      :can-edit-senses="canEditSenses"
       eyebrow="Dictionary Entry"
       heading-tag="h1"
       footer-link="dictionary"

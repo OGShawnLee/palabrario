@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { api } from "@/api"
+import EditSenseDialog from "@/components/dictionary/EditSenseDialog.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
 import FormField from "@/components/FormField.vue"
 import { useAuth } from "@/composables/useAuth"
@@ -37,6 +38,11 @@ const overrideReason = ref("")
 const isSubmittingOverride = ref(false)
 const overrideError = ref<string | null>(null)
 
+const isSubmittingLifecycle = ref(false)
+const lifecycleError = ref<string | null>(null)
+const confirmWithdrawOpen = ref(false)
+const isEditSenseOpen = ref(false)
+
 let latestRequest = 0
 
 function formatRegionName(code?: string | null, fallbackName?: string | null): string {
@@ -50,7 +56,9 @@ function formatRegionName(code?: string | null, fallbackName?: string | null): s
 function formatStateLabel(state: string): string {
   switch (state) {
     case "DRAFT":
-      return "Draft"
+      return "Draft (Private)"
+    case "PROPOSED":
+      return "Proposed"
     case "APPROVED":
       return "Approved"
     case "HIDDEN":
@@ -117,7 +125,7 @@ const requiresNotes = computed(
 
 const canSubmitVote = computed(() => {
   if (!detail.value || isOwnProposal.value || isSubmittingVote.value) return false
-  if (detail.value.proposal.state !== "DRAFT") return false
+  if (detail.value.proposal.state !== "PROPOSED") return false
   if (requiresNotes.value && feedbackNotes.value.trim().length === 0) return false
   return true
 })
@@ -134,6 +142,8 @@ async function loadProposal() {
   loadError.value = null
   voteError.value = null
   overrideError.value = null
+  lifecycleError.value = null
+  confirmWithdrawOpen.value = false
 
   try {
     const result = await api.curation.getProposalDetail(props.senseId)
@@ -213,6 +223,61 @@ async function submitOverride() {
     isSubmittingOverride.value = false
   }
 }
+
+async function handleSubmitForReview() {
+  if (!detail.value || isSubmittingLifecycle.value) return
+  lifecycleError.value = null
+  isSubmittingLifecycle.value = true
+  try {
+    detail.value = await api.curation.submitProposal(detail.value.proposal.id_sense)
+    emit("updated")
+  } catch (err) {
+    lifecycleError.value =
+      err instanceof Error && err.message ? err.message : "Unable to submit draft for review."
+  } finally {
+    isSubmittingLifecycle.value = false
+  }
+}
+
+async function handlePublishDirectly() {
+  if (!detail.value || !isAdmin.value || isSubmittingLifecycle.value) return
+  lifecycleError.value = null
+  isSubmittingLifecycle.value = true
+  try {
+    await api.curation.adminOverrideState(detail.value.proposal.id_sense, {
+      state: "APPROVED",
+      reason: null,
+    })
+    await loadProposal()
+    emit("updated")
+  } catch (err) {
+    lifecycleError.value =
+      err instanceof Error && err.message ? err.message : "Unable to publish draft."
+  } finally {
+    isSubmittingLifecycle.value = false
+  }
+}
+
+async function handleWithdrawToDraft() {
+  if (!detail.value || isSubmittingLifecycle.value) return
+  lifecycleError.value = null
+  isSubmittingLifecycle.value = true
+  try {
+    detail.value = await api.curation.withdrawProposal(detail.value.proposal.id_sense)
+    confirmWithdrawOpen.value = false
+    emit("updated")
+  } catch (err) {
+    lifecycleError.value =
+      err instanceof Error && err.message ? err.message : "Unable to withdraw proposal."
+  } finally {
+    isSubmittingLifecycle.value = false
+  }
+}
+
+async function handleEditSaved() {
+  await loadProposal()
+  emit("updated")
+}
 </script>
 
 <template>
@@ -254,7 +319,10 @@ async function submitOverride() {
               <span class="badge-side">{{ formatStateLabel(detail.proposal.state) }}</span>
             </div>
 
-            <div class="flex flex-col items-start sm:items-end gap-1.5 min-w-36">
+            <div
+              v-if="detail.proposal.state !== 'DRAFT'"
+              class="flex flex-col items-start sm:items-end gap-1.5 min-w-36"
+            >
               <span class="text-xs font-bold text-main tabular-nums">
                 Quorum {{ detail.proposal.approvals_count }} / {{ requiredQuorum }}
               </span>
@@ -367,15 +435,121 @@ async function submitOverride() {
         </ul>
       </section>
 
+      <!-- Author actions on private DRAFT -->
       <section
-        v-if="isOwnProposal"
+        v-if="detail.proposal.state === 'DRAFT' && isOwnProposal"
+        class="border border-light bg-white p-4 flex flex-col gap-3 rounded-none"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="section-label !mb-0">Draft actions</h4>
+            <p class="text-xs text-dull">
+              This draft is strictly private until you submit it for peer review.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              class="button-side button--small cursor-pointer"
+              :disabled="isSubmittingLifecycle"
+              @click="isEditSenseOpen = true"
+            >
+              Edit Draft
+            </button>
+            <button
+              type="button"
+              class="button-main button--small cursor-pointer"
+              :disabled="isSubmittingLifecycle"
+              @click="handleSubmitForReview"
+            >
+              {{ isSubmittingLifecycle ? "Submitting..." : "Submit for Review" }}
+            </button>
+            <button
+              v-if="isAdmin"
+              type="button"
+              class="button-side button--small cursor-pointer"
+              :disabled="isSubmittingLifecycle"
+              @click="handlePublishDirectly"
+            >
+              Publish Directly
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="lifecycleError"
+          role="alert"
+          class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main"
+        >
+          {{ lifecycleError }}
+        </div>
+      </section>
+
+      <!-- Author actions on PROPOSED (Withdraw to Draft) -->
+      <section
+        v-else-if="detail.proposal.state === 'PROPOSED' && isOwnProposal"
+        class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-side">
+            You cannot vote on your own proposal. Withdraw it to draft if you need to revise it.
+          </p>
+          <button
+            v-if="!confirmWithdrawOpen"
+            type="button"
+            class="button-side button--small bg-white cursor-pointer shrink-0"
+            :disabled="isSubmittingLifecycle"
+            @click="confirmWithdrawOpen = true"
+          >
+            Withdraw to Draft
+          </button>
+        </div>
+
+        <div
+          v-if="confirmWithdrawOpen"
+          class="border border-main bg-white p-3 flex flex-col gap-3"
+        >
+          <p class="text-xs text-side">
+            Withdrawing resets prior peer approvals (0 / {{ requiredQuorum }}) so reviewers always
+            approve the revised text. Existing feedback notes stay visible for reference.
+          </p>
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              class="button-side button--small cursor-pointer"
+              :disabled="isSubmittingLifecycle"
+              @click="confirmWithdrawOpen = false"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="button-main button--small cursor-pointer"
+              :disabled="isSubmittingLifecycle"
+              @click="handleWithdrawToDraft"
+            >
+              {{ isSubmittingLifecycle ? "Withdrawing..." : "Confirm Withdraw" }}
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="lifecycleError"
+          role="alert"
+          class="border border-main bg-white px-4 py-3 text-sm font-medium text-main"
+        >
+          {{ lifecycleError }}
+        </div>
+      </section>
+
+      <section
+        v-else-if="isOwnProposal"
         class="border border-light bg-ground p-4 text-sm text-side"
       >
         You cannot vote on your own proposal.
       </section>
 
       <section
-        v-else-if="detail.proposal.state === 'DRAFT'"
+        v-else-if="detail.proposal.state === 'PROPOSED'"
         class="border border-light bg-white p-4 flex flex-col gap-4"
       >
         <h4 class="section-label !mb-0">Cast editorial vote</h4>
@@ -436,12 +610,21 @@ async function submitOverride() {
       </section>
 
       <section
-        v-if="isAdmin"
+        v-if="isAdmin && detail.proposal.state !== 'DRAFT'"
         class="border border-light bg-ground p-4 flex flex-col gap-4"
       >
-        <div class="flex items-center justify-between gap-2">
-          <h4 class="section-label !mb-0">Admin override</h4>
-          <span class="text-xs text-dull">Direct state transition</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="section-label !mb-0">Admin override</h4>
+            <span class="text-xs text-dull">Direct state transition &amp; editing</span>
+          </div>
+          <button
+            type="button"
+            class="button-side button--small bg-white cursor-pointer"
+            @click="isEditSenseOpen = true"
+          >
+            {{ detail.proposal.state === 'PROPOSED' ? 'Edit Proposal' : 'Edit Entry' }}
+          </button>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -496,6 +679,16 @@ async function submitOverride() {
       </section>
     </div>
   </AppDialog>
+
+  <EditSenseDialog
+    v-if="detail"
+    v-model:open="isEditSenseOpen"
+    :word-id="detail.proposal.id_word"
+    mode="edit"
+    :proposal="detail"
+    :allow-delete="false"
+    @saved="handleEditSaved"
+  />
 </template>
 
 <style scoped>

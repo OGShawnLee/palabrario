@@ -42,6 +42,18 @@ export class HTTPCurationAdapter implements ICurationAPI {
     }
   }
 
+  async submitProposal(senseId: number): Promise<SenseQuorumDetail> {
+    return requestJSON<SenseQuorumDetail>(`/api/v1/curation/senses/${senseId}/submit`, {
+      method: "POST",
+    })
+  }
+
+  async withdrawProposal(senseId: number): Promise<SenseQuorumDetail> {
+    return requestJSON<SenseQuorumDetail>(`/api/v1/curation/senses/${senseId}/withdraw`, {
+      method: "POST",
+    })
+  }
+
   async submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail> {
     return requestJSON<SenseQuorumDetail>(`/api/v1/curation/senses/${senseId}/vote`, {
       method: "POST",

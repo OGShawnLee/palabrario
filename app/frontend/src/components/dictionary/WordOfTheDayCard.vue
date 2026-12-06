@@ -25,14 +25,21 @@ const props = withDefaults(
     headingTag?: "h1" | "h2"
     footerLink?: "entry" | "dictionary"
     editable?: boolean
+    canEditWord?: boolean
+    canEditSenses?: boolean
   }>(),
   {
     eyebrow: "Word of the Day",
     headingTag: "h2",
     footerLink: "entry",
     editable: false,
+    canEditWord: false,
+    canEditSenses: false,
   },
 )
+
+const effectiveCanEditWord = computed(() => props.canEditWord || props.editable)
+const effectiveCanEditSenses = computed(() => props.canEditSenses || props.editable)
 
 const emit = defineEmits<{
   updated: []
@@ -186,7 +193,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
     </div>
 
     <!-- Dialectal Senses Grid -->
-    <div v-if="editable" class="flex items-center justify-between gap-4 mb-6">
+    <div v-if="effectiveCanEditWord" class="flex items-center justify-between gap-4 mb-6">
       <div class="section-label !mb-0">Regional Senses</div>
       <button
         type="button"
@@ -250,7 +257,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
             Report Sense
           </button>
           <button
-            v-if="editable"
+            v-if="effectiveCanEditSenses"
             type="button"
             class="button-side button--small cursor-pointer"
             @click="handleOpenEditSense(sense)"
@@ -290,7 +297,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
         Report Word
       </button>
       <button
-        v-if="editable"
+        v-if="effectiveCanEditWord"
         type="button"
         class="button-side cursor-pointer"
         @click="handleOpenEditWord"

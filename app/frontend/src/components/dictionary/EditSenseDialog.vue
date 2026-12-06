@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { Search, Upload } from "lucide-vue-next"
 import { api } from "@/api"
 import FormField from "@/components/FormField.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
-import type {
-  CreateSenseRequest,
-  Example,
-  Region,
-  SenseDetail,
-  UpdateSenseRequest,
+import { useAuth } from "@/composables/useAuth"
+import {
+  AccountRole,
+  type CreateSenseRequest,
+  type Example,
+  type Region,
+  type SemanticConcept,
+  type SenseDetail,
+  type SenseQuorumDetail,
+  type UpdateSenseRequest,
 } from "@bindings/palabrario/pkg/models/index.js"
 
 const CEFR_OPTIONS = ["A1", "A2", "B1", "B2", "C1", "C2", "NATIVO"] as const
@@ -35,17 +40,71 @@ const props = withDefaults(
     wordId: number
     mode: "edit" | "create"
     sense?: SenseDetail | null
+    proposal?: SenseQuorumDetail | null
     totalSenses?: number
+    allowDelete?: boolean
   }>(),
   {
     sense: null,
+    proposal: null,
     totalSenses: 1,
+    allowDelete: true,
   },
 )
 
 const emit = defineEmits<{
   saved: []
 }>()
+
+const { currentUser } = useAuth()
+const isAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
+
+const effectiveSense = computed<{
+  id_sense: number
+  region_code: string
+  short_definition: string
+  definition: string
+  cultural_note: string | null
+  image_url: string | null
+  cefr_level: string
+  usage_frequency: string
+  is_primary: boolean
+  is_taboo_or_vulgar: boolean
+  examples: Example[]
+} | null>(() => {
+  if (props.sense) {
+    return {
+      id_sense: props.sense.id_sense,
+      region_code: props.sense.region_code ?? "",
+      short_definition: props.sense.short_definition ?? "",
+      definition: props.sense.definition ?? "",
+      cultural_note: props.sense.cultural_note ?? null,
+      image_url: props.sense.image_url ?? null,
+      cefr_level: props.sense.cefr_level || "B1",
+      usage_frequency: props.sense.usage_frequency || "COMMON",
+      is_primary: Boolean(props.sense.is_primary),
+      is_taboo_or_vulgar: Boolean(props.sense.is_taboo_or_vulgar),
+      examples: props.sense.examples ?? [],
+    }
+  }
+  if (props.proposal) {
+    const p = props.proposal.proposal
+    return {
+      id_sense: p.id_sense,
+      region_code: p.region_code ?? "",
+      short_definition: p.short_definition ?? "",
+      definition: p.definition ?? "",
+      cultural_note: p.cultural_note ?? null,
+      image_url: p.image_url ?? null,
+      cefr_level: p.cefr_level || "B1",
+      usage_frequency: p.usage_frequency || "COMMON",
+      is_primary: false,
+      is_taboo_or_vulgar: Boolean(p.is_taboo_or_vulgar),
+      examples: props.proposal.examples ?? [],
+    }
+  }
+  return null
+})
 
 const regionCode = ref("")
 const shortDefinition = ref("")
@@ -55,6 +114,22 @@ const cefrLevel = ref("B1")
 const usageFrequency = ref("COMMON")
 const isPrimary = ref(false)
 const isTabooOrVulgar = ref(false)
+const imageUrl = ref("")
+const isUploadingImage = ref(false)
+const mediaError = ref<string | null>(null)
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+// Semantic concepts (heteronyms) state
+const concepts = ref<SemanticConcept[]>([])
+const conceptSearch = ref("")
+const selectedConceptIds = ref<number[]>([])
+const isLoadingConcepts = ref(false)
+const isMutatingConcept = ref(false)
+const conceptError = ref<string | null>(null)
+const showNewConceptForm = ref(false)
+const newConceptKey = ref("")
+const newConceptDesc = ref("")
+const isCreatingConcept = ref(false)
 
 // Initial example fields (create mode)
 const initialExampleSentence = ref("")
@@ -85,28 +160,39 @@ const dialogDescription = computed(() =>
     ? "Add a regional meaning, CEFR level, and optional usage example to this entry."
     : "Update this regional sense, manage its examples, or remove it from the entry.",
 )
-const canDeleteSense = computed(() => (props.totalSenses ?? 1) > 1)
+const canDeleteSense = computed(
+  () => props.allowDelete && (props.totalSenses ?? 1) > 1,
+)
 
 function syncForm() {
   submitError.value = null
   exampleError.value = null
   deleteError.value = null
+  mediaError.value = null
+  conceptError.value = null
   confirmDeleteOpen.value = false
+  showNewConceptForm.value = false
+  newConceptKey.value = ""
+  newConceptDesc.value = ""
+  conceptSearch.value = ""
+  selectedConceptIds.value = []
   newExampleSentence.value = ""
   newExampleSource.value = ""
   initialExampleSentence.value = ""
   initialExampleSource.value = ""
 
-  if (props.mode === "edit" && props.sense) {
-    regionCode.value = props.sense.region_code ?? ""
-    shortDefinition.value = props.sense.short_definition ?? ""
-    definition.value = props.sense.definition ?? ""
-    culturalNote.value = props.sense.cultural_note ?? ""
-    cefrLevel.value = props.sense.cefr_level || "B1"
-    usageFrequency.value = props.sense.usage_frequency || "COMMON"
-    isPrimary.value = Boolean(props.sense.is_primary)
-    isTabooOrVulgar.value = Boolean(props.sense.is_taboo_or_vulgar)
-    localExamples.value = (props.sense.examples ?? []).map((ex: Example) => ({
+  const current = effectiveSense.value
+  if (props.mode === "edit" && current) {
+    regionCode.value = current.region_code
+    shortDefinition.value = current.short_definition
+    definition.value = current.definition
+    culturalNote.value = current.cultural_note ?? ""
+    imageUrl.value = current.image_url ?? ""
+    cefrLevel.value = current.cefr_level
+    usageFrequency.value = current.usage_frequency
+    isPrimary.value = current.is_primary
+    isTabooOrVulgar.value = current.is_taboo_or_vulgar
+    localExamples.value = current.examples.map((ex: Example) => ({
       id_example: ex.id_example,
       sentence: ex.sentence,
       source: ex.source ?? "",
@@ -117,11 +203,123 @@ function syncForm() {
     shortDefinition.value = ""
     definition.value = ""
     culturalNote.value = ""
+    imageUrl.value = ""
     cefrLevel.value = "B1"
     usageFrequency.value = "COMMON"
     isPrimary.value = false
     isTabooOrVulgar.value = false
     localExamples.value = []
+  }
+}
+
+async function loadConcepts(query = "") {
+  isLoadingConcepts.value = true
+  conceptError.value = null
+  try {
+    concepts.value = (await api.dictionary.listConcepts(query.trim())) ?? []
+  } catch (err) {
+    conceptError.value =
+      err instanceof Error && err.message ? err.message : "Unable to load semantic concepts."
+  } finally {
+    isLoadingConcepts.value = false
+  }
+}
+
+async function handleToggleConcept(conceptId: number) {
+  if (props.mode === "create") {
+    if (selectedConceptIds.value.includes(conceptId)) {
+      selectedConceptIds.value = selectedConceptIds.value.filter((id) => id !== conceptId)
+    } else {
+      selectedConceptIds.value = [...selectedConceptIds.value, conceptId]
+    }
+    return
+  }
+
+  const current = effectiveSense.value
+  if (!current || isMutatingConcept.value) return
+  isMutatingConcept.value = true
+  conceptError.value = null
+  const isLinked = selectedConceptIds.value.includes(conceptId)
+  try {
+    if (isLinked) {
+      await api.dictionary.unlinkSenseFromConcept(current.id_sense, conceptId)
+      selectedConceptIds.value = selectedConceptIds.value.filter((id) => id !== conceptId)
+    } else {
+      await api.dictionary.linkSenseToConcept(current.id_sense, conceptId)
+      selectedConceptIds.value = [...selectedConceptIds.value, conceptId]
+    }
+    emit("saved")
+  } catch (err) {
+    conceptError.value =
+      err instanceof Error && err.message ? err.message : "Unable to update concept link."
+  } finally {
+    isMutatingConcept.value = false
+  }
+}
+
+async function handleCreateConcept() {
+  if (isCreatingConcept.value) return
+  const key = newConceptKey.value.trim()
+  const desc = newConceptDesc.value.trim()
+  if (!key || !desc) {
+    conceptError.value = "Concept key and description are required."
+    return
+  }
+  isCreatingConcept.value = true
+  conceptError.value = null
+  try {
+    const created = await api.dictionary.createConcept({
+      concept_key: key,
+      universal_description: desc,
+    })
+    concepts.value = [created, ...concepts.value]
+    newConceptKey.value = ""
+    newConceptDesc.value = ""
+    showNewConceptForm.value = false
+    if (props.mode === "create") {
+      selectedConceptIds.value = [...selectedConceptIds.value, created.id_concept]
+    } else if (effectiveSense.value) {
+      await api.dictionary.linkSenseToConcept(effectiveSense.value.id_sense, created.id_concept)
+      selectedConceptIds.value = [...selectedConceptIds.value, created.id_concept]
+      emit("saved")
+    }
+  } catch (err) {
+    conceptError.value =
+      err instanceof Error && err.message ? err.message : "Unable to create semantic concept."
+  } finally {
+    isCreatingConcept.value = false
+  }
+}
+
+async function handleImageUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+
+  mediaError.value = null
+  if (file.size === 0) {
+    mediaError.value = "Selected image is empty."
+    input.value = ""
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    mediaError.value = "Image must be 5 MB or smaller."
+    input.value = ""
+    return
+  }
+
+  isUploadingImage.value = true
+  try {
+    const buffer = await file.arrayBuffer()
+    const bytes = Array.from(new Uint8Array(buffer))
+    const uploaded = await api.media.uploadImage("sense", file.name, bytes)
+    imageUrl.value = uploaded.url
+  } catch (err) {
+    mediaError.value =
+      err instanceof Error && err.message ? err.message : "Unable to upload image."
+  } finally {
+    input.value = ""
+    isUploadingImage.value = false
   }
 }
 
@@ -141,17 +339,18 @@ async function ensureRegionsLoaded() {
 }
 
 watch(
-  () => [open.value, props.mode, props.sense?.id_sense] as const,
+  () => [open.value, props.mode, effectiveSense.value?.id_sense] as const,
   ([isOpen]) => {
     if (isOpen) {
       syncForm()
       void ensureRegionsLoaded()
+      void loadConcepts()
     }
   },
   { immediate: true },
 )
 
-async function handleSubmit() {
+async function handleSubmit(submitForReview = true) {
   if (isSaving.value) return
 
   const trimmedRegion = regionCode.value.trim()
@@ -190,10 +389,14 @@ async function handleSubmit() {
         short_definition: trimmedShort,
         definition: trimmedDef,
         cultural_note: culturalNote.value.trim() || null,
+        image_url: imageUrl.value.trim() || null,
         cefr_level: cefrLevel.value,
         usage_frequency: usageFrequency.value,
         is_primary: isPrimary.value,
         is_taboo_or_vulgar: isTabooOrVulgar.value,
+        concept_ids:
+          selectedConceptIds.value.length > 0 ? [...selectedConceptIds.value] : undefined,
+        submit_for_review: submitForReview,
         examples:
           trimmedExample.length >= 5
             ? [
@@ -218,7 +421,8 @@ async function handleSubmit() {
     return
   }
 
-  if (!props.sense) return
+  const current = effectiveSense.value
+  if (!current) return
   isSaving.value = true
   submitError.value = null
   try {
@@ -227,12 +431,13 @@ async function handleSubmit() {
       short_definition: trimmedShort,
       definition: trimmedDef,
       cultural_note: culturalNote.value.trim() || null,
+      image_url: imageUrl.value.trim() || null,
       cefr_level: cefrLevel.value,
       usage_frequency: usageFrequency.value,
       is_primary: isPrimary.value,
       is_taboo_or_vulgar: isTabooOrVulgar.value,
     }
-    await api.dictionary.updateSense(props.sense.id_sense, payload)
+    await api.dictionary.updateSense(current.id_sense, payload)
     emit("saved")
     open.value = false
   } catch (err) {
@@ -294,7 +499,8 @@ async function handleRemoveExample(row: EditableExampleRow) {
 }
 
 async function handleAddExample() {
-  if (!props.sense || isAddingExample.value) return
+  const current = effectiveSense.value
+  if (!current || isAddingExample.value) return
   const trimmedSentence = newExampleSentence.value.trim()
   if (trimmedSentence.length < 5) {
     exampleError.value = "Example sentence must be at least 5 characters."
@@ -304,7 +510,7 @@ async function handleAddExample() {
   isAddingExample.value = true
   exampleError.value = null
   try {
-    const created = await api.dictionary.createExample(props.sense.id_sense, {
+    const created = await api.dictionary.createExample(current.id_sense, {
       sentence: trimmedSentence,
       source: newExampleSource.value.trim() || null,
     })
@@ -328,11 +534,12 @@ async function handleAddExample() {
 }
 
 async function handleConfirmDeleteSense() {
-  if (!props.sense || isDeletingSense.value || !canDeleteSense.value) return
+  const current = effectiveSense.value
+  if (!current || isDeletingSense.value || !canDeleteSense.value) return
   isDeletingSense.value = true
   deleteError.value = null
   try {
-    await api.dictionary.deleteSense(props.sense.id_sense)
+    await api.dictionary.deleteSense(current.id_sense)
     emit("saved")
     open.value = false
   } catch (err) {
@@ -354,7 +561,7 @@ async function handleConfirmDeleteSense() {
     size="lg"
   >
     <div class="flex flex-col gap-6">
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="handleSubmit">
+      <form class="flex flex-col gap-4" novalidate @submit.prevent="handleSubmit(true)">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <FormField id="sense-region" label="Region">
             <select
@@ -455,6 +662,142 @@ async function handleConfirmDeleteSense() {
           </label>
         </div>
 
+        <!-- Sense image -->
+        <div class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-bold text-main">Sense image</span>
+            <button
+              v-if="imageUrl"
+              type="button"
+              class="text-xs font-bold text-main underline bg-transparent cursor-pointer"
+              :disabled="isSaving || isUploadingImage"
+              @click="imageUrl = ''"
+            >
+              Remove Image
+            </button>
+          </div>
+          <img
+            v-if="imageUrl"
+            :src="imageUrl"
+            alt="Sense preview"
+            class="max-h-36 w-auto border border-light object-cover rounded-none"
+          />
+          <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
+            <Upload class="size-4" />
+            <span>
+              {{
+                isUploadingImage
+                  ? "Uploading..."
+                  : imageUrl
+                    ? "Replace Image"
+                    : "Upload Image"
+              }}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              class="sr-only"
+              :disabled="isSaving || isUploadingImage"
+              @change="handleImageUpload"
+            />
+          </label>
+          <p v-if="mediaError" role="alert" class="text-xs font-medium text-main">
+            {{ mediaError }}
+          </p>
+        </div>
+
+        <!-- Semantic concepts (heteronyms) -->
+        <section class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p class="text-sm font-bold text-main">Semantic concepts (heteronyms)</p>
+              <p class="text-xs text-dull">
+                Link or unlink universal concepts to connect regional equivalents.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="button-side button--small bg-white cursor-pointer"
+              @click="showNewConceptForm = !showNewConceptForm"
+            >
+              {{ showNewConceptForm ? "Cancel new concept" : "+ New concept" }}
+            </button>
+          </div>
+
+          <div v-if="showNewConceptForm" class="border border-light bg-white p-3 flex flex-col gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                v-model="newConceptKey"
+                type="text"
+                class="field !h-10 text-sm w-full bg-white"
+                placeholder="Concept key (e.g. street_market)"
+                :disabled="isCreatingConcept"
+              />
+              <input
+                v-model="newConceptDesc"
+                type="text"
+                class="field !h-10 text-sm w-full bg-white"
+                placeholder="Universal description"
+                :disabled="isCreatingConcept"
+              />
+            </div>
+            <div class="flex justify-end">
+              <button
+                type="button"
+                class="button-main button--small cursor-pointer"
+                :disabled="isCreatingConcept"
+                @click="handleCreateConcept"
+              >
+                {{ isCreatingConcept ? "Creating..." : "Create & Link" }}
+              </button>
+            </div>
+          </div>
+
+          <div class="flex gap-2">
+            <input
+              v-model="conceptSearch"
+              type="text"
+              class="field !h-10 text-sm w-full bg-white"
+              placeholder="Search concepts..."
+              @keyup.enter.prevent="loadConcepts(conceptSearch)"
+            />
+            <button
+              type="button"
+              class="button-side button--small bg-white inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              :disabled="isLoadingConcepts"
+              @click="loadConcepts(conceptSearch)"
+            >
+              <Search class="size-3.5" />
+              <span>Search</span>
+            </button>
+          </div>
+
+          <p v-if="conceptError" role="alert" class="text-xs font-medium text-main">
+            {{ conceptError }}
+          </p>
+
+          <div v-if="concepts.length > 0" class="flex flex-wrap gap-2">
+            <button
+              v-for="c in concepts"
+              :key="c.id_concept"
+              type="button"
+              class="px-2.5 py-1 text-xs border rounded-none cursor-pointer transition-colors"
+              :class="
+                selectedConceptIds.includes(c.id_concept)
+                  ? 'border-main bg-main text-white font-bold'
+                  : 'border-light bg-white text-main hover:border-main'
+              "
+              :disabled="isMutatingConcept"
+              @click="handleToggleConcept(c.id_concept)"
+            >
+              {{ c.concept_key }}
+            </button>
+          </div>
+          <p v-else-if="!isLoadingConcepts" class="text-xs text-dull">
+            No semantic concepts found.
+          </p>
+        </section>
+
         <!-- Optional initial example in create mode -->
         <div
           v-if="mode === 'create'"
@@ -489,7 +832,7 @@ async function handleConfirmDeleteSense() {
           {{ submitError }}
         </div>
 
-        <div class="flex items-center justify-end gap-3 pt-2 border-t border-light">
+        <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-light">
           <button
             type="button"
             class="button-side button--small cursor-pointer"
@@ -499,17 +842,34 @@ async function handleConfirmDeleteSense() {
             Cancel
           </button>
           <button
+            v-if="mode === 'create'"
+            type="button"
+            class="button-side button--small cursor-pointer"
+            :disabled="isSaving"
+            @click="handleSubmit(false)"
+          >
+            Save as Draft
+          </button>
+          <button
             type="submit"
             class="button-main button--small cursor-pointer"
             :disabled="isSaving"
           >
-            {{ isSaving ? "Saving..." : mode === "create" ? "Create Sense" : "Save Sense" }}
+            {{
+              isSaving
+                ? "Saving..."
+                : mode === "create"
+                  ? isAdmin
+                    ? "Publish Sense"
+                    : "Submit Proposal"
+                  : "Save Sense"
+            }}
           </button>
         </div>
       </form>
 
       <!-- Inline Examples management (edit mode) -->
-      <section v-if="mode === 'edit' && sense" class="border-t border-light pt-5 flex flex-col gap-4">
+      <section v-if="mode === 'edit' && effectiveSense" class="border-t border-light pt-5 flex flex-col gap-4">
         <p class="section-label !mb-0">Examples</p>
 
         <div
@@ -597,7 +957,7 @@ async function handleConfirmDeleteSense() {
       </section>
 
       <!-- Delete Sense (edit mode) -->
-      <section v-if="mode === 'edit' && sense" class="border-t border-light pt-5 flex flex-col gap-3">
+      <section v-if="mode === 'edit' && effectiveSense && allowDelete" class="border-t border-light pt-5 flex flex-col gap-3">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex flex-col gap-0.5">
             <p class="text-sm font-bold text-main">Delete sense</p>

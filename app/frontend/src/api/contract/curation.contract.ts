@@ -13,6 +13,8 @@ export interface ICurationAPI {
   listPendingQueue(region?: string): Promise<SenseQuorumItem[]>
   listMyProposals(state?: string): Promise<SenseQuorumItem[]>
   getProposalDetail(senseId: number): Promise<SenseQuorumDetail | null>
+  submitProposal(senseId: number): Promise<SenseQuorumDetail>
+  withdrawProposal(senseId: number): Promise<SenseQuorumDetail>
   submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail>
   adminOverrideState(senseId: number, req: AdminOverrideStateRequest): Promise<SenseDetail>
   createReport(req: CreateReportRequest): Promise<ContentReport>

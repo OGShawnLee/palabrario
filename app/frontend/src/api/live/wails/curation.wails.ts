@@ -43,6 +43,22 @@ export class WailsCurationAdapter implements ICurationAPI {
     }
   }
 
+  async submitProposal(senseId: number): Promise<SenseQuorumDetail> {
+    const detail = await Wails.SubmitProposal(senseId)
+    if (!detail) {
+      throw new Error("Could not submit draft for review.")
+    }
+    return detail
+  }
+
+  async withdrawProposal(senseId: number): Promise<SenseQuorumDetail> {
+    const detail = await Wails.WithdrawProposal(senseId)
+    if (!detail) {
+      throw new Error("Could not withdraw proposal to draft.")
+    }
+    return detail
+  }
+
   async submitVote(senseId: number, req: SubmitVoteRequest): Promise<SenseQuorumDetail> {
     const detail = await Wails.SubmitVote(senseId, req)
     if (!detail) {

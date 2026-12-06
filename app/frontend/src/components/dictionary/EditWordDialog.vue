@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { Upload } from "lucide-vue-next"
 import { api } from "@/api"
 import FormField from "@/components/FormField.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
@@ -43,6 +44,10 @@ const gender = ref<WordGender>(WordGender.GenderNeutral)
 const originRegionCode = ref("")
 const etymology = ref("")
 const friendlyBlurb = ref("")
+const imageUrl = ref("")
+const isUploadingImage = ref(false)
+const mediaError = ref<string | null>(null)
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 const regions = ref<Region[]>([])
 const isLoadingRegions = ref(false)
@@ -67,7 +72,41 @@ function syncFormFromWord() {
   originRegionCode.value = props.word.origin_region?.code ?? ""
   etymology.value = props.word.etymology ?? ""
   friendlyBlurb.value = props.word.friendly_blurb ?? ""
+  imageUrl.value = props.word.image_url ?? ""
+  mediaError.value = null
   submitError.value = null
+}
+
+async function handleImageUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+
+  mediaError.value = null
+  if (file.size === 0) {
+    mediaError.value = "Selected image is empty."
+    input.value = ""
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    mediaError.value = "Image must be 5 MB or smaller."
+    input.value = ""
+    return
+  }
+
+  isUploadingImage.value = true
+  try {
+    const buffer = await file.arrayBuffer()
+    const bytes = Array.from(new Uint8Array(buffer))
+    const uploaded = await api.media.uploadImage("word", file.name, bytes)
+    imageUrl.value = uploaded.url
+  } catch (err) {
+    mediaError.value =
+      err instanceof Error && err.message ? err.message : "Unable to upload image."
+  } finally {
+    input.value = ""
+    isUploadingImage.value = false
+  }
 }
 
 async function ensureRegionsLoaded() {
@@ -118,6 +157,7 @@ async function handleSubmit() {
       origin_region_code: originRegionCode.value.trim() || null,
       etymology: trimmedEtymology || null,
       friendly_blurb: trimmedBlurb || null,
+      image_url: imageUrl.value.trim() || null,
     }
     const updated = await api.dictionary.updateWord(props.word.id_word, payload)
     emit("saved", updated)
@@ -215,6 +255,53 @@ async function handleSubmit() {
           :disabled="isSaving"
         />
       </FormField>
+
+      <div class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-bold text-main">Word image</span>
+          <button
+            v-if="imageUrl"
+            type="button"
+            class="text-xs font-bold text-main underline bg-transparent cursor-pointer"
+            :disabled="isSaving || isUploadingImage"
+            @click="imageUrl = ''"
+          >
+            Remove Image
+          </button>
+        </div>
+        <img
+          v-if="imageUrl"
+          :src="imageUrl"
+          alt="Word preview"
+          class="max-h-36 w-auto border border-light object-cover rounded-none"
+        />
+        <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
+          <Upload class="size-4" />
+          <span>
+            {{
+              isUploadingImage
+                ? "Uploading..."
+                : imageUrl
+                  ? "Replace Image"
+                  : "Upload Image"
+            }}
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            class="sr-only"
+            :disabled="isSaving || isUploadingImage"
+            @change="handleImageUpload"
+          />
+        </label>
+        <p
+          v-if="mediaError"
+          role="alert"
+          class="text-xs font-medium text-main"
+        >
+          {{ mediaError }}
+        </p>
+      </div>
 
       <div
         v-if="submitError"

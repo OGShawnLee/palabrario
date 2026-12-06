@@ -3,13 +3,18 @@ import { computed, onMounted, reactive, ref } from "vue"
 import { Plus, Search, Trash2, Upload } from "lucide-vue-next"
 import { api } from "@/api"
 import FormField from "@/components/FormField.vue"
+import { useAuth } from "@/composables/useAuth"
 import { REGIONS } from "@/data/regions"
 import {
+  AccountRole,
   WordGender,
   type CreateExampleInput,
   type SemanticConcept,
   type WordSearchResult,
 } from "@bindings/palabrario/pkg/models/index.js"
+
+const { currentUser } = useAuth()
+const isAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
 
 const emit = defineEmits<{
   submitted: [message: string]
@@ -281,7 +286,7 @@ function resetForm() {
   submitError.value = null
 }
 
-async function submitProposal() {
+async function submitProposal(submitForReview = true) {
   if (!isStep1Valid.value || !isStep2Valid.value || isSubmitting.value) return
 
   submitError.value = null
@@ -306,6 +311,7 @@ async function submitProposal() {
     usage_frequency: senseForm.usage_frequency,
     concept_ids: selectedConceptIds.value.length > 0 ? [...selectedConceptIds.value] : undefined,
     examples: validExamples.length > 0 ? validExamples : undefined,
+    submit_for_review: submitForReview,
   }
 
   try {
@@ -327,7 +333,12 @@ async function submitProposal() {
       })
     }
     resetForm()
-    emit("submitted", `Proposal for "${submittedLemma}" submitted for quorum review.`)
+    const notice = !submitForReview
+      ? `Draft for "${submittedLemma}" saved privately.`
+      : isAdmin.value
+        ? `Entry for "${submittedLemma}" published directly.`
+        : `Proposal for "${submittedLemma}" submitted for quorum review.`
+    emit("submitted", notice)
   } catch (err) {
     submitError.value =
       err instanceof Error && err.message ? err.message : "Unable to submit proposal."
@@ -355,7 +366,7 @@ onMounted(() => {
       </li>
     </ol>
 
-    <form class="flex flex-col gap-6" @submit.prevent="submitProposal">
+    <form class="flex flex-col gap-6" @submit.prevent="submitProposal(true)">
       <!-- Step 1: Word & Region -->
       <template v-if="currentStep === 1">
         <div class="flex flex-col gap-2">
@@ -933,7 +944,7 @@ onMounted(() => {
           {{ submitError }}
         </div>
 
-        <div class="flex items-center justify-between pt-4 border-t border-light">
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-light">
           <button
             type="button"
             class="button-side"
@@ -942,13 +953,29 @@ onMounted(() => {
           >
             Back
           </button>
-          <button
-            type="submit"
-            class="button-main"
-            :disabled="isSubmitting"
-          >
-            {{ isSubmitting ? "Submitting proposal..." : "Submit Proposal" }}
-          </button>
+          <div class="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              class="button-side"
+              :disabled="isSubmitting"
+              @click="submitProposal(false)"
+            >
+              Save as Draft
+            </button>
+            <button
+              type="submit"
+              class="button-main"
+              :disabled="isSubmitting"
+            >
+              {{
+                isSubmitting
+                  ? "Submitting..."
+                  : isAdmin
+                    ? "Publish Entry"
+                    : "Submit Proposal"
+              }}
+            </button>
+          </div>
         </div>
       </template>
     </form>
