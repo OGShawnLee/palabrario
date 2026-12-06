@@ -19,14 +19,16 @@ Canonical inventory of routes in [`app/frontend/src/router/index.ts`](../app/fro
 | `/arena/room/:roomCode` | `arena-room` | `views/ArenaRoomView.vue` | `app` | `requiresAuth` | built | 045 |
 | `/arena/history` | `arena-history` | `views/ArenaHistoryView.vue` | `app` | `requiresAuth` | built | 017, 019, 033 |
 | `/u/:username` | `profile` | `views/ProfileView.vue` | `app` | Public | built | 026, 033, 041 |
-| `/studio` | `studio` | `views/StudioView.vue` | `app` | `requiresAuth` | built | 007, 033, 036–038 |
-| `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | `requiresAuth` | built | 037 |
+| `/studio` | `studio` | `views/StudioView.vue` | `app` | `requiresAuth` | built | 007, 033, 036–038, 092 |
+| `/studio/decks/:id` | `studio-deck-detail` | `views/studio/StudioDeckDetailView.vue` | `app` | `requiresAuth` | built | 037, 092 |
 | `/studio/collections/:id` | `studio-collection-detail` | `views/studio/StudioCollectionDetailView.vue` | `app` | `requiresAuth` | built | 038 |
+| `/studio/study` | `studio-study` | `views/studio/StudyRoundView.vue` | `app` | `requiresAuth` | built | 089–092 |
+| `/studio/mastery` | `studio-mastery` | `views/studio/StudioMasteryView.vue` | `app` | `requiresAuth` | built | 089–091, 093 |
 | `/editor` | `editor` | `views/EditorView.vue` | `app` | `requiresAuth` (`EDITOR`, `ADMIN`) | built | 048 |
 | `/admin` | `admin` | `views/AdminView.vue` | `app` | `requiresAuth` (`ADMIN`) | built | 049 |
 | `/settings` | `settings` | `views/SettingsView.vue` | `app` | `requiresAuth` | built | 007, 033, 050 |
 
-*Deferred routes (spaced-repetition redesign):* `/studio/study` (`039`), `/studio/mastery` (`040`).
+*All 21 routes are active (`039` and `040` were superseded by the polycentric deck game & milestone achievement redesign in `089`–`093`).*
 
 ## Shell & Layouts
 - **`App.vue`:** Conditionally mounts `WindowBar` only inside Wails desktop (`isWailsRuntime()`). On Capacitor/web runtimes, applies iOS safe-area top/bottom padding instead.

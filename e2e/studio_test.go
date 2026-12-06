@@ -224,3 +224,190 @@ func TestE2E_SavePublicDeckToStudio(t *testing.T) {
 		waitForBodyText(t, ctx, "Saved in Studio", defaultTimeout)
 	}
 }
+
+func TestE2E_SoloDeckGameRoundAndMasteryLedger(t *testing.T) {
+	ctx := newBrowserContext(t)
+	baseURL := getBaseURL()
+
+	signIn(t, ctx, baseURL, learnerEmail(), demoPassword())
+	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
+
+	// 1. Verify /studio shows Start Study Round and Mastery & XP links.
+	navigateHash(t, ctx, baseURL, "/studio")
+	waitForBodyText(t, ctx, "Personal Workspace", defaultTimeout)
+	waitForBodyText(t, ctx, "Start Study Round", defaultTimeout)
+	waitForBodyText(t, ctx, "Mastery & XP", defaultTimeout)
+
+	// 2. Open /decks -> deck detail -> Play Deck Round -> /studio/study?deckId=...
+	navigateHash(t, ctx, baseURL, "/decks")
+	waitForSelector(t, ctx, `a[href*="/decks/"]`, defaultTimeout)
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href*="/decks/"]`, chromedp.ByQuery),
+	); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("open deck detail failed: %v", err))
+	}
+	waitForURLContains(t, ctx, "/decks/", defaultTimeout)
+	waitForSelector(t, ctx, `a[href*="/studio/study"]`, defaultTimeout)
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href*="/studio/study"]`, chromedp.ByQuery),
+	); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("click Play Deck Round failed: %v", err))
+	}
+	waitForURLContains(t, ctx, "/studio/study?deckId=", defaultTimeout)
+	assertBreadcrumbRooted(t, ctx, "Studio")
+
+	// 3. Play through the entire round (up to 25 steps safely).
+	hintUsed := false
+	reachedDossier := false
+	for step := 0; step < 25; step++ {
+		var isDossier bool
+		if err := chromedp.Run(ctx,
+			chromedp.Evaluate(`(() => {
+				const text = document.body ? document.body.innerText : "";
+				return text.includes("Words in This Round") && text.includes("Best Chain");
+			})()`, &isDossier),
+		); err != nil {
+			failWithSnapshot(t, ctx, fmt.Sprintf("check round dossier failed: %v", err))
+		}
+		if isDossier {
+			reachedDossier = true
+			break
+		}
+
+		// Wait until either question stage or review reveal is ready.
+		var stage string
+		deadline := time.Now().Add(defaultTimeout)
+		for time.Now().Before(deadline) {
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(`(() => {
+					const text = document.body ? document.body.innerText : "";
+					if (text.includes("Words in This Round") && text.includes("Best Chain")) return "dossier";
+					if (Array.from(document.querySelectorAll("button")).some(b => !b.disabled && b.textContent && (b.textContent.includes("Continue") || b.textContent.includes("Finish Round")))) return "reveal";
+					if (document.querySelector("#study-typed-answer") || Array.from(document.querySelectorAll("button")).some(b => !b.disabled && b.querySelector(".binding") && b.querySelector(".binding").textContent.trim() === "1")) return "question";
+					return "";
+				})()`, &stage),
+			); err == nil && stage != "" {
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		if stage == "" {
+			failWithSnapshot(t, ctx, fmt.Sprintf("timed out waiting for round stage at step %d", step))
+		}
+		if stage == "dossier" {
+			reachedDossier = true
+			break
+		}
+
+		if stage == "question" {
+			if !hintUsed {
+				var clickedHint bool
+				_ = chromedp.Run(ctx,
+					chromedp.Evaluate(`(() => {
+						const btn = Array.from(document.querySelectorAll("button")).find(b => !b.disabled && b.textContent && b.textContent.includes("Show Hint"));
+						if (!btn) return false;
+						btn.click();
+						return true;
+					})()`, &clickedHint),
+				)
+				if clickedHint {
+					hintUsed = true
+				}
+			}
+
+			// Switch from typed input to 4 choices if typed input is active.
+			_ = chromedp.Run(ctx,
+				chromedp.Evaluate(`(() => {
+					if (!document.querySelector("#study-typed-answer")) return false;
+					const btn = Array.from(document.querySelectorAll("button")).find(b => !b.disabled && b.textContent && b.textContent.includes("Switch to 4 choices"));
+					if (!btn) return false;
+					btn.click();
+					return true;
+				})()`, nil),
+			)
+
+			// Click the first available option button (binding "1") or submit typed text as fallback.
+			var answered bool
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(`(() => {
+					const opt = Array.from(document.querySelectorAll("button")).find(b => !b.disabled && b.querySelector(".binding") && b.querySelector(".binding").textContent.trim() === "1");
+					if (opt) {
+						opt.click();
+						return true;
+					}
+					return false;
+				})()`, &answered),
+			); err != nil {
+				failWithSnapshot(t, ctx, fmt.Sprintf("select question option failed at step %d: %v", step, err))
+			}
+			if !answered {
+				setInputValue(t, ctx, "#study-typed-answer", "test")
+				clickButtonByText(t, ctx, "Submit Answer")
+			}
+
+			// Wait for review reveal CTA to appear.
+			waitForBodyText(t, ctx, "Correct answer", defaultTimeout)
+		}
+
+		// Click Continue or Finish Round & View Dossier.
+		if err := chromedp.Run(ctx,
+			chromedp.Evaluate(`(() => {
+				const btn = Array.from(document.querySelectorAll("button")).find(b => !b.disabled && b.textContent && (b.textContent.includes("Finish Round & View Dossier") || b.textContent.includes("Continue")));
+				if (!btn) throw new Error("Continue / Finish Round button not found");
+				btn.click();
+			})()`, nil),
+		); err != nil {
+			failWithSnapshot(t, ctx, fmt.Sprintf("advance round step %d failed: %v", step, err))
+		}
+	}
+
+	if !reachedDossier {
+		waitForBodyText(t, ctx, "Words in This Round", defaultTimeout)
+	}
+
+	// 4. Verify Round Dossier and inspect an achievement/milestone dialog.
+	waitForBodyText(t, ctx, "Accuracy", defaultTimeout)
+	waitForBodyText(t, ctx, "Best Chain", defaultTimeout)
+	waitForBodyText(t, ctx, "Words in This Round", defaultTimeout)
+
+	var inspectedOnDossier bool
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Inspect"));
+			if (!btn) return false;
+			btn.click();
+			return true;
+		})()`, &inspectedOnDossier),
+	); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("inspect achievement on dossier failed: %v", err))
+	}
+	if inspectedOnDossier {
+		waitForSelector(t, ctx, `[role="dialog"]`, defaultTimeout)
+		waitForBodyText(t, ctx, "Achievement Dossier", defaultTimeout)
+		waitForBodyText(t, ctx, "Times Earned", defaultTimeout)
+		waitForBodyText(t, ctx, "Milestones", defaultTimeout)
+		if err := chromedp.Run(ctx,
+			chromedp.Click(`[role="dialog"] button[aria-label="Close"]`, chromedp.ByQuery),
+		); err != nil {
+			failWithSnapshot(t, ctx, fmt.Sprintf("close Achievement Dossier dialog failed: %v", err))
+		}
+		waitForNotSelector(t, ctx, `[role="dialog"]`, defaultTimeout)
+	}
+
+	// 5. Navigate to /studio/mastery via Open Mastery & XP Ledger.
+	waitForSelector(t, ctx, `a[href*="/studio/mastery"]`, defaultTimeout)
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href*="/studio/mastery"]`, chromedp.ByQuery),
+	); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("click Open Mastery & XP Ledger failed: %v", err))
+	}
+	waitForURLContains(t, ctx, "/studio/mastery", defaultTimeout)
+	assertBreadcrumbRooted(t, ctx, "Studio")
+	waitForBodyText(t, ctx, "Achievements & Milestones", defaultTimeout)
+	waitForBodyText(t, ctx, "Auditable XP Ledger", defaultTimeout)
+
+	// Open an achievement card on /studio/mastery and confirm dialog renders Times Earned.
+	clickButtonByText(t, ctx, "Inspect milestones")
+	waitForSelector(t, ctx, `[role="dialog"]`, defaultTimeout)
+	waitForBodyText(t, ctx, "Times Earned", defaultTimeout)
+}

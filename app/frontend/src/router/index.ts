@@ -109,6 +109,30 @@ const router = createRouter({
           },
         },
         {
+          path: "studio/study",
+          name: "studio-study",
+          component: () => import("@/views/studio/StudyRoundView.vue"),
+          meta: {
+            requiresAuth: true,
+            breadcrumb: [
+              { label: "Studio", to: "/studio" },
+              { label: "Study Round" },
+            ],
+          },
+        },
+        {
+          path: "studio/mastery",
+          name: "studio-mastery",
+          component: () => import("@/views/studio/StudioMasteryView.vue"),
+          meta: {
+            requiresAuth: true,
+            breadcrumb: [
+              { label: "Studio", to: "/studio" },
+              { label: "Mastery & XP" },
+            ],
+          },
+        },
+        {
           path: "studio/decks/:id",
           name: "studio-deck-detail",
           component: () => import("@/views/studio/StudioDeckDetailView.vue"),

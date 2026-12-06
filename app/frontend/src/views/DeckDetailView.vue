@@ -363,6 +363,14 @@ function partOfSpeechFor(item: DeckItem): string | null {
           </button>
 
           <RouterLink
+            v-if="deck.item_count > 0"
+            :to="`/studio/study?deckId=${deck.id_deck}`"
+            class="button-side inline-flex items-center justify-center"
+          >
+            Play Deck Round →
+          </RouterLink>
+
+          <RouterLink
             v-if="isArenaReady"
             to="/arena"
             class="button-side inline-flex items-center justify-center"

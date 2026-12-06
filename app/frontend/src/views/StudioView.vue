@@ -194,8 +194,14 @@ function handleCollectionCreated(collection: Collection) {
       <p class="text-base text-side mt-3 max-w-2xl leading-relaxed">
         Manage your authored vocabulary decks, draft private study sets, and organize saved community collections.
       </p>
-      <div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-medium">
-        <RouterLink to="/decks" class="text-main underline-offset-4 hover:underline">
+      <div class="mt-7 flex flex-wrap items-center gap-3 text-sm font-medium">
+        <RouterLink to="/studio/study" class="button-main button--small">
+          Start Study Round →
+        </RouterLink>
+        <RouterLink to="/studio/mastery" class="button-side button--small">
+          Mastery & XP →
+        </RouterLink>
+        <RouterLink to="/decks" class="text-main underline-offset-4 hover:underline sm:ml-2">
           Browse Community Decks →
         </RouterLink>
         <RouterLink to="/collections" class="text-main underline-offset-4 hover:underline">

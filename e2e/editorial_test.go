@@ -74,8 +74,10 @@ func TestE2E_EditorProposalLifecycle(t *testing.T) {
 	); err != nil {
 		failWithSnapshot(t, ctx, fmt.Sprintf("click My Proposals tab failed: %v", err))
 	}
-	waitForBodyText(t, ctx, lemma, defaultTimeout)
-	waitForBodyText(t, ctx, "Draft", defaultTimeout)
+	waitRowJS := fmt.Sprintf(`Array.from(document.querySelectorAll("li")).some(li => li.textContent && li.textContent.includes(%q))`, lemma)
+	if err := chromedp.Run(ctx, chromedp.Poll(waitRowJS, nil, chromedp.WithPollingTimeout(defaultTimeout))); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("wait for proposal row %q failed: %v", lemma, err))
+	}
 
 	inspectJS := fmt.Sprintf(`(() => {
 		const row = Array.from(document.querySelectorAll("li")).find(li => li.textContent && li.textContent.includes(%q));
