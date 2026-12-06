@@ -365,12 +365,12 @@ func TestE2E_AdminOrRoleGuard(t *testing.T) {
 	navigateHash(t, ctx, baseURL, "/admin")
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
-	// 2. Admin visiting /admin renders Admin Console
+	// 2. Admin visiting /admin renders Governance Dossier
 	signOutDesktop(t, ctx)
 	signIn(t, ctx, baseURL, adminEmail(), demoPassword())
 	waitForURLContains(t, ctx, "/dictionary", defaultTimeout)
 
 	navigateHash(t, ctx, baseURL, "/admin")
 	waitForURLContains(t, ctx, "/admin", defaultTimeout)
-	waitForBodyText(t, ctx, "Admin Console", defaultTimeout)
+	waitForBodyText(t, ctx, "Governance Dossier", defaultTimeout)
 }

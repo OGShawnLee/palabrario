@@ -8,8 +8,18 @@ function isForcedMode(value: unknown): value is "wails" | "http" | "mock" {
 
 export function isWailsRuntime(): boolean {
   if (typeof window === "undefined") return false
-  const w = window as unknown as { wails?: unknown; _wails?: unknown }
-  return w.wails !== undefined || w._wails !== undefined
+  const w = window as unknown as {
+    chrome?: { webview?: { postMessage?: unknown } }
+    webkit?: { messageHandlers?: { external?: { postMessage?: unknown } } }
+    wails?: { invoke?: unknown }
+    _wails?: { environment?: { OS?: unknown } }
+  }
+  return (
+    typeof w.chrome?.webview?.postMessage === "function" ||
+    typeof w.webkit?.messageHandlers?.external?.postMessage === "function" ||
+    typeof w.wails?.invoke === "function" ||
+    typeof w._wails?.environment?.OS === "string"
+  )
 }
 
 export function isCapacitorRuntime(): boolean {

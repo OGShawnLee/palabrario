@@ -87,15 +87,12 @@ watch(roleFilter, () => {
   void loadUsers()
 })
 
-watch(
-  searchQuery,
-  () => {
-    if (searchTimeout) clearTimeout(searchTimeout)
-    searchTimeout = setTimeout(() => {
-      void loadUsers()
-    }, 200)
-  },
-)
+watch(searchQuery, () => {
+  if (searchTimeout) clearTimeout(searchTimeout)
+  searchTimeout = setTimeout(() => {
+    void loadUsers()
+  }, 200)
+})
 
 onBeforeUnmount(() => {
   if (searchTimeout) clearTimeout(searchTimeout)
@@ -157,11 +154,11 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-6">
     <div
       v-if="actionError"
       role="alert"
-      class="border border-main bg-white px-4 py-3 flex items-center justify-between gap-4"
+      class="border border-main bg-white px-4 py-3 flex items-center justify-between gap-4 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ actionError }}</p>
       <button
@@ -175,7 +172,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
 
     <div
       v-if="noticeMessage"
-      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4"
+      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ noticeMessage }}</p>
       <button
@@ -187,7 +184,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
       </button>
     </div>
 
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex flex-col gap-6">
       <input
         v-model="searchQuery"
         type="search"
@@ -196,13 +193,21 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
         placeholder="Search by name, username, or email..."
       />
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div
+        class="border-b border-light flex flex-wrap gap-6"
+        role="group"
+        aria-label="Filter users by role"
+      >
         <button
           v-for="option in roleFilterOptions"
           :key="option.value || 'all'"
           type="button"
-          class="button--small"
-          :class="roleFilter === option.value ? 'button-main' : 'button-side'"
+          class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
+          :class="
+            roleFilter === option.value
+              ? 'border-b-2 border-main font-bold text-main'
+              : 'border-b-2 border-transparent text-dull hover:text-main font-medium'
+          "
           :aria-pressed="roleFilter === option.value"
           @click="roleFilter = option.value"
         >
@@ -212,13 +217,13 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
     </div>
 
     <div v-if="isLoading" class="grid grid-cols-1 gap-3">
-      <div v-for="n in 3" :key="n" class="h-20 bg-light border border-light" />
+      <div v-for="n in 3" :key="n" class="h-24 bg-light border border-light rounded-none" />
     </div>
 
     <div
       v-else-if="errorMessage"
       role="alert"
-      class="border border-main bg-white p-4 flex flex-col gap-3"
+      class="border border-main bg-white p-6 flex flex-col gap-3 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ errorMessage }}</p>
       <button type="button" class="button-side button--small w-fit" @click="loadUsers">
@@ -228,7 +233,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
 
     <div
       v-else-if="users.length === 0"
-      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2"
+      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2 rounded-none"
     >
       <p class="text-base font-bold text-main">No users match your search.</p>
       <p class="text-sm text-dull">
@@ -236,13 +241,13 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
       </p>
     </div>
 
-    <ul v-else class="border border-light bg-white divide-y divide-light">
+    <ul v-else class="bg-white border border-light rounded-none divide-y divide-light">
       <li
         v-for="user in users"
         :key="user.id_user"
-        class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        class="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4"
       >
-        <div class="flex flex-col gap-1 min-w-0">
+        <div class="flex flex-col gap-1.5 min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-base font-bold text-main">{{ user.name }}</span>
             <span class="text-xs font-medium text-dull">@{{ user.user_name }}</span>
@@ -273,7 +278,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
 
           <button
             type="button"
-            class="button-side button--small"
+            class="button-side button--small bg-white"
             :disabled="busyUserId === user.id_user"
             @click="handleStatusChange(user, false)"
           >
@@ -281,7 +286,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
           </button>
           <button
             type="button"
-            class="button-side button--small"
+            class="button-side button--small bg-white"
             :disabled="busyUserId === user.id_user"
             @click="handleStatusChange(user, true)"
           >

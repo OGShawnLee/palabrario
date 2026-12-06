@@ -155,10 +155,10 @@ async function submitResolution() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-6">
     <div
       v-if="noticeMessage"
-      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4"
+      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ noticeMessage }}</p>
       <button
@@ -170,13 +170,21 @@ async function submitResolution() {
       </button>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div
+      class="border-b border-light flex flex-wrap gap-6"
+      role="group"
+      aria-label="Filter content reports by status"
+    >
       <button
         v-for="option in statusFilterOptions"
         :key="option.value || 'all'"
         type="button"
-        class="button--small"
-        :class="statusFilter === option.value ? 'button-main' : 'button-side'"
+        class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
+        :class="
+          statusFilter === option.value
+            ? 'border-b-2 border-main font-bold text-main'
+            : 'border-b-2 border-transparent text-dull hover:text-main font-medium'
+        "
         :aria-pressed="statusFilter === option.value"
         @click="statusFilter = option.value"
       >
@@ -184,14 +192,14 @@ async function submitResolution() {
       </button>
     </div>
 
-    <div v-if="isLoading" class="grid grid-cols-1 gap-3">
-      <div v-for="n in 3" :key="n" class="h-28 bg-light border border-light" />
+    <div v-if="isLoading" class="grid grid-cols-1 gap-4">
+      <div v-for="n in 3" :key="n" class="h-36 bg-light border border-light rounded-none" />
     </div>
 
     <div
       v-else-if="errorMessage"
       role="alert"
-      class="border border-main bg-white p-4 flex flex-col gap-3"
+      class="border border-main bg-white p-6 flex flex-col gap-3 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ errorMessage }}</p>
       <button type="button" class="button-side button--small w-fit" @click="loadReports">
@@ -201,7 +209,7 @@ async function submitResolution() {
 
     <div
       v-else-if="reports.length === 0"
-      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2"
+      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2 rounded-none"
     >
       <p class="text-base font-bold text-main">No content reports match this filter.</p>
       <p class="text-sm text-dull">
@@ -209,44 +217,60 @@ async function submitResolution() {
       </p>
     </div>
 
-    <ul v-else class="flex flex-col gap-3">
+    <ul v-else class="flex flex-col gap-6">
       <li
         v-for="report in reports"
         :key="report.id_report"
-        class="border border-light bg-white p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+        class="bg-white border border-light rounded-none p-6 sm:p-8 flex flex-col gap-5"
       >
-        <div class="flex flex-col gap-2 min-w-0">
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="badge-main">{{ formatTargetType(report.target_type) }}</span>
             <span class="badge-side">{{ formatReason(report.reason) }}</span>
-            <span class="badge-side">{{ formatStatus(report.status) }}</span>
           </div>
 
-          <p class="text-base font-bold text-main break-words">
+          <span
+            class="inline-flex items-center gap-1.5 h-7 px-3 border border-light bg-ground text-xs font-bold text-main rounded-none"
+          >
+            <span aria-hidden="true" class="text-[10px] leading-none">▪</span>
+            <span>{{ formatStatus(report.status) }}</span>
+          </span>
+        </div>
+
+        <!-- Body -->
+        <div class="border-t border-light pt-5 flex flex-col gap-2 min-w-0">
+          <p class="text-xs font-bold text-dull">01 / Report details</p>
+          <p class="text-lg font-black text-main break-words">
             {{ report.target_preview }}
           </p>
-
-          <p class="text-sm text-side break-words">
+          <p class="text-sm text-side leading-relaxed break-words">
             {{ report.details }}
           </p>
-
-          <p class="text-xs text-dull">
-            Reported by @{{ report.reporter_user_name }}
-            <span v-if="formatDate(report.created_at)"> · {{ formatDate(report.created_at) }}</span>
-          </p>
-
-          <p v-if="report.resolution_notes" class="text-xs text-side border-l-2 border-light pl-3 mt-1">
+          <p
+            v-if="report.resolution_notes"
+            class="text-xs text-side border-l-2 border-light pl-3 mt-2"
+          >
             Resolution note: {{ report.resolution_notes }}
           </p>
         </div>
 
-        <div v-if="report.status === 'PENDING'" class="shrink-0 flex items-center gap-2">
+        <!-- Metadata footer -->
+        <div
+          class="border-t border-light pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p class="text-xs text-dull">
+            Reported by <span class="font-bold text-side">@{{ report.reporter_user_name }}</span>
+            <span v-if="formatDate(report.created_at)"> · {{ formatDate(report.created_at) }}</span>
+          </p>
+
           <button
+            v-if="report.status === 'PENDING'"
             type="button"
-            class="button-side button--small"
+            class="button-side button--small bg-white w-fit"
             @click="openResolveDialog(report)"
           >
-            Resolve
+            Resolve Report
           </button>
         </div>
       </li>
@@ -259,7 +283,7 @@ async function submitResolution() {
       size="md"
     >
       <form v-if="activeReport" class="flex flex-col gap-4" @submit.prevent="submitResolution">
-        <div class="border border-light bg-ground p-3 flex flex-col gap-1">
+        <div class="border border-light bg-ground p-3 flex flex-col gap-1 rounded-none">
           <p class="text-xs font-bold text-dull">
             {{ formatTargetType(activeReport.target_type) }} · {{ formatReason(activeReport.reason) }}
           </p>
@@ -300,7 +324,7 @@ async function submitResolution() {
         <div
           v-if="resolveError"
           role="alert"
-          class="border border-main bg-ground p-3 text-sm font-medium text-main"
+          class="border border-main bg-ground p-3 text-sm font-medium text-main rounded-none"
         >
           {{ resolveError }}
         </div>

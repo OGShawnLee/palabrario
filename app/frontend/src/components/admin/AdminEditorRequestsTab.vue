@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from "vue"
-import { ExternalLink } from "lucide-vue-next"
+import { Check, ExternalLink, FileText } from "lucide-vue-next"
 import { api } from "@/api"
-import AppDialog from "@/components/ui/AppDialog.vue"
 import { type EditorRequest, RequestStatus } from "@bindings/palabrario/pkg/models/index.js"
 
-type EditorRequestFilter = RequestStatus.RequestPending | RequestStatus.RequestApproved | RequestStatus.RequestRejected | ""
+type EditorRequestFilter =
+  | RequestStatus.RequestPending
+  | RequestStatus.RequestApproved
+  | RequestStatus.RequestRejected
+  | ""
 
 const statusFilter = ref<EditorRequestFilter>(RequestStatus.RequestPending)
 const requests = ref<EditorRequest[]>([])
@@ -13,14 +16,9 @@ const isLoading = ref(true)
 const errorMessage = ref<string | null>(null)
 const noticeMessage = ref<string | null>(null)
 
-const isResolveOpen = ref(false)
-const activeRequest = ref<EditorRequest | null>(null)
-const resolutionDecision = ref<RequestStatus.RequestApproved | RequestStatus.RequestRejected>(
-  RequestStatus.RequestApproved,
-)
-const reviewNotes = ref("")
-const isSubmitting = ref(false)
-const resolveError = ref<string | null>(null)
+const notesByRequestId = ref<Record<string, string>>({})
+const resolvingId = ref<string | null>(null)
+const resolveErrorById = ref<Record<string, string>>({})
 
 let requestSeq = 0
 
@@ -34,7 +32,7 @@ const statusFilterOptions: Array<{ value: EditorRequestFilter; label: string }> 
 function formatStatus(status: RequestStatus | string): string {
   switch (status) {
     case RequestStatus.RequestPending:
-      return "Pending"
+      return "Pending review"
     case RequestStatus.RequestApproved:
       return "Approved"
     case RequestStatus.RequestRejected:
@@ -116,48 +114,42 @@ watch(
   { immediate: true },
 )
 
-function openResolveDialog(
+async function resolveRequest(
   req: EditorRequest,
   decision: RequestStatus.RequestApproved | RequestStatus.RequestRejected,
 ) {
-  activeRequest.value = req
-  resolutionDecision.value = decision
-  reviewNotes.value = ""
-  resolveError.value = null
-  isResolveOpen.value = true
-}
+  if (resolvingId.value) return
+  resolvingId.value = req.id_request
+  delete resolveErrorById.value[req.id_request]
+  noticeMessage.value = null
 
-async function submitResolution() {
-  if (!activeRequest.value || isSubmitting.value) return
-  isSubmitting.value = true
-  resolveError.value = null
   try {
-    const trimmedNotes = reviewNotes.value.trim()
-    await api.governance.resolveEditorRequest(activeRequest.value.id_request, {
-      status: resolutionDecision.value,
+    const rawNotes = notesByRequestId.value[req.id_request] ?? ""
+    const trimmedNotes = rawNotes.trim()
+    await api.governance.resolveEditorRequest(req.id_request, {
+      status: decision,
       review_notes: trimmedNotes ? trimmedNotes : null,
     })
-    isResolveOpen.value = false
-    const actionLabel =
-      resolutionDecision.value === RequestStatus.RequestApproved ? "approved" : "rejected"
-    noticeMessage.value = `Editor request for @${activeRequest.value.user_name} ${actionLabel}.`
+    delete notesByRequestId.value[req.id_request]
+    const actionLabel = decision === RequestStatus.RequestApproved ? "approved" : "rejected"
+    noticeMessage.value = `Editor request for @${req.user_name} ${actionLabel}.`
     await loadRequests()
   } catch (err) {
-    resolveError.value =
+    resolveErrorById.value[req.id_request] =
       err instanceof Error && err.message
         ? err.message
         : "Unable to resolve this editor request."
   } finally {
-    isSubmitting.value = false
+    resolvingId.value = null
   }
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-6">
     <div
       v-if="noticeMessage"
-      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4"
+      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ noticeMessage }}</p>
       <button
@@ -169,13 +161,21 @@ async function submitResolution() {
       </button>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div
+      class="border-b border-light flex flex-wrap gap-6"
+      role="group"
+      aria-label="Filter editor requests by status"
+    >
       <button
         v-for="option in statusFilterOptions"
         :key="option.value || 'all'"
         type="button"
-        class="button--small"
-        :class="statusFilter === option.value ? 'button-main' : 'button-side'"
+        class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
+        :class="
+          statusFilter === option.value
+            ? 'border-b-2 border-main font-bold text-main'
+            : 'border-b-2 border-transparent text-dull hover:text-main font-medium'
+        "
         :aria-pressed="statusFilter === option.value"
         @click="statusFilter = option.value"
       >
@@ -183,14 +183,14 @@ async function submitResolution() {
       </button>
     </div>
 
-    <div v-if="isLoading" class="grid grid-cols-1 gap-3">
-      <div v-for="n in 3" :key="n" class="h-32 bg-light border border-light" />
+    <div v-if="isLoading" class="grid grid-cols-1 gap-4">
+      <div v-for="n in 2" :key="n" class="h-48 bg-light border border-light rounded-none" />
     </div>
 
     <div
       v-else-if="errorMessage"
       role="alert"
-      class="border border-main bg-white p-4 flex flex-col gap-3"
+      class="border border-main bg-white p-6 flex flex-col gap-3 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ errorMessage }}</p>
       <button type="button" class="button-side button--small w-fit" @click="loadRequests">
@@ -200,7 +200,7 @@ async function submitResolution() {
 
     <div
       v-else-if="requests.length === 0"
-      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2"
+      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-2 rounded-none"
     >
       <p class="text-base font-bold text-main">No editor requests match this filter.</p>
       <p class="text-sm text-dull">
@@ -208,168 +208,161 @@ async function submitResolution() {
       </p>
     </div>
 
-    <ul v-else class="flex flex-col gap-3">
+    <ul v-else class="flex flex-col gap-6">
       <li
         v-for="req in requests"
         :key="req.id_request"
-        class="border border-light bg-white p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+        class="bg-white border border-light rounded-none p-6 sm:p-8 flex flex-col gap-6"
       >
-        <div class="flex flex-col gap-2 min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-lg font-black text-main">{{ req.user_full_name || req.user_name }}</h2>
-            <span class="text-xs font-medium text-dull">@{{ req.user_name }}</span>
-            <span class="badge-side">{{ formatStatus(req.status) }}</span>
+        <!-- Sheet header -->
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div class="flex flex-col gap-1.5 min-w-0">
+            <p class="text-xs font-bold text-dull">Request / Editor promotion</p>
+            <h2 class="text-2xl sm:text-3xl font-black tracking-tight text-main break-words">
+              {{ req.user_full_name || req.user_name }}
+            </h2>
+            <p class="text-xs sm:text-sm text-side flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span class="font-bold text-main">@{{ req.user_name }}</span>
+              <span v-if="req.institution_name" class="text-dull">·</span>
+              <span v-if="req.institution_name">{{ req.institution_name }}</span>
+              <span v-if="req.user_email" class="text-dull">·</span>
+              <span v-if="req.user_email" class="text-dull">{{ req.user_email }}</span>
+              <span v-if="formatDate(req.created_at)" class="text-dull">·</span>
+              <span v-if="formatDate(req.created_at)" class="text-dull">
+                {{ formatDate(req.created_at) }}
+              </span>
+            </p>
           </div>
 
-          <p class="text-xs text-dull">
-            {{ req.user_email }} · {{ req.institution_name }}
-            <span v-if="formatDate(req.created_at)"> · {{ formatDate(req.created_at) }}</span>
-          </p>
-
-          <p class="text-sm text-side break-words">{{ req.justification }}</p>
-
-          <div
-            v-if="isSafeUploadedMediaUrl(req.credentials_url)"
-            class="pt-1 flex flex-col items-start gap-2"
+          <span
+            class="shrink-0 inline-flex items-center gap-1.5 h-7 px-3 border border-light bg-ground text-xs font-bold text-main rounded-none self-start"
           >
-            <img
-              :src="req.credentials_url!"
-              alt="Uploaded credentials document"
-              class="max-h-28 w-auto border border-light object-cover"
-            />
-            <a
-              :href="req.credentials_url!"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1.5 text-xs font-bold text-main underline"
-            >
-              <span>View credentials</span>
-              <ExternalLink class="size-3.5" />
-            </a>
-          </div>
-          <div v-else-if="isSafeImageDataUrl(req.credentials_url)" class="pt-1">
-            <img
-              :src="req.credentials_url!"
-              alt="Uploaded credentials document"
-              class="max-h-28 w-auto border border-light object-cover"
-            />
-          </div>
-
-          <p v-if="req.review_notes" class="text-xs text-side border-l-2 border-light pl-3 mt-1">
-            Review note: {{ req.review_notes }}
-          </p>
+            <span aria-hidden="true" class="text-[10px] leading-none">▪</span>
+            <span>{{ formatStatus(req.status) }}</span>
+          </span>
         </div>
 
+        <!-- Body: two-column desktop / stacked mobile -->
+        <div class="border-t border-light pt-6 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6 lg:gap-8">
+          <div class="flex flex-col gap-3 min-w-0">
+            <p class="text-xs font-bold text-dull">01 / Pedagogical justification</p>
+            <p class="text-sm sm:text-base text-main leading-relaxed break-words whitespace-pre-line">
+              {{ req.justification }}
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-3 lg:border-l lg:border-light lg:pl-8">
+            <p class="text-xs font-bold text-dull">02 / Academic credential</p>
+
+            <template v-if="isSafeUploadedMediaUrl(req.credentials_url)">
+              <div class="border border-light bg-ground p-3">
+                <img
+                  :src="req.credentials_url!"
+                  alt="Uploaded credentials document"
+                  class="w-full max-h-40 object-cover border border-light bg-white"
+                />
+              </div>
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="inline-flex items-center gap-1.5 text-dull">
+                  <FileText class="size-3.5" />
+                  <span>Credential preview</span>
+                </span>
+                <a
+                  :href="req.credentials_url!"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 font-bold text-main underline"
+                >
+                  <span>View Credential</span>
+                  <ExternalLink class="size-3.5" />
+                </a>
+              </div>
+            </template>
+
+            <template v-else-if="isSafeImageDataUrl(req.credentials_url)">
+              <div class="border border-light bg-ground p-3">
+                <img
+                  :src="req.credentials_url!"
+                  alt="Uploaded credentials document"
+                  class="w-full max-h-40 object-cover border border-light bg-white"
+                />
+              </div>
+              <span class="inline-flex items-center gap-1.5 text-xs text-dull">
+                <FileText class="size-3.5" />
+                <span>Credential preview</span>
+              </span>
+            </template>
+
+            <p v-else class="text-xs text-dull">No credential document attached.</p>
+          </div>
+        </div>
+
+        <!-- Pending review notes & decision footer -->
+        <template v-if="req.status === RequestStatus.RequestPending">
+          <div class="border-t border-light pt-6 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <label
+                :for="`editor-review-notes-${req.id_request}`"
+                class="text-xs font-bold text-dull"
+              >
+                03 / Review
+              </label>
+              <span class="text-xs text-dull">Optional</span>
+            </div>
+            <p class="text-sm font-bold text-main">Review notes</p>
+            <textarea
+              :id="`editor-review-notes-${req.id_request}`"
+              v-model="notesByRequestId[req.id_request]"
+              :disabled="resolvingId === req.id_request"
+              class="field !h-auto min-h-20 py-3 w-full bg-ground"
+              style="field-sizing: content"
+              placeholder="Add a note about this request..."
+            />
+          </div>
+
+          <div
+            v-if="resolveErrorById[req.id_request]"
+            role="alert"
+            class="border border-main bg-ground p-3 text-sm font-medium text-main rounded-none"
+          >
+            {{ resolveErrorById[req.id_request] }}
+          </div>
+
+          <div
+            class="border-t border-light pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <p class="text-xs font-bold text-dull">Decision / Editor access</p>
+            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3">
+              <button
+                type="button"
+                class="button-side button--small bg-white"
+                :disabled="resolvingId === req.id_request"
+                @click="resolveRequest(req, RequestStatus.RequestRejected)"
+              >
+                Reject Request
+              </button>
+              <button
+                type="button"
+                class="button-main button--small gap-1.5"
+                :disabled="resolvingId === req.id_request"
+                @click="resolveRequest(req, RequestStatus.RequestApproved)"
+              >
+                <Check class="size-3.5" />
+                <span>{{ resolvingId === req.id_request ? "Saving..." : "Approve Editor" }}</span>
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <!-- Resolved review notes -->
         <div
-          v-if="req.status === RequestStatus.RequestPending"
-          class="shrink-0 flex flex-wrap items-center gap-2"
+          v-else-if="req.review_notes"
+          class="border-t border-light pt-5 flex flex-col gap-1.5"
         >
-          <button
-            type="button"
-            class="button-main button--small"
-            @click="openResolveDialog(req, RequestStatus.RequestApproved)"
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            class="button-side button--small"
-            @click="openResolveDialog(req, RequestStatus.RequestRejected)"
-          >
-            Reject
-          </button>
+          <p class="text-xs font-bold text-dull">03 / Review</p>
+          <p class="text-sm text-side border-l-2 border-light pl-3">{{ req.review_notes }}</p>
         </div>
       </li>
     </ul>
-
-    <AppDialog
-      v-model:open="isResolveOpen"
-      :title="
-        resolutionDecision === RequestStatus.RequestApproved
-          ? 'Approve Editor Request'
-          : 'Reject Editor Request'
-      "
-      description="Confirm your decision and add optional review notes."
-      size="md"
-    >
-      <form v-if="activeRequest" class="flex flex-col gap-4" @submit.prevent="submitResolution">
-        <div class="border border-light bg-ground p-3 flex flex-col gap-1">
-          <p class="text-sm font-bold text-main">
-            {{ activeRequest.user_full_name || activeRequest.user_name }} (@{{ activeRequest.user_name }})
-          </p>
-          <p class="text-xs text-dull">{{ activeRequest.institution_name }}</p>
-          <p class="text-xs text-side mt-1">{{ activeRequest.justification }}</p>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <label class="section-label !mb-0">Decision</label>
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              class="button--small"
-              :class="resolutionDecision === RequestStatus.RequestApproved ? 'button-main' : 'button-side'"
-              :aria-pressed="resolutionDecision === RequestStatus.RequestApproved"
-              @click="resolutionDecision = RequestStatus.RequestApproved"
-            >
-              Approve
-            </button>
-            <button
-              type="button"
-              class="button--small"
-              :class="resolutionDecision === RequestStatus.RequestRejected ? 'button-main' : 'button-side'"
-              :aria-pressed="resolutionDecision === RequestStatus.RequestRejected"
-              @click="resolutionDecision = RequestStatus.RequestRejected"
-            >
-              Reject
-            </button>
-          </div>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <label for="editor-review-notes" class="section-label !mb-0">
-            Review notes (optional)
-          </label>
-          <textarea
-            id="editor-review-notes"
-            v-model="reviewNotes"
-            class="field !h-auto min-h-20 py-3 w-full"
-            style="field-sizing: content"
-            placeholder="Add context or feedback for this decision..."
-          />
-        </div>
-
-        <div
-          v-if="resolveError"
-          role="alert"
-          class="border border-main bg-ground p-3 text-sm font-medium text-main"
-        >
-          {{ resolveError }}
-        </div>
-
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-light">
-          <button
-            type="button"
-            class="button-side button--small"
-            :disabled="isSubmitting"
-            @click="isResolveOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            class="button-main button--small"
-            :disabled="isSubmitting"
-          >
-            {{
-              isSubmitting
-                ? "Saving..."
-                : resolutionDecision === RequestStatus.RequestApproved
-                  ? "Confirm Approval"
-                  : "Confirm Rejection"
-            }}
-          </button>
-        </div>
-      </form>
-    </AppDialog>
   </div>
 </template>

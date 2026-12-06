@@ -180,10 +180,10 @@ async function confirmRevoke() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-6">
     <div
       v-if="noticeMessage"
-      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4"
+      class="border border-light bg-white px-4 py-3 flex items-center justify-between gap-4 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ noticeMessage }}</p>
       <button
@@ -195,31 +195,39 @@ async function confirmRevoke() {
       </button>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2">
+    <div class="border-b border-light flex flex-wrap items-center justify-between gap-4">
+      <div class="flex flex-wrap gap-6" role="group" aria-label="Filter invitation tickets">
         <button
           type="button"
-          class="button--small"
-          :class="activeOnly ? 'button-main' : 'button-side'"
+          class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
+          :class="
+            activeOnly
+              ? 'border-b-2 border-main font-bold text-main'
+              : 'border-b-2 border-transparent text-dull hover:text-main font-medium'
+          "
           :aria-pressed="activeOnly"
           @click="activeOnly = true"
         >
-          Active only
+          Active
         </button>
         <button
           type="button"
-          class="button--small"
-          :class="!activeOnly ? 'button-main' : 'button-side'"
+          class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
+          :class="
+            !activeOnly
+              ? 'border-b-2 border-main font-bold text-main'
+              : 'border-b-2 border-transparent text-dull hover:text-main font-medium'
+          "
           :aria-pressed="!activeOnly"
           @click="activeOnly = false"
         >
-          All tickets
+          All
         </button>
       </div>
 
       <button
         type="button"
-        class="button-main button--small"
+        class="button-main button--small mb-2"
         @click="openIssueDialog"
       >
         Issue Ticket
@@ -227,13 +235,13 @@ async function confirmRevoke() {
     </div>
 
     <div v-if="isLoading" class="grid grid-cols-1 gap-3">
-      <div v-for="n in 3" :key="n" class="h-24 bg-light border border-light" />
+      <div v-for="n in 3" :key="n" class="h-24 bg-light border border-light rounded-none" />
     </div>
 
     <div
       v-else-if="errorMessage"
       role="alert"
-      class="border border-main bg-white p-4 flex flex-col gap-3"
+      class="border border-main bg-white p-6 flex flex-col gap-3 rounded-none"
     >
       <p class="text-sm font-medium text-main">{{ errorMessage }}</p>
       <button type="button" class="button-side button--small w-fit" @click="loadTickets">
@@ -243,7 +251,7 @@ async function confirmRevoke() {
 
     <div
       v-else-if="tickets.length === 0"
-      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-3"
+      class="border border-light bg-white p-8 text-center flex flex-col items-center gap-3 rounded-none"
     >
       <p class="text-base font-bold text-main">No invitation tickets found.</p>
       <p class="text-sm text-dull">
@@ -254,15 +262,15 @@ async function confirmRevoke() {
       </button>
     </div>
 
-    <ul v-else class="flex flex-col gap-3">
+    <ul v-else class="bg-white border border-light rounded-none divide-y divide-light">
       <li
         v-for="ticket in tickets"
         :key="ticket.id_ticket"
-        class="border border-light bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        class="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div class="flex flex-col gap-2 min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-base font-bold text-main">{{ ticket.code }}</span>
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="font-sans text-base font-bold text-main">{{ ticket.code }}</span>
             <span class="badge-main">{{ formatRoleLabel(ticket.granted_role) }}</span>
             <span class="badge-side">{{ ticket.is_active ? "Active" : "Revoked" }}</span>
           </div>
@@ -270,7 +278,9 @@ async function confirmRevoke() {
           <p class="text-xs text-dull">
             <span v-if="ticket.institution_name">{{ ticket.institution_name }} · </span>
             <span class="tabular-nums">{{ ticket.current_uses }} / {{ ticket.max_uses }} uses</span>
-            <span v-if="formatDate(ticket.expires_at)"> · Expires {{ formatDate(ticket.expires_at) }}</span>
+            <span v-if="formatDate(ticket.expires_at)">
+              · Expires {{ formatDate(ticket.expires_at) }}
+            </span>
             <span v-else> · No expiration</span>
           </p>
         </div>
@@ -278,7 +288,7 @@ async function confirmRevoke() {
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            class="button-side button--small gap-1.5"
+            class="button-side button--small bg-white gap-1.5"
             @click="copyCode(ticket)"
           >
             <Check v-if="copiedTicketId === ticket.id_ticket" class="size-3.5" />
@@ -289,7 +299,7 @@ async function confirmRevoke() {
           <button
             v-if="ticket.is_active"
             type="button"
-            class="button-side button--small"
+            class="button-side button--small bg-white"
             @click="openRevokeDialog(ticket)"
           >
             Revoke
@@ -376,7 +386,7 @@ async function confirmRevoke() {
         <div
           v-if="issueError"
           role="alert"
-          class="border border-main bg-ground p-3 text-sm font-medium text-main"
+          class="border border-main bg-ground p-3 text-sm font-medium text-main rounded-none"
         >
           {{ issueError }}
         </div>
@@ -407,15 +417,15 @@ async function confirmRevoke() {
       description="Confirm revocation of this active invitation ticket."
       size="sm"
     >
-      <div v-if="ticketToRevoke" class="flex flex-col gap-4">
+      <div v-if="ticketToRevoke" class="flex flex-col gap-6">
         <p class="text-sm text-side">
-          Revoking <span class="font-mono font-bold text-main">{{ ticketToRevoke.code }}</span> will immediately prevent any further redemptions.
+          Revoking <span class="font-sans font-bold text-main">{{ ticketToRevoke.code }}</span> will immediately prevent any further redemptions.
         </p>
 
         <div
           v-if="revokeError"
           role="alert"
-          class="border border-main bg-ground p-3 text-sm font-medium text-main"
+          class="border border-main bg-ground p-3 text-sm font-medium text-main rounded-none"
         >
           {{ revokeError }}
         </div>

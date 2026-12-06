@@ -1,7 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 // @ts-expect-error bun:test is provided by the Bun test runner at runtime
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
-import { resolveAdapterKind } from "@/api/config"
+import { isWailsRuntime, resolveAdapterKind } from "@/api/config"
 import { HTTPAdapter } from "@/api/live/http/http.adapter"
 import {
   buildCoreUrl,
@@ -86,7 +86,9 @@ afterEach(async () => {
 
 describe("resolveAdapterKind()", () => {
   test("respects VITE_API_MODE over runtime auto-detection", () => {
-    ;(globalThis as unknown as { window: Record<string, unknown> }).window.wails = {}
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.wails = {
+      invoke: () => {},
+    }
 
     envObj.VITE_API_MODE = "http"
     expect(resolveAdapterKind()).toBe("http")
@@ -105,7 +107,27 @@ describe("resolveAdapterKind()", () => {
     expect(resolveAdapterKind()).toBe("http")
 
     isNativeSpy?.mockReturnValue(false)
-    ;(globalThis as unknown as { window: Record<string, unknown> }).window.wails = {}
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.wails = {
+      invoke: () => {},
+    }
+    expect(resolveAdapterKind()).toBe("wails")
+  })
+
+  test("ignores bare browser stubs without real native Wails bridge markers", () => {
+    const win = (globalThis as unknown as { window: Record<string, unknown> }).window
+    win._wails = {}
+    win.wails = {}
+    expect(isWailsRuntime()).toBe(false)
+    expect(resolveAdapterKind()).toBe("http")
+
+    delete win.wails
+    win._wails = { environment: { OS: "windows" } }
+    expect(isWailsRuntime()).toBe(true)
+    expect(resolveAdapterKind()).toBe("wails")
+
+    delete win._wails
+    win.chrome = { webview: { postMessage: () => {} } }
+    expect(isWailsRuntime()).toBe(true)
     expect(resolveAdapterKind()).toBe("wails")
   })
 })
