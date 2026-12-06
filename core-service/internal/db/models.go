@@ -732,15 +732,17 @@ type Account struct {
 }
 
 type Achievement struct {
-	IDAchievement int32               `json:"id_achievement"`
-	Slug          string              `json:"slug"`
-	Title         string              `json:"title"`
-	Description   string              `json:"description"`
-	BadgeIconUrl  pgtype.Text         `json:"badge_icon_url"`
-	XpReward      int32               `json:"xp_reward"`
-	Tier          AchievementTier     `json:"tier"`
-	Category      AchievementCategory `json:"category"`
-	CreatedAt     pgtype.Timestamptz  `json:"created_at"`
+	IDAchievement  int32               `json:"id_achievement"`
+	Slug           string              `json:"slug"`
+	Title          string              `json:"title"`
+	Description    string              `json:"description"`
+	BadgeIconUrl   pgtype.Text         `json:"badge_icon_url"`
+	XpReward       int32               `json:"xp_reward"`
+	Tier           AchievementTier     `json:"tier"`
+	Category       AchievementCategory `json:"category"`
+	IsRepeatable   bool                `json:"is_repeatable"`
+	MilestonesJson []byte              `json:"milestones_json"`
+	CreatedAt      pgtype.Timestamptz  `json:"created_at"`
 }
 
 type Collection struct {
@@ -965,6 +967,43 @@ type SenseApproval struct {
 	ApprovedAt    pgtype.Timestamptz `json:"approved_at"`
 }
 
+type StudyRound struct {
+	IDRound         uuid.UUID          `json:"id_round"`
+	IDUser          uuid.UUID          `json:"id_user"`
+	IDDeck          pgtype.Int4        `json:"id_deck"`
+	Mode            string             `json:"mode"`
+	TotalQuestions  int32              `json:"total_questions"`
+	CorrectFirstTry int32              `json:"correct_first_try"`
+	CurrentChain    int32              `json:"current_chain"`
+	BestChain       int32              `json:"best_chain"`
+	RedeemedCount   int32              `json:"redeemed_count"`
+	Status          string             `json:"status"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+}
+
+type StudyRoundItem struct {
+	IDRound               uuid.UUID    `json:"id_round"`
+	ItemOrder             int16        `json:"item_order"`
+	IDSense               int32        `json:"id_sense"`
+	Modality              QuestionType `json:"modality"`
+	Prompt                string       `json:"prompt"`
+	OptionsJson           []byte       `json:"options_json"`
+	CorrectAnswer         string       `json:"correct_answer"`
+	AcceptsTypedInput     bool         `json:"accepts_typed_input"`
+	HintText              string       `json:"hint_text"`
+	Explanation           string       `json:"explanation"`
+	WasDue                bool         `json:"was_due"`
+	PrevStage             MasteryStage `json:"prev_stage"`
+	PrevMasteryPercentage float32      `json:"prev_mastery_percentage"`
+	IsAnswered            bool         `json:"is_answered"`
+	AnsweredCorrectly     bool         `json:"answered_correctly"`
+	UsedHint              bool         `json:"used_hint"`
+	WasRedeemed           bool         `json:"was_redeemed"`
+	TimeSpentMs           int32        `json:"time_spent_ms"`
+	XpAwarded             int32        `json:"xp_awarded"`
+}
+
 type TicketRedemption struct {
 	IDTicket   uuid.UUID          `json:"id_ticket"`
 	IDUser     uuid.UUID          `json:"id_user"`
@@ -987,9 +1026,14 @@ type User struct {
 }
 
 type UserAchievement struct {
-	IDUser        uuid.UUID          `json:"id_user"`
-	IDAchievement int32              `json:"id_achievement"`
-	UnlockedAt    pgtype.Timestamptz `json:"unlocked_at"`
+	IDUser          uuid.UUID          `json:"id_user"`
+	IDAchievement   int32              `json:"id_achievement"`
+	UnlockedAt      pgtype.Timestamptz `json:"unlocked_at"`
+	TimesEarned     int32              `json:"times_earned"`
+	ProgressCurrent int32              `json:"progress_current"`
+	CurrentTier     AchievementTier    `json:"current_tier"`
+	FirstEarnedAt   pgtype.Timestamptz `json:"first_earned_at"`
+	LastEarnedAt    pgtype.Timestamptz `json:"last_earned_at"`
 }
 
 type UserMastery struct {

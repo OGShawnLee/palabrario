@@ -65,6 +65,40 @@ func (q *Queries) AddUserXPAndUpdateStreak(ctx context.Context, arg AddUserXPAnd
 	return i, err
 }
 
+const completeStudyRoundRecord = `-- name: CompleteStudyRoundRecord :one
+UPDATE study_rounds
+SET
+    status = 'COMPLETED',
+    completed_at = now()
+WHERE id_round = $1 AND id_user = $2
+RETURNING id_round, id_user, id_deck, mode, total_questions, correct_first_try, current_chain, best_chain, redeemed_count, status, started_at, completed_at
+`
+
+type CompleteStudyRoundRecordParams struct {
+	IDRound uuid.UUID `json:"id_round"`
+	IDUser  uuid.UUID `json:"id_user"`
+}
+
+func (q *Queries) CompleteStudyRoundRecord(ctx context.Context, arg CompleteStudyRoundRecordParams) (StudyRound, error) {
+	row := q.db.QueryRow(ctx, completeStudyRoundRecord, arg.IDRound, arg.IDUser)
+	var i StudyRound
+	err := row.Scan(
+		&i.IDRound,
+		&i.IDUser,
+		&i.IDDeck,
+		&i.Mode,
+		&i.TotalQuestions,
+		&i.CorrectFirstTry,
+		&i.CurrentChain,
+		&i.BestChain,
+		&i.RedeemedCount,
+		&i.Status,
+		&i.StartedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const countDueStudySessionCardsAll = `-- name: CountDueStudySessionCardsAll :one
 SELECT count(DISTINCT s.id_sense)::INT
 FROM decks d
@@ -108,6 +142,233 @@ func (q *Queries) CountDueStudySessionCardsByDeck(ctx context.Context, arg Count
 	return column_1, err
 }
 
+const countUserArenaMatchesFinished = `-- name: CountUserArenaMatchesFinished :one
+SELECT count(*)::INT
+FROM match_participants mp
+JOIN matches m ON m.id_match = mp.id_match
+WHERE mp.id_user = $1 AND m.status = 'FINISHED'
+`
+
+func (q *Queries) CountUserArenaMatchesFinished(ctx context.Context, idUser uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserArenaMatchesFinished, idUser)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countUserCompletedStudyRounds = `-- name: CountUserCompletedStudyRounds :one
+SELECT count(*)::INT
+FROM study_rounds
+WHERE id_user = $1 AND status = 'COMPLETED'
+`
+
+func (q *Queries) CountUserCompletedStudyRounds(ctx context.Context, idUser uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserCompletedStudyRounds, idUser)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countUserDistinctRegionsStudied = `-- name: CountUserDistinctRegionsStudied :one
+SELECT count(DISTINCT s.id_region)::INT
+FROM user_mastery um
+JOIN senses s ON s.id_sense = um.id_sense
+WHERE um.id_user = $1 AND um.times_reviewed > 0
+`
+
+func (q *Queries) CountUserDistinctRegionsStudied(ctx context.Context, idUser uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserDistinctRegionsStudied, idUser)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countUserMasteredSenses = `-- name: CountUserMasteredSenses :one
+SELECT count(*)::INT
+FROM user_mastery
+WHERE id_user = $1 AND progress_stage = 'MASTERED'
+`
+
+func (q *Queries) CountUserMasteredSenses(ctx context.Context, idUser uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserMasteredSenses, idUser)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createStudyRound = `-- name: CreateStudyRound :one
+
+INSERT INTO study_rounds (
+    id_user,
+    id_deck,
+    mode,
+    total_questions
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4
+)
+RETURNING id_round, id_user, id_deck, mode, total_questions, correct_first_try, current_chain, best_chain, redeemed_count, status, started_at, completed_at
+`
+
+type CreateStudyRoundParams struct {
+	IDUser         uuid.UUID   `json:"id_user"`
+	IDDeck         pgtype.Int4 `json:"id_deck"`
+	Mode           string      `json:"mode"`
+	TotalQuestions int32       `json:"total_questions"`
+}
+
+// ==============================================================================
+// 17. PERSISTENCIA DE RONDAS DE ESTUDIO (SOLO DECK GAME)
+// ==============================================================================
+func (q *Queries) CreateStudyRound(ctx context.Context, arg CreateStudyRoundParams) (StudyRound, error) {
+	row := q.db.QueryRow(ctx, createStudyRound,
+		arg.IDUser,
+		arg.IDDeck,
+		arg.Mode,
+		arg.TotalQuestions,
+	)
+	var i StudyRound
+	err := row.Scan(
+		&i.IDRound,
+		&i.IDUser,
+		&i.IDDeck,
+		&i.Mode,
+		&i.TotalQuestions,
+		&i.CorrectFirstTry,
+		&i.CurrentChain,
+		&i.BestChain,
+		&i.RedeemedCount,
+		&i.Status,
+		&i.StartedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const getAchievementBySlug = `-- name: GetAchievementBySlug :one
+
+SELECT
+    id_achievement,
+    slug,
+    title,
+    description,
+    coalesce(badge_icon_url, '') AS badge_icon_url,
+    xp_reward,
+    tier::TEXT AS tier,
+    category::TEXT AS category,
+    is_repeatable,
+    milestones_json,
+    created_at
+FROM achievements
+WHERE slug = $1
+`
+
+type GetAchievementBySlugRow struct {
+	IDAchievement  int32              `json:"id_achievement"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Description    string             `json:"description"`
+	BadgeIconUrl   string             `json:"badge_icon_url"`
+	XpReward       int32              `json:"xp_reward"`
+	Tier           string             `json:"tier"`
+	Category       string             `json:"category"`
+	IsRepeatable   bool               `json:"is_repeatable"`
+	MilestonesJson []byte             `json:"milestones_json"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// ==============================================================================
+// 18. LOGROS CON HITOS REPETIBLES Y CONTEOS DE PROGRESO
+// ==============================================================================
+func (q *Queries) GetAchievementBySlug(ctx context.Context, slug string) (GetAchievementBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getAchievementBySlug, slug)
+	var i GetAchievementBySlugRow
+	err := row.Scan(
+		&i.IDAchievement,
+		&i.Slug,
+		&i.Title,
+		&i.Description,
+		&i.BadgeIconUrl,
+		&i.XpReward,
+		&i.Tier,
+		&i.Category,
+		&i.IsRepeatable,
+		&i.MilestonesJson,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getApprovedDeckSensePool = `-- name: GetApprovedDeckSensePool :many
+SELECT
+    s.id_sense,
+    s.id_word,
+    w.lemma,
+    w.part_of_speech,
+    r.code AS region_code,
+    r.name AS region_name,
+    s.short_definition,
+    s.definition,
+    s.image_url,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar
+FROM deck_items di
+JOIN senses s ON s.id_sense = di.id_sense
+JOIN words w ON w.id_word = s.id_word
+JOIN regions r ON r.id_region = s.id_region
+WHERE di.id_deck = $1
+  AND s.state = 'APPROVED'
+ORDER BY di.sort_order ASC, s.id_sense ASC
+`
+
+type GetApprovedDeckSensePoolRow struct {
+	IDSense         int32       `json:"id_sense"`
+	IDWord          int32       `json:"id_word"`
+	Lemma           string      `json:"lemma"`
+	PartOfSpeech    string      `json:"part_of_speech"`
+	RegionCode      string      `json:"region_code"`
+	RegionName      string      `json:"region_name"`
+	ShortDefinition string      `json:"short_definition"`
+	Definition      string      `json:"definition"`
+	ImageUrl        pgtype.Text `json:"image_url"`
+	UsageFrequency  string      `json:"usage_frequency"`
+	IsTabooOrVulgar bool        `json:"is_taboo_or_vulgar"`
+}
+
+func (q *Queries) GetApprovedDeckSensePool(ctx context.Context, deckID int32) ([]GetApprovedDeckSensePoolRow, error) {
+	rows, err := q.db.Query(ctx, getApprovedDeckSensePool, deckID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetApprovedDeckSensePoolRow{}
+	for rows.Next() {
+		var i GetApprovedDeckSensePoolRow
+		if err := rows.Scan(
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.PartOfSpeech,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.ShortDefinition,
+			&i.Definition,
+			&i.ImageUrl,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getExamplesForSenses = `-- name: GetExamplesForSenses :many
 SELECT 
     e.id_example,
@@ -140,6 +401,74 @@ func (q *Queries) GetExamplesForSenses(ctx context.Context, dollar_1 []int32) ([
 			&i.Source,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getGlobalDistractorPool = `-- name: GetGlobalDistractorPool :many
+SELECT
+    s.id_sense,
+    s.id_word,
+    w.lemma,
+    w.part_of_speech,
+    r.code AS region_code,
+    r.name AS region_name,
+    s.short_definition,
+    s.definition,
+    s.image_url,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar
+FROM senses s
+JOIN words w ON w.id_word = s.id_word
+JOIN regions r ON r.id_region = s.id_region
+WHERE s.state = 'APPROVED'
+  AND NOT (s.id_sense = ANY($1::int[]))
+ORDER BY s.id_sense ASC
+LIMIT 40
+`
+
+type GetGlobalDistractorPoolRow struct {
+	IDSense         int32       `json:"id_sense"`
+	IDWord          int32       `json:"id_word"`
+	Lemma           string      `json:"lemma"`
+	PartOfSpeech    string      `json:"part_of_speech"`
+	RegionCode      string      `json:"region_code"`
+	RegionName      string      `json:"region_name"`
+	ShortDefinition string      `json:"short_definition"`
+	Definition      string      `json:"definition"`
+	ImageUrl        pgtype.Text `json:"image_url"`
+	UsageFrequency  string      `json:"usage_frequency"`
+	IsTabooOrVulgar bool        `json:"is_taboo_or_vulgar"`
+}
+
+func (q *Queries) GetGlobalDistractorPool(ctx context.Context, excludeSenseIds []int32) ([]GetGlobalDistractorPoolRow, error) {
+	rows, err := q.db.Query(ctx, getGlobalDistractorPool, excludeSenseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetGlobalDistractorPoolRow{}
+	for rows.Next() {
+		var i GetGlobalDistractorPoolRow
+		if err := rows.Scan(
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.PartOfSpeech,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.ShortDefinition,
+			&i.Definition,
+			&i.ImageUrl,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
 		); err != nil {
 			return nil, err
 		}
@@ -190,6 +519,485 @@ func (q *Queries) GetMasteryStageCounts(ctx context.Context, idUser uuid.UUID) (
 	return i, err
 }
 
+const getPracticeCardsAll = `-- name: GetPracticeCardsAll :many
+WITH studio_senses AS (
+  SELECT DISTINCT s.id_sense
+  FROM decks d
+  JOIN deck_items di ON di.id_deck = d.id_deck
+  JOIN senses s ON s.id_sense = di.id_sense
+  LEFT JOIN saved_decks sd ON sd.id_deck = d.id_deck AND sd.id_user = $1
+  WHERE (d.id_user = $1 OR sd.id_user IS NOT NULL)
+    AND s.state = 'APPROVED'
+)
+SELECT 
+    s.id_sense,
+    s.id_word,
+    w.lemma,
+    w.part_of_speech,
+    r.code AS region_code,
+    r.name AS region_name,
+    r.flag_emoji,
+    s.short_definition,
+    s.definition,
+    s.cultural_note,
+    s.image_url,
+    w.friendly_blurb,
+    w.etymology,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar,
+    um.id_user AS mastery_user_id,
+    coalesce(um.progress_stage::TEXT, 'NEW') AS progress_stage,
+    coalesce(um.mastery_percentage, 0.0)::REAL AS mastery_percentage,
+    coalesce(um.consecutive_correct, 0)::INT AS consecutive_correct,
+    coalesce(um.times_reviewed, 0)::INT AS times_reviewed,
+    coalesce(um.easiness_factor, 2.5)::REAL AS easiness_factor,
+    coalesce(um.current_interval_days, 1)::INT AS current_interval_days,
+    coalesce(um.next_review_at, now()) AS next_review_at,
+    coalesce(um.last_reviewed_at, now()) AS last_reviewed_at
+FROM studio_senses ss
+JOIN senses s ON s.id_sense = ss.id_sense
+JOIN words w ON w.id_word = s.id_word
+JOIN regions r ON r.id_region = s.id_region
+LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
+ORDER BY
+  CASE WHEN um.id_user IS NULL OR um.next_review_at <= now() THEN 0 ELSE 1 END ASC,
+  COALESCE(um.mastery_percentage, 0.0) ASC,
+  COALESCE(um.last_reviewed_at, '1970-01-01'::timestamptz) ASC,
+  s.id_sense ASC
+LIMIT $2
+`
+
+type GetPracticeCardsAllParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	LimitVal int32     `json:"limit_val"`
+}
+
+type GetPracticeCardsAllRow struct {
+	IDSense             int32              `json:"id_sense"`
+	IDWord              int32              `json:"id_word"`
+	Lemma               string             `json:"lemma"`
+	PartOfSpeech        string             `json:"part_of_speech"`
+	RegionCode          string             `json:"region_code"`
+	RegionName          string             `json:"region_name"`
+	FlagEmoji           string             `json:"flag_emoji"`
+	ShortDefinition     string             `json:"short_definition"`
+	Definition          string             `json:"definition"`
+	CulturalNote        pgtype.Text        `json:"cultural_note"`
+	ImageUrl            pgtype.Text        `json:"image_url"`
+	FriendlyBlurb       pgtype.Text        `json:"friendly_blurb"`
+	Etymology           pgtype.Text        `json:"etymology"`
+	UsageFrequency      string             `json:"usage_frequency"`
+	IsTabooOrVulgar     bool               `json:"is_taboo_or_vulgar"`
+	MasteryUserID       pgtype.UUID        `json:"mastery_user_id"`
+	ProgressStage       interface{}        `json:"progress_stage"`
+	MasteryPercentage   float32            `json:"mastery_percentage"`
+	ConsecutiveCorrect  int32              `json:"consecutive_correct"`
+	TimesReviewed       int32              `json:"times_reviewed"`
+	EasinessFactor      float32            `json:"easiness_factor"`
+	CurrentIntervalDays int32              `json:"current_interval_days"`
+	NextReviewAt        pgtype.Timestamptz `json:"next_review_at"`
+	LastReviewedAt      pgtype.Timestamptz `json:"last_reviewed_at"`
+}
+
+func (q *Queries) GetPracticeCardsAll(ctx context.Context, arg GetPracticeCardsAllParams) ([]GetPracticeCardsAllRow, error) {
+	rows, err := q.db.Query(ctx, getPracticeCardsAll, arg.UserID, arg.LimitVal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPracticeCardsAllRow{}
+	for rows.Next() {
+		var i GetPracticeCardsAllRow
+		if err := rows.Scan(
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.PartOfSpeech,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.FlagEmoji,
+			&i.ShortDefinition,
+			&i.Definition,
+			&i.CulturalNote,
+			&i.ImageUrl,
+			&i.FriendlyBlurb,
+			&i.Etymology,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
+			&i.MasteryUserID,
+			&i.ProgressStage,
+			&i.MasteryPercentage,
+			&i.ConsecutiveCorrect,
+			&i.TimesReviewed,
+			&i.EasinessFactor,
+			&i.CurrentIntervalDays,
+			&i.NextReviewAt,
+			&i.LastReviewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPracticeCardsByDeck = `-- name: GetPracticeCardsByDeck :many
+
+SELECT 
+    s.id_sense,
+    s.id_word,
+    w.lemma,
+    w.part_of_speech,
+    r.code AS region_code,
+    r.name AS region_name,
+    r.flag_emoji,
+    s.short_definition,
+    s.definition,
+    s.cultural_note,
+    s.image_url,
+    w.friendly_blurb,
+    w.etymology,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar,
+    um.id_user AS mastery_user_id,
+    coalesce(um.progress_stage::TEXT, 'NEW') AS progress_stage,
+    coalesce(um.mastery_percentage, 0.0)::REAL AS mastery_percentage,
+    coalesce(um.consecutive_correct, 0)::INT AS consecutive_correct,
+    coalesce(um.times_reviewed, 0)::INT AS times_reviewed,
+    coalesce(um.easiness_factor, 2.5)::REAL AS easiness_factor,
+    coalesce(um.current_interval_days, 1)::INT AS current_interval_days,
+    coalesce(um.next_review_at, now()) AS next_review_at,
+    coalesce(um.last_reviewed_at, now()) AS last_reviewed_at
+FROM deck_items di
+JOIN senses s ON s.id_sense = di.id_sense
+JOIN words w ON w.id_word = s.id_word
+JOIN regions r ON r.id_region = s.id_region
+LEFT JOIN user_mastery um ON um.id_sense = s.id_sense AND um.id_user = $1
+WHERE di.id_deck = $2
+  AND s.state = 'APPROVED'
+ORDER BY
+  CASE WHEN um.id_user IS NULL OR um.next_review_at <= now() THEN 0 ELSE 1 END ASC,
+  COALESCE(um.mastery_percentage, 0.0) ASC,
+  COALESCE(um.last_reviewed_at, '1970-01-01'::timestamptz) ASC,
+  di.sort_order ASC
+LIMIT $3
+`
+
+type GetPracticeCardsByDeckParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	DeckID   int32     `json:"deck_id"`
+	LimitVal int32     `json:"limit_val"`
+}
+
+type GetPracticeCardsByDeckRow struct {
+	IDSense             int32              `json:"id_sense"`
+	IDWord              int32              `json:"id_word"`
+	Lemma               string             `json:"lemma"`
+	PartOfSpeech        string             `json:"part_of_speech"`
+	RegionCode          string             `json:"region_code"`
+	RegionName          string             `json:"region_name"`
+	FlagEmoji           string             `json:"flag_emoji"`
+	ShortDefinition     string             `json:"short_definition"`
+	Definition          string             `json:"definition"`
+	CulturalNote        pgtype.Text        `json:"cultural_note"`
+	ImageUrl            pgtype.Text        `json:"image_url"`
+	FriendlyBlurb       pgtype.Text        `json:"friendly_blurb"`
+	Etymology           pgtype.Text        `json:"etymology"`
+	UsageFrequency      string             `json:"usage_frequency"`
+	IsTabooOrVulgar     bool               `json:"is_taboo_or_vulgar"`
+	MasteryUserID       pgtype.UUID        `json:"mastery_user_id"`
+	ProgressStage       interface{}        `json:"progress_stage"`
+	MasteryPercentage   float32            `json:"mastery_percentage"`
+	ConsecutiveCorrect  int32              `json:"consecutive_correct"`
+	TimesReviewed       int32              `json:"times_reviewed"`
+	EasinessFactor      float32            `json:"easiness_factor"`
+	CurrentIntervalDays int32              `json:"current_interval_days"`
+	NextReviewAt        pgtype.Timestamptz `json:"next_review_at"`
+	LastReviewedAt      pgtype.Timestamptz `json:"last_reviewed_at"`
+}
+
+// ==============================================================================
+// 16. MODO PRÁCTICA, DISTRACTORES Y EQUIVALENTES REGIONALES (SOLO DECK GAME)
+// ==============================================================================
+func (q *Queries) GetPracticeCardsByDeck(ctx context.Context, arg GetPracticeCardsByDeckParams) ([]GetPracticeCardsByDeckRow, error) {
+	rows, err := q.db.Query(ctx, getPracticeCardsByDeck, arg.UserID, arg.DeckID, arg.LimitVal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPracticeCardsByDeckRow{}
+	for rows.Next() {
+		var i GetPracticeCardsByDeckRow
+		if err := rows.Scan(
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.PartOfSpeech,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.FlagEmoji,
+			&i.ShortDefinition,
+			&i.Definition,
+			&i.CulturalNote,
+			&i.ImageUrl,
+			&i.FriendlyBlurb,
+			&i.Etymology,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
+			&i.MasteryUserID,
+			&i.ProgressStage,
+			&i.MasteryPercentage,
+			&i.ConsecutiveCorrect,
+			&i.TimesReviewed,
+			&i.EasinessFactor,
+			&i.CurrentIntervalDays,
+			&i.NextReviewAt,
+			&i.LastReviewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRegionalEquivalentsForSenses = `-- name: GetRegionalEquivalentsForSenses :many
+SELECT
+    cm1.id_sense AS source_id_sense,
+    s2.id_sense,
+    s2.id_word,
+    w2.lemma,
+    r2.code AS region_code,
+    r2.name AS region_name,
+    s2.short_definition
+FROM concept_mappings cm1
+JOIN senses s1 ON s1.id_sense = cm1.id_sense
+JOIN concept_mappings cm2 ON cm2.id_concept = cm1.id_concept
+JOIN senses s2 ON s2.id_sense = cm2.id_sense
+JOIN words w2 ON w2.id_word = s2.id_word
+JOIN regions r2 ON r2.id_region = s2.id_region
+WHERE cm1.id_sense = ANY($1::int[])
+  AND s2.state = 'APPROVED'
+  AND s2.id_region <> s1.id_region
+  AND s2.id_sense <> s1.id_sense
+ORDER BY cm1.id_sense ASC, r2.code ASC, s2.id_sense ASC
+`
+
+type GetRegionalEquivalentsForSensesRow struct {
+	SourceIDSense   int32  `json:"source_id_sense"`
+	IDSense         int32  `json:"id_sense"`
+	IDWord          int32  `json:"id_word"`
+	Lemma           string `json:"lemma"`
+	RegionCode      string `json:"region_code"`
+	RegionName      string `json:"region_name"`
+	ShortDefinition string `json:"short_definition"`
+}
+
+func (q *Queries) GetRegionalEquivalentsForSenses(ctx context.Context, dollar_1 []int32) ([]GetRegionalEquivalentsForSensesRow, error) {
+	rows, err := q.db.Query(ctx, getRegionalEquivalentsForSenses, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetRegionalEquivalentsForSensesRow{}
+	for rows.Next() {
+		var i GetRegionalEquivalentsForSensesRow
+		if err := rows.Scan(
+			&i.SourceIDSense,
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.ShortDefinition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getSameLemmaOtherRegionSenses = `-- name: GetSameLemmaOtherRegionSenses :many
+SELECT
+    s1.id_sense AS source_id_sense,
+    s2.id_sense,
+    s2.id_word,
+    w2.lemma,
+    r2.code AS region_code,
+    r2.name AS region_name,
+    s2.short_definition,
+    s2.definition
+FROM senses s1
+JOIN senses s2 ON s2.id_word = s1.id_word
+JOIN words w2 ON w2.id_word = s2.id_word
+JOIN regions r2 ON r2.id_region = s2.id_region
+WHERE s1.id_sense = ANY($1::int[])
+  AND s2.state = 'APPROVED'
+  AND s2.id_region <> s1.id_region
+  AND s2.id_sense <> s1.id_sense
+ORDER BY s1.id_sense ASC, r2.code ASC, s2.id_sense ASC
+`
+
+type GetSameLemmaOtherRegionSensesRow struct {
+	SourceIDSense   int32  `json:"source_id_sense"`
+	IDSense         int32  `json:"id_sense"`
+	IDWord          int32  `json:"id_word"`
+	Lemma           string `json:"lemma"`
+	RegionCode      string `json:"region_code"`
+	RegionName      string `json:"region_name"`
+	ShortDefinition string `json:"short_definition"`
+	Definition      string `json:"definition"`
+}
+
+func (q *Queries) GetSameLemmaOtherRegionSenses(ctx context.Context, dollar_1 []int32) ([]GetSameLemmaOtherRegionSensesRow, error) {
+	rows, err := q.db.Query(ctx, getSameLemmaOtherRegionSenses, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetSameLemmaOtherRegionSensesRow{}
+	for rows.Next() {
+		var i GetSameLemmaOtherRegionSensesRow
+		if err := rows.Scan(
+			&i.SourceIDSense,
+			&i.IDSense,
+			&i.IDWord,
+			&i.Lemma,
+			&i.RegionCode,
+			&i.RegionName,
+			&i.ShortDefinition,
+			&i.Definition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getStudyRoundByIDForUser = `-- name: GetStudyRoundByIDForUser :one
+SELECT id_round, id_user, id_deck, mode, total_questions, correct_first_try, current_chain, best_chain, redeemed_count, status, started_at, completed_at
+FROM study_rounds
+WHERE id_round = $1 AND id_user = $2
+`
+
+type GetStudyRoundByIDForUserParams struct {
+	IDRound uuid.UUID `json:"id_round"`
+	IDUser  uuid.UUID `json:"id_user"`
+}
+
+func (q *Queries) GetStudyRoundByIDForUser(ctx context.Context, arg GetStudyRoundByIDForUserParams) (StudyRound, error) {
+	row := q.db.QueryRow(ctx, getStudyRoundByIDForUser, arg.IDRound, arg.IDUser)
+	var i StudyRound
+	err := row.Scan(
+		&i.IDRound,
+		&i.IDUser,
+		&i.IDDeck,
+		&i.Mode,
+		&i.TotalQuestions,
+		&i.CorrectFirstTry,
+		&i.CurrentChain,
+		&i.BestChain,
+		&i.RedeemedCount,
+		&i.Status,
+		&i.StartedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const getStudyRoundItemBySense = `-- name: GetStudyRoundItemBySense :one
+SELECT
+    id_round,
+    item_order,
+    id_sense,
+    modality::TEXT AS modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage::TEXT AS prev_stage,
+    prev_mastery_percentage,
+    is_answered,
+    answered_correctly,
+    used_hint,
+    was_redeemed,
+    time_spent_ms,
+    xp_awarded
+FROM study_round_items
+WHERE id_round = $1 AND id_sense = $2
+`
+
+type GetStudyRoundItemBySenseParams struct {
+	IDRound uuid.UUID `json:"id_round"`
+	IDSense int32     `json:"id_sense"`
+}
+
+type GetStudyRoundItemBySenseRow struct {
+	IDRound               uuid.UUID `json:"id_round"`
+	ItemOrder             int16     `json:"item_order"`
+	IDSense               int32     `json:"id_sense"`
+	Modality              string    `json:"modality"`
+	Prompt                string    `json:"prompt"`
+	OptionsJson           []byte    `json:"options_json"`
+	CorrectAnswer         string    `json:"correct_answer"`
+	AcceptsTypedInput     bool      `json:"accepts_typed_input"`
+	HintText              string    `json:"hint_text"`
+	Explanation           string    `json:"explanation"`
+	WasDue                bool      `json:"was_due"`
+	PrevStage             string    `json:"prev_stage"`
+	PrevMasteryPercentage float32   `json:"prev_mastery_percentage"`
+	IsAnswered            bool      `json:"is_answered"`
+	AnsweredCorrectly     bool      `json:"answered_correctly"`
+	UsedHint              bool      `json:"used_hint"`
+	WasRedeemed           bool      `json:"was_redeemed"`
+	TimeSpentMs           int32     `json:"time_spent_ms"`
+	XpAwarded             int32     `json:"xp_awarded"`
+}
+
+func (q *Queries) GetStudyRoundItemBySense(ctx context.Context, arg GetStudyRoundItemBySenseParams) (GetStudyRoundItemBySenseRow, error) {
+	row := q.db.QueryRow(ctx, getStudyRoundItemBySense, arg.IDRound, arg.IDSense)
+	var i GetStudyRoundItemBySenseRow
+	err := row.Scan(
+		&i.IDRound,
+		&i.ItemOrder,
+		&i.IDSense,
+		&i.Modality,
+		&i.Prompt,
+		&i.OptionsJson,
+		&i.CorrectAnswer,
+		&i.AcceptsTypedInput,
+		&i.HintText,
+		&i.Explanation,
+		&i.WasDue,
+		&i.PrevStage,
+		&i.PrevMasteryPercentage,
+		&i.IsAnswered,
+		&i.AnsweredCorrectly,
+		&i.UsedHint,
+		&i.WasRedeemed,
+		&i.TimeSpentMs,
+		&i.XpAwarded,
+	)
+	return i, err
+}
+
 const getStudySessionCardsAll = `-- name: GetStudySessionCardsAll :many
 SELECT DISTINCT ON (s.id_sense)
     s.id_sense,
@@ -202,6 +1010,11 @@ SELECT DISTINCT ON (s.id_sense)
     s.short_definition,
     s.definition,
     s.cultural_note,
+    s.image_url,
+    w.friendly_blurb,
+    w.etymology,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar,
     um.id_user AS mastery_user_id,
     coalesce(um.progress_stage::TEXT, 'NEW') AS progress_stage,
     coalesce(um.mastery_percentage, 0.0)::REAL AS mastery_percentage,
@@ -241,6 +1054,11 @@ type GetStudySessionCardsAllRow struct {
 	ShortDefinition     string             `json:"short_definition"`
 	Definition          string             `json:"definition"`
 	CulturalNote        pgtype.Text        `json:"cultural_note"`
+	ImageUrl            pgtype.Text        `json:"image_url"`
+	FriendlyBlurb       pgtype.Text        `json:"friendly_blurb"`
+	Etymology           pgtype.Text        `json:"etymology"`
+	UsageFrequency      string             `json:"usage_frequency"`
+	IsTabooOrVulgar     bool               `json:"is_taboo_or_vulgar"`
 	MasteryUserID       pgtype.UUID        `json:"mastery_user_id"`
 	ProgressStage       interface{}        `json:"progress_stage"`
 	MasteryPercentage   float32            `json:"mastery_percentage"`
@@ -273,6 +1091,11 @@ func (q *Queries) GetStudySessionCardsAll(ctx context.Context, arg GetStudySessi
 			&i.ShortDefinition,
 			&i.Definition,
 			&i.CulturalNote,
+			&i.ImageUrl,
+			&i.FriendlyBlurb,
+			&i.Etymology,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
 			&i.MasteryUserID,
 			&i.ProgressStage,
 			&i.MasteryPercentage,
@@ -306,6 +1129,11 @@ SELECT
     s.short_definition,
     s.definition,
     s.cultural_note,
+    s.image_url,
+    w.friendly_blurb,
+    w.etymology,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar,
     um.id_user AS mastery_user_id,
     coalesce(um.progress_stage::TEXT, 'NEW') AS progress_stage,
     coalesce(um.mastery_percentage, 0.0)::REAL AS mastery_percentage,
@@ -344,6 +1172,11 @@ type GetStudySessionCardsByDeckRow struct {
 	ShortDefinition     string             `json:"short_definition"`
 	Definition          string             `json:"definition"`
 	CulturalNote        pgtype.Text        `json:"cultural_note"`
+	ImageUrl            pgtype.Text        `json:"image_url"`
+	FriendlyBlurb       pgtype.Text        `json:"friendly_blurb"`
+	Etymology           pgtype.Text        `json:"etymology"`
+	UsageFrequency      string             `json:"usage_frequency"`
+	IsTabooOrVulgar     bool               `json:"is_taboo_or_vulgar"`
 	MasteryUserID       pgtype.UUID        `json:"mastery_user_id"`
 	ProgressStage       interface{}        `json:"progress_stage"`
 	MasteryPercentage   float32            `json:"mastery_percentage"`
@@ -379,6 +1212,11 @@ func (q *Queries) GetStudySessionCardsByDeck(ctx context.Context, arg GetStudySe
 			&i.ShortDefinition,
 			&i.Definition,
 			&i.CulturalNote,
+			&i.ImageUrl,
+			&i.FriendlyBlurb,
+			&i.Etymology,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
 			&i.MasteryUserID,
 			&i.ProgressStage,
 			&i.MasteryPercentage,
@@ -397,6 +1235,80 @@ func (q *Queries) GetStudySessionCardsByDeck(ctx context.Context, arg GetStudySe
 		return nil, err
 	}
 	return items, nil
+}
+
+const getUserAchievementBySlug = `-- name: GetUserAchievementBySlug :one
+SELECT
+    a.id_achievement,
+    a.slug,
+    a.title,
+    a.description,
+    coalesce(a.badge_icon_url, '') AS badge_icon_url,
+    a.xp_reward,
+    a.tier::TEXT AS tier,
+    a.category::TEXT AS category,
+    a.is_repeatable,
+    a.milestones_json,
+    (ua.id_user IS NOT NULL)::BOOLEAN AS is_unlocked,
+    ua.unlocked_at,
+    coalesce(ua.times_earned, 0)::INT AS times_earned,
+    coalesce(ua.progress_current, 0)::INT AS progress_current,
+    coalesce(ua.current_tier::TEXT, a.tier::TEXT) AS current_tier,
+    ua.first_earned_at,
+    ua.last_earned_at
+FROM achievements a
+LEFT JOIN user_achievements ua ON ua.id_achievement = a.id_achievement AND ua.id_user = $1
+WHERE a.slug = $2
+`
+
+type GetUserAchievementBySlugParams struct {
+	IDUser uuid.UUID `json:"id_user"`
+	Slug   string    `json:"slug"`
+}
+
+type GetUserAchievementBySlugRow struct {
+	IDAchievement   int32              `json:"id_achievement"`
+	Slug            string             `json:"slug"`
+	Title           string             `json:"title"`
+	Description     string             `json:"description"`
+	BadgeIconUrl    string             `json:"badge_icon_url"`
+	XpReward        int32              `json:"xp_reward"`
+	Tier            string             `json:"tier"`
+	Category        string             `json:"category"`
+	IsRepeatable    bool               `json:"is_repeatable"`
+	MilestonesJson  []byte             `json:"milestones_json"`
+	IsUnlocked      bool               `json:"is_unlocked"`
+	UnlockedAt      pgtype.Timestamptz `json:"unlocked_at"`
+	TimesEarned     int32              `json:"times_earned"`
+	ProgressCurrent int32              `json:"progress_current"`
+	CurrentTier     interface{}        `json:"current_tier"`
+	FirstEarnedAt   pgtype.Timestamptz `json:"first_earned_at"`
+	LastEarnedAt    pgtype.Timestamptz `json:"last_earned_at"`
+}
+
+func (q *Queries) GetUserAchievementBySlug(ctx context.Context, arg GetUserAchievementBySlugParams) (GetUserAchievementBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getUserAchievementBySlug, arg.IDUser, arg.Slug)
+	var i GetUserAchievementBySlugRow
+	err := row.Scan(
+		&i.IDAchievement,
+		&i.Slug,
+		&i.Title,
+		&i.Description,
+		&i.BadgeIconUrl,
+		&i.XpReward,
+		&i.Tier,
+		&i.Category,
+		&i.IsRepeatable,
+		&i.MilestonesJson,
+		&i.IsUnlocked,
+		&i.UnlockedAt,
+		&i.TimesEarned,
+		&i.ProgressCurrent,
+		&i.CurrentTier,
+		&i.FirstEarnedAt,
+		&i.LastEarnedAt,
+	)
+	return i, err
 }
 
 const getUserGamificationProfile = `-- name: GetUserGamificationProfile :one
@@ -485,6 +1397,198 @@ func (q *Queries) GetUserMasteryForSense(ctx context.Context, arg GetUserMastery
 	return i, err
 }
 
+const getUserTopMasteredRegionCount = `-- name: GetUserTopMasteredRegionCount :one
+SELECT COALESCE(MAX(region_count), 0)::INT AS top_count
+FROM (
+  SELECT count(*)::INT AS region_count
+  FROM user_mastery um
+  JOIN senses s ON s.id_sense = um.id_sense
+  WHERE um.id_user = $1 AND um.progress_stage = 'MASTERED'
+  GROUP BY s.id_region
+) sub
+`
+
+func (q *Queries) GetUserTopMasteredRegionCount(ctx context.Context, idUser uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getUserTopMasteredRegionCount, idUser)
+	var top_count int32
+	err := row.Scan(&top_count)
+	return top_count, err
+}
+
+const insertSoloQuizAttempt = `-- name: InsertSoloQuizAttempt :exec
+INSERT INTO quiz_attempts (
+    id_user,
+    id_sense,
+    selected_option,
+    is_correct,
+    quality_rating,
+    time_spent_ms,
+    points_earned
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7
+)
+`
+
+type InsertSoloQuizAttemptParams struct {
+	IDUser         uuid.UUID   `json:"id_user"`
+	IDSense        int32       `json:"id_sense"`
+	SelectedOption string      `json:"selected_option"`
+	IsCorrect      bool        `json:"is_correct"`
+	QualityRating  pgtype.Int2 `json:"quality_rating"`
+	TimeSpentMs    int32       `json:"time_spent_ms"`
+	PointsEarned   int32       `json:"points_earned"`
+}
+
+func (q *Queries) InsertSoloQuizAttempt(ctx context.Context, arg InsertSoloQuizAttemptParams) error {
+	_, err := q.db.Exec(ctx, insertSoloQuizAttempt,
+		arg.IDUser,
+		arg.IDSense,
+		arg.SelectedOption,
+		arg.IsCorrect,
+		arg.QualityRating,
+		arg.TimeSpentMs,
+		arg.PointsEarned,
+	)
+	return err
+}
+
+const insertStudyRoundItem = `-- name: InsertStudyRoundItem :one
+INSERT INTO study_round_items (
+    id_round,
+    item_order,
+    id_sense,
+    modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage,
+    prev_mastery_percentage
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4::question_type,
+    $5,
+    $6,
+    $7,
+    $8,
+    $9,
+    $10,
+    $11,
+    $12::mastery_stage,
+    $13
+)
+RETURNING
+    id_round,
+    item_order,
+    id_sense,
+    modality::TEXT AS modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage::TEXT AS prev_stage,
+    prev_mastery_percentage,
+    is_answered,
+    answered_correctly,
+    used_hint,
+    was_redeemed,
+    time_spent_ms,
+    xp_awarded
+`
+
+type InsertStudyRoundItemParams struct {
+	IDRound               uuid.UUID    `json:"id_round"`
+	ItemOrder             int16        `json:"item_order"`
+	IDSense               int32        `json:"id_sense"`
+	Modality              QuestionType `json:"modality"`
+	Prompt                string       `json:"prompt"`
+	OptionsJson           []byte       `json:"options_json"`
+	CorrectAnswer         string       `json:"correct_answer"`
+	AcceptsTypedInput     bool         `json:"accepts_typed_input"`
+	HintText              string       `json:"hint_text"`
+	Explanation           string       `json:"explanation"`
+	WasDue                bool         `json:"was_due"`
+	PrevStage             MasteryStage `json:"prev_stage"`
+	PrevMasteryPercentage float32      `json:"prev_mastery_percentage"`
+}
+
+type InsertStudyRoundItemRow struct {
+	IDRound               uuid.UUID `json:"id_round"`
+	ItemOrder             int16     `json:"item_order"`
+	IDSense               int32     `json:"id_sense"`
+	Modality              string    `json:"modality"`
+	Prompt                string    `json:"prompt"`
+	OptionsJson           []byte    `json:"options_json"`
+	CorrectAnswer         string    `json:"correct_answer"`
+	AcceptsTypedInput     bool      `json:"accepts_typed_input"`
+	HintText              string    `json:"hint_text"`
+	Explanation           string    `json:"explanation"`
+	WasDue                bool      `json:"was_due"`
+	PrevStage             string    `json:"prev_stage"`
+	PrevMasteryPercentage float32   `json:"prev_mastery_percentage"`
+	IsAnswered            bool      `json:"is_answered"`
+	AnsweredCorrectly     bool      `json:"answered_correctly"`
+	UsedHint              bool      `json:"used_hint"`
+	WasRedeemed           bool      `json:"was_redeemed"`
+	TimeSpentMs           int32     `json:"time_spent_ms"`
+	XpAwarded             int32     `json:"xp_awarded"`
+}
+
+func (q *Queries) InsertStudyRoundItem(ctx context.Context, arg InsertStudyRoundItemParams) (InsertStudyRoundItemRow, error) {
+	row := q.db.QueryRow(ctx, insertStudyRoundItem,
+		arg.IDRound,
+		arg.ItemOrder,
+		arg.IDSense,
+		arg.Modality,
+		arg.Prompt,
+		arg.OptionsJson,
+		arg.CorrectAnswer,
+		arg.AcceptsTypedInput,
+		arg.HintText,
+		arg.Explanation,
+		arg.WasDue,
+		arg.PrevStage,
+		arg.PrevMasteryPercentage,
+	)
+	var i InsertStudyRoundItemRow
+	err := row.Scan(
+		&i.IDRound,
+		&i.ItemOrder,
+		&i.IDSense,
+		&i.Modality,
+		&i.Prompt,
+		&i.OptionsJson,
+		&i.CorrectAnswer,
+		&i.AcceptsTypedInput,
+		&i.HintText,
+		&i.Explanation,
+		&i.WasDue,
+		&i.PrevStage,
+		&i.PrevMasteryPercentage,
+		&i.IsAnswered,
+		&i.AnsweredCorrectly,
+		&i.UsedHint,
+		&i.WasRedeemed,
+		&i.TimeSpentMs,
+		&i.XpAwarded,
+	)
+	return i, err
+}
+
 const insertXPTransaction = `-- name: InsertXPTransaction :one
 INSERT INTO xp_transactions (
     id_user,
@@ -555,6 +1659,11 @@ SELECT
     s.short_definition,
     s.definition,
     s.cultural_note,
+    s.image_url,
+    w.friendly_blurb,
+    w.etymology,
+    s.usage_frequency::TEXT AS usage_frequency,
+    s.is_taboo_or_vulgar,
     um.id_user AS mastery_user_id,
     um.progress_stage::TEXT AS progress_stage,
     um.mastery_percentage,
@@ -589,6 +1698,11 @@ type ListMasteryCardsByStageRow struct {
 	ShortDefinition     string             `json:"short_definition"`
 	Definition          string             `json:"definition"`
 	CulturalNote        pgtype.Text        `json:"cultural_note"`
+	ImageUrl            pgtype.Text        `json:"image_url"`
+	FriendlyBlurb       pgtype.Text        `json:"friendly_blurb"`
+	Etymology           pgtype.Text        `json:"etymology"`
+	UsageFrequency      string             `json:"usage_frequency"`
+	IsTabooOrVulgar     bool               `json:"is_taboo_or_vulgar"`
 	MasteryUserID       uuid.UUID          `json:"mastery_user_id"`
 	ProgressStage       string             `json:"progress_stage"`
 	MasteryPercentage   float32            `json:"mastery_percentage"`
@@ -621,6 +1735,11 @@ func (q *Queries) ListMasteryCardsByStage(ctx context.Context, arg ListMasteryCa
 			&i.ShortDefinition,
 			&i.Definition,
 			&i.CulturalNote,
+			&i.ImageUrl,
+			&i.FriendlyBlurb,
+			&i.Etymology,
+			&i.UsageFrequency,
+			&i.IsTabooOrVulgar,
 			&i.MasteryUserID,
 			&i.ProgressStage,
 			&i.MasteryPercentage,
@@ -697,6 +1816,94 @@ func (q *Queries) ListRecentXPTransactions(ctx context.Context, arg ListRecentXP
 	return items, nil
 }
 
+const listStudyRoundItems = `-- name: ListStudyRoundItems :many
+SELECT
+    id_round,
+    item_order,
+    id_sense,
+    modality::TEXT AS modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage::TEXT AS prev_stage,
+    prev_mastery_percentage,
+    is_answered,
+    answered_correctly,
+    used_hint,
+    was_redeemed,
+    time_spent_ms,
+    xp_awarded
+FROM study_round_items
+WHERE id_round = $1
+ORDER BY item_order ASC
+`
+
+type ListStudyRoundItemsRow struct {
+	IDRound               uuid.UUID `json:"id_round"`
+	ItemOrder             int16     `json:"item_order"`
+	IDSense               int32     `json:"id_sense"`
+	Modality              string    `json:"modality"`
+	Prompt                string    `json:"prompt"`
+	OptionsJson           []byte    `json:"options_json"`
+	CorrectAnswer         string    `json:"correct_answer"`
+	AcceptsTypedInput     bool      `json:"accepts_typed_input"`
+	HintText              string    `json:"hint_text"`
+	Explanation           string    `json:"explanation"`
+	WasDue                bool      `json:"was_due"`
+	PrevStage             string    `json:"prev_stage"`
+	PrevMasteryPercentage float32   `json:"prev_mastery_percentage"`
+	IsAnswered            bool      `json:"is_answered"`
+	AnsweredCorrectly     bool      `json:"answered_correctly"`
+	UsedHint              bool      `json:"used_hint"`
+	WasRedeemed           bool      `json:"was_redeemed"`
+	TimeSpentMs           int32     `json:"time_spent_ms"`
+	XpAwarded             int32     `json:"xp_awarded"`
+}
+
+func (q *Queries) ListStudyRoundItems(ctx context.Context, idRound uuid.UUID) ([]ListStudyRoundItemsRow, error) {
+	rows, err := q.db.Query(ctx, listStudyRoundItems, idRound)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudyRoundItemsRow{}
+	for rows.Next() {
+		var i ListStudyRoundItemsRow
+		if err := rows.Scan(
+			&i.IDRound,
+			&i.ItemOrder,
+			&i.IDSense,
+			&i.Modality,
+			&i.Prompt,
+			&i.OptionsJson,
+			&i.CorrectAnswer,
+			&i.AcceptsTypedInput,
+			&i.HintText,
+			&i.Explanation,
+			&i.WasDue,
+			&i.PrevStage,
+			&i.PrevMasteryPercentage,
+			&i.IsAnswered,
+			&i.AnsweredCorrectly,
+			&i.UsedHint,
+			&i.WasRedeemed,
+			&i.TimeSpentMs,
+			&i.XpAwarded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserAchievements = `-- name: ListUserAchievements :many
 SELECT 
     a.id_achievement,
@@ -707,24 +1914,38 @@ SELECT
     a.xp_reward,
     a.tier::TEXT AS tier,
     a.category::TEXT AS category,
+    a.is_repeatable,
+    a.milestones_json,
     (ua.id_user IS NOT NULL)::BOOLEAN AS is_unlocked,
-    ua.unlocked_at
+    ua.unlocked_at,
+    coalesce(ua.times_earned, 0)::INT AS times_earned,
+    coalesce(ua.progress_current, 0)::INT AS progress_current,
+    coalesce(ua.current_tier::TEXT, a.tier::TEXT) AS current_tier,
+    ua.first_earned_at,
+    ua.last_earned_at
 FROM achievements a
 LEFT JOIN user_achievements ua ON ua.id_achievement = a.id_achievement AND ua.id_user = $1
 ORDER BY a.id_achievement ASC
 `
 
 type ListUserAchievementsRow struct {
-	IDAchievement int32              `json:"id_achievement"`
-	Slug          string             `json:"slug"`
-	Title         string             `json:"title"`
-	Description   string             `json:"description"`
-	BadgeIconUrl  string             `json:"badge_icon_url"`
-	XpReward      int32              `json:"xp_reward"`
-	Tier          string             `json:"tier"`
-	Category      string             `json:"category"`
-	IsUnlocked    bool               `json:"is_unlocked"`
-	UnlockedAt    pgtype.Timestamptz `json:"unlocked_at"`
+	IDAchievement   int32              `json:"id_achievement"`
+	Slug            string             `json:"slug"`
+	Title           string             `json:"title"`
+	Description     string             `json:"description"`
+	BadgeIconUrl    string             `json:"badge_icon_url"`
+	XpReward        int32              `json:"xp_reward"`
+	Tier            string             `json:"tier"`
+	Category        string             `json:"category"`
+	IsRepeatable    bool               `json:"is_repeatable"`
+	MilestonesJson  []byte             `json:"milestones_json"`
+	IsUnlocked      bool               `json:"is_unlocked"`
+	UnlockedAt      pgtype.Timestamptz `json:"unlocked_at"`
+	TimesEarned     int32              `json:"times_earned"`
+	ProgressCurrent int32              `json:"progress_current"`
+	CurrentTier     interface{}        `json:"current_tier"`
+	FirstEarnedAt   pgtype.Timestamptz `json:"first_earned_at"`
+	LastEarnedAt    pgtype.Timestamptz `json:"last_earned_at"`
 }
 
 // 11. Listar Logros con Estado para el Usuario
@@ -746,8 +1967,15 @@ func (q *Queries) ListUserAchievements(ctx context.Context, idUser uuid.UUID) ([
 			&i.XpReward,
 			&i.Tier,
 			&i.Category,
+			&i.IsRepeatable,
+			&i.MilestonesJson,
 			&i.IsUnlocked,
 			&i.UnlockedAt,
+			&i.TimesEarned,
+			&i.ProgressCurrent,
+			&i.CurrentTier,
+			&i.FirstEarnedAt,
+			&i.LastEarnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -774,6 +2002,309 @@ type UnlockUserAchievementParams struct {
 func (q *Queries) UnlockUserAchievement(ctx context.Context, arg UnlockUserAchievementParams) error {
 	_, err := q.db.Exec(ctx, unlockUserAchievement, arg.IDUser, arg.IDAchievement)
 	return err
+}
+
+const updateStudyRoundItemAnswer = `-- name: UpdateStudyRoundItemAnswer :one
+UPDATE study_round_items
+SET
+    is_answered = true,
+    answered_correctly = $1,
+    used_hint = $2,
+    time_spent_ms = $3,
+    xp_awarded = $4
+WHERE id_round = $5 AND id_sense = $6
+RETURNING
+    id_round,
+    item_order,
+    id_sense,
+    modality::TEXT AS modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage::TEXT AS prev_stage,
+    prev_mastery_percentage,
+    is_answered,
+    answered_correctly,
+    used_hint,
+    was_redeemed,
+    time_spent_ms,
+    xp_awarded
+`
+
+type UpdateStudyRoundItemAnswerParams struct {
+	AnsweredCorrectly bool      `json:"answered_correctly"`
+	UsedHint          bool      `json:"used_hint"`
+	TimeSpentMs       int32     `json:"time_spent_ms"`
+	XpAwarded         int32     `json:"xp_awarded"`
+	IDRound           uuid.UUID `json:"id_round"`
+	IDSense           int32     `json:"id_sense"`
+}
+
+type UpdateStudyRoundItemAnswerRow struct {
+	IDRound               uuid.UUID `json:"id_round"`
+	ItemOrder             int16     `json:"item_order"`
+	IDSense               int32     `json:"id_sense"`
+	Modality              string    `json:"modality"`
+	Prompt                string    `json:"prompt"`
+	OptionsJson           []byte    `json:"options_json"`
+	CorrectAnswer         string    `json:"correct_answer"`
+	AcceptsTypedInput     bool      `json:"accepts_typed_input"`
+	HintText              string    `json:"hint_text"`
+	Explanation           string    `json:"explanation"`
+	WasDue                bool      `json:"was_due"`
+	PrevStage             string    `json:"prev_stage"`
+	PrevMasteryPercentage float32   `json:"prev_mastery_percentage"`
+	IsAnswered            bool      `json:"is_answered"`
+	AnsweredCorrectly     bool      `json:"answered_correctly"`
+	UsedHint              bool      `json:"used_hint"`
+	WasRedeemed           bool      `json:"was_redeemed"`
+	TimeSpentMs           int32     `json:"time_spent_ms"`
+	XpAwarded             int32     `json:"xp_awarded"`
+}
+
+func (q *Queries) UpdateStudyRoundItemAnswer(ctx context.Context, arg UpdateStudyRoundItemAnswerParams) (UpdateStudyRoundItemAnswerRow, error) {
+	row := q.db.QueryRow(ctx, updateStudyRoundItemAnswer,
+		arg.AnsweredCorrectly,
+		arg.UsedHint,
+		arg.TimeSpentMs,
+		arg.XpAwarded,
+		arg.IDRound,
+		arg.IDSense,
+	)
+	var i UpdateStudyRoundItemAnswerRow
+	err := row.Scan(
+		&i.IDRound,
+		&i.ItemOrder,
+		&i.IDSense,
+		&i.Modality,
+		&i.Prompt,
+		&i.OptionsJson,
+		&i.CorrectAnswer,
+		&i.AcceptsTypedInput,
+		&i.HintText,
+		&i.Explanation,
+		&i.WasDue,
+		&i.PrevStage,
+		&i.PrevMasteryPercentage,
+		&i.IsAnswered,
+		&i.AnsweredCorrectly,
+		&i.UsedHint,
+		&i.WasRedeemed,
+		&i.TimeSpentMs,
+		&i.XpAwarded,
+	)
+	return i, err
+}
+
+const updateStudyRoundItemRedemption = `-- name: UpdateStudyRoundItemRedemption :one
+UPDATE study_round_items
+SET
+    was_redeemed = true,
+    xp_awarded = xp_awarded + $1
+WHERE id_round = $2 AND id_sense = $3
+RETURNING
+    id_round,
+    item_order,
+    id_sense,
+    modality::TEXT AS modality,
+    prompt,
+    options_json,
+    correct_answer,
+    accepts_typed_input,
+    hint_text,
+    explanation,
+    was_due,
+    prev_stage::TEXT AS prev_stage,
+    prev_mastery_percentage,
+    is_answered,
+    answered_correctly,
+    used_hint,
+    was_redeemed,
+    time_spent_ms,
+    xp_awarded
+`
+
+type UpdateStudyRoundItemRedemptionParams struct {
+	XpAwarded int32     `json:"xp_awarded"`
+	IDRound   uuid.UUID `json:"id_round"`
+	IDSense   int32     `json:"id_sense"`
+}
+
+type UpdateStudyRoundItemRedemptionRow struct {
+	IDRound               uuid.UUID `json:"id_round"`
+	ItemOrder             int16     `json:"item_order"`
+	IDSense               int32     `json:"id_sense"`
+	Modality              string    `json:"modality"`
+	Prompt                string    `json:"prompt"`
+	OptionsJson           []byte    `json:"options_json"`
+	CorrectAnswer         string    `json:"correct_answer"`
+	AcceptsTypedInput     bool      `json:"accepts_typed_input"`
+	HintText              string    `json:"hint_text"`
+	Explanation           string    `json:"explanation"`
+	WasDue                bool      `json:"was_due"`
+	PrevStage             string    `json:"prev_stage"`
+	PrevMasteryPercentage float32   `json:"prev_mastery_percentage"`
+	IsAnswered            bool      `json:"is_answered"`
+	AnsweredCorrectly     bool      `json:"answered_correctly"`
+	UsedHint              bool      `json:"used_hint"`
+	WasRedeemed           bool      `json:"was_redeemed"`
+	TimeSpentMs           int32     `json:"time_spent_ms"`
+	XpAwarded             int32     `json:"xp_awarded"`
+}
+
+func (q *Queries) UpdateStudyRoundItemRedemption(ctx context.Context, arg UpdateStudyRoundItemRedemptionParams) (UpdateStudyRoundItemRedemptionRow, error) {
+	row := q.db.QueryRow(ctx, updateStudyRoundItemRedemption, arg.XpAwarded, arg.IDRound, arg.IDSense)
+	var i UpdateStudyRoundItemRedemptionRow
+	err := row.Scan(
+		&i.IDRound,
+		&i.ItemOrder,
+		&i.IDSense,
+		&i.Modality,
+		&i.Prompt,
+		&i.OptionsJson,
+		&i.CorrectAnswer,
+		&i.AcceptsTypedInput,
+		&i.HintText,
+		&i.Explanation,
+		&i.WasDue,
+		&i.PrevStage,
+		&i.PrevMasteryPercentage,
+		&i.IsAnswered,
+		&i.AnsweredCorrectly,
+		&i.UsedHint,
+		&i.WasRedeemed,
+		&i.TimeSpentMs,
+		&i.XpAwarded,
+	)
+	return i, err
+}
+
+const updateStudyRoundProgress = `-- name: UpdateStudyRoundProgress :one
+UPDATE study_rounds
+SET
+    correct_first_try = $1,
+    current_chain = $2,
+    best_chain = $3,
+    redeemed_count = $4
+WHERE id_round = $5 AND id_user = $6
+RETURNING id_round, id_user, id_deck, mode, total_questions, correct_first_try, current_chain, best_chain, redeemed_count, status, started_at, completed_at
+`
+
+type UpdateStudyRoundProgressParams struct {
+	CorrectFirstTry int32     `json:"correct_first_try"`
+	CurrentChain    int32     `json:"current_chain"`
+	BestChain       int32     `json:"best_chain"`
+	RedeemedCount   int32     `json:"redeemed_count"`
+	IDRound         uuid.UUID `json:"id_round"`
+	IDUser          uuid.UUID `json:"id_user"`
+}
+
+func (q *Queries) UpdateStudyRoundProgress(ctx context.Context, arg UpdateStudyRoundProgressParams) (StudyRound, error) {
+	row := q.db.QueryRow(ctx, updateStudyRoundProgress,
+		arg.CorrectFirstTry,
+		arg.CurrentChain,
+		arg.BestChain,
+		arg.RedeemedCount,
+		arg.IDRound,
+		arg.IDUser,
+	)
+	var i StudyRound
+	err := row.Scan(
+		&i.IDRound,
+		&i.IDUser,
+		&i.IDDeck,
+		&i.Mode,
+		&i.TotalQuestions,
+		&i.CorrectFirstTry,
+		&i.CurrentChain,
+		&i.BestChain,
+		&i.RedeemedCount,
+		&i.Status,
+		&i.StartedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const upsertUserAchievementProgress = `-- name: UpsertUserAchievementProgress :one
+INSERT INTO user_achievements (
+    id_user,
+    id_achievement,
+    unlocked_at,
+    times_earned,
+    progress_current,
+    current_tier,
+    first_earned_at,
+    last_earned_at
+) VALUES (
+    $1,
+    $2,
+    now(),
+    $3,
+    $4,
+    $5::achievement_tier,
+    now(),
+    now()
+)
+ON CONFLICT (id_user, id_achievement) DO UPDATE SET
+    times_earned = EXCLUDED.times_earned,
+    progress_current = EXCLUDED.progress_current,
+    current_tier = EXCLUDED.current_tier,
+    last_earned_at = now()
+RETURNING
+    id_user,
+    id_achievement,
+    unlocked_at,
+    times_earned,
+    progress_current,
+    current_tier::TEXT AS current_tier,
+    first_earned_at,
+    last_earned_at
+`
+
+type UpsertUserAchievementProgressParams struct {
+	IDUser          uuid.UUID       `json:"id_user"`
+	IDAchievement   int32           `json:"id_achievement"`
+	TimesEarned     int32           `json:"times_earned"`
+	ProgressCurrent int32           `json:"progress_current"`
+	CurrentTier     AchievementTier `json:"current_tier"`
+}
+
+type UpsertUserAchievementProgressRow struct {
+	IDUser          uuid.UUID          `json:"id_user"`
+	IDAchievement   int32              `json:"id_achievement"`
+	UnlockedAt      pgtype.Timestamptz `json:"unlocked_at"`
+	TimesEarned     int32              `json:"times_earned"`
+	ProgressCurrent int32              `json:"progress_current"`
+	CurrentTier     string             `json:"current_tier"`
+	FirstEarnedAt   pgtype.Timestamptz `json:"first_earned_at"`
+	LastEarnedAt    pgtype.Timestamptz `json:"last_earned_at"`
+}
+
+func (q *Queries) UpsertUserAchievementProgress(ctx context.Context, arg UpsertUserAchievementProgressParams) (UpsertUserAchievementProgressRow, error) {
+	row := q.db.QueryRow(ctx, upsertUserAchievementProgress,
+		arg.IDUser,
+		arg.IDAchievement,
+		arg.TimesEarned,
+		arg.ProgressCurrent,
+		arg.CurrentTier,
+	)
+	var i UpsertUserAchievementProgressRow
+	err := row.Scan(
+		&i.IDUser,
+		&i.IDAchievement,
+		&i.UnlockedAt,
+		&i.TimesEarned,
+		&i.ProgressCurrent,
+		&i.CurrentTier,
+		&i.FirstEarnedAt,
+		&i.LastEarnedAt,
+	)
+	return i, err
 }
 
 const upsertUserMastery = `-- name: UpsertUserMastery :one

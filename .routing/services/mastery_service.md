@@ -17,8 +17,12 @@ erDiagram
     SENSES ||--o{ USER_MASTERY : "mastery per sense"
 
     USERS ||--o{ XP_TRANSACTIONS : "auditable ledger (RN11)"
-    ACHIEVEMENTS ||--o{ USER_ACHIEVEMENTS : "grants badge"
-    USERS ||--o{ USER_ACHIEVEMENTS : "unlocks"
+    ACHIEVEMENTS ||--o{ USER_ACHIEVEMENTS : "grants repeatable milestone badge"
+    USERS ||--o{ USER_ACHIEVEMENTS : "unlocks & progresses"
+    USERS ||--o{ STUDY_ROUNDS : "plays solo deck rounds"
+    DECKS ||--o{ STUDY_ROUNDS : "optional target deck"
+    STUDY_ROUNDS ||--o{ STUDY_ROUND_ITEMS : "server-authoritative items"
+    SENSES ||--o{ STUDY_ROUND_ITEMS : "tested sense"
 ```
 
 ### 3.4. Context 4: Personal Studio, Spaced Repetition (SM-2), and Gamification (`Studio & Mastery`)
@@ -42,7 +46,13 @@ Models the user's long-term memory state for a specific sense using the **SuperM
 #### 15. `XPTransaction`, `Achievement`, and `UserAchievement` (Tables: `xp_transactions`, `achievements`, `user_achievements`)
 Implement the auditable progression economy (**RN11**).
 * **`XPTransaction`:** **Immutable** (*ledger*) (`INSERT`-only). Each point gain (`amount_xp`) records its cause (`QUIZ_CORRECT`, `MATCH_WIN`, `DAILY_STREAK`, `DECK_COMPLETED`, `ACHIEVEMENT_UNLOCKED`) and `metadata_id`. The balance `users.total_xp` is the materialized projection of this ledger, enabling reconstruction and auditing in case of any anomaly (**CU13 2a**).
-* **`Achievement` and `UserAchievement`:** Badge catalog by rarity (`BRONZE`, `SILVER`, `GOLD`, `PLATINUM`, `DIAMOND`) and category (`STREAK`, `COMPETITION`, `MASTERY`, `DIALECT_EXPLORER`).
+* **`Achievement` and `UserAchievement`:** Badge catalog by rarity (`BRONZE`, `SILVER`, `GOLD`, `PLATINUM`, `DIAMOND`) and category (`STREAK`, `COMPETITION`, `MASTERY`, `DIALECT_EXPLORER`). Supports repeatable milestone progression (`achievements.is_repeatable`, `achievements.milestones_json`) and per-user tracking (`user_achievements.times_earned`, `progress_current`, `current_tier`, `first_earned_at`, `last_earned_at`).
+  * **12 Canonical Achievements:** `primeros_pasos` (First Steps, non-repeatable), `chilango_master` (Regional Specialist), `ojo_critico` (Arena Contender), `answer_chain_5` (Sharp Chain), `answer_chain_10` (Unbroken Run), `daily_streak` (Daily Discipline), `sense_mastered` (Wordsmith), `clean_sweep` (Clean Sweep), `redemption_arc` (Second Wind), `dialect_bridge` (Dialect Bridge), `polyglot_explorer` (Pan-Hispanic Atlas), `deck_finisher` (Deck Finisher).
+
+#### 16. `StudyRound` and `StudyRoundItem` (Tables: `study_rounds`, `study_round_items`)
+Server-authoritative solo deck game sessions (**CU12**):
+* **`study_rounds`:** Tracks `id_round`, `id_user`, `id_deck` (nullable for all-Studio rounds), `mode` (`DUE | PRACTICE`), `total_questions`, `correct_first_try`, `current_chain`, `best_chain`, `redeemed_count`, `status` (`IN_PROGRESS | COMPLETED`), `started_at`, `completed_at`.
+* **`study_round_items`:** Persists each generated question (`item_order`, `id_sense`, `modality` (`question_type`), `prompt`, `options_json`, `correct_answer`, `accepts_typed_input`, `hint_text`, `explanation`, `was_due`, `prev_stage`, `prev_mastery_percentage`) and server-graded answer state (`is_answered`, `answered_correctly`, `used_hint`, `was_redeemed`, `time_spent_ms`, `xp_awarded`). Unique constraint `(id_round, id_sense)`.
 
 ---
 
@@ -86,19 +96,34 @@ type UserMastery struct {
 	LastReviewedAt      time.Time    `json:"last_reviewed_at"`
 }
 
+type RegionalEquivalentItem struct {
+	IDSense         int    `json:"id_sense"`
+	IDWord          int    `json:"id_word"`
+	Lemma           string `json:"lemma"`
+	RegionCode      string `json:"region_code"`
+	RegionName      string `json:"region_name"`
+	ShortDefinition string `json:"short_definition"`
+}
+
 type StudyCardItem struct {
-	IDSense         int          `json:"id_sense"`
-	IDWord          int          `json:"id_word"`
-	Lemma           string       `json:"lemma"`
-	PartOfSpeech    string       `json:"part_of_speech"`
-	RegionCode      string       `json:"region_code"`
-	RegionName      string       `json:"region_name"`
-	FlagEmoji       string       `json:"flag_emoji"`
-	ShortDefinition string       `json:"short_definition"`
-	Definition      string       `json:"definition"`
-	CulturalNote    *string      `json:"cultural_note,omitempty"`
-	Examples        []Example    `json:"examples"`
-	CurrentMastery  *UserMastery `json:"current_mastery,omitempty"` // nil if NEW card
+	IDSense             int                      `json:"id_sense"`
+	IDWord              int                      `json:"id_word"`
+	Lemma               string                   `json:"lemma"`
+	PartOfSpeech        string                   `json:"part_of_speech"`
+	RegionCode          string                   `json:"region_code"`
+	RegionName          string                   `json:"region_name"`
+	FlagEmoji           string                   `json:"flag_emoji"`
+	ShortDefinition     string                   `json:"short_definition"`
+	Definition          string                   `json:"definition"`
+	CulturalNote        *string                  `json:"cultural_note,omitempty"`
+	ImageURL            *string                  `json:"image_url,omitempty"`
+	FriendlyBlurb       *string                  `json:"friendly_blurb,omitempty"`
+	Etymology           *string                  `json:"etymology,omitempty"`
+	UsageFrequency      string                   `json:"usage_frequency"`
+	IsTabooOrVulgar     bool                     `json:"is_taboo_or_vulgar"`
+	Examples            []Example                `json:"examples"`
+	RegionalEquivalents []RegionalEquivalentItem `json:"regional_equivalents,omitempty"`
+	CurrentMastery      *UserMastery             `json:"current_mastery,omitempty"` // nil if NEW card
 }
 
 type StudySessionPayload struct {
@@ -130,17 +155,30 @@ type XPTransactionItem struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+type AchievementMilestone struct {
+	Target    int    `json:"target"`
+	Tier      string `json:"tier"`
+	XPBonus   int    `json:"xp_bonus"`
+	IsReached bool   `json:"is_reached"`
+}
+
 type AchievementStatus struct {
-	IDAchievement string     `json:"id_achievement"`
-	Code          string     `json:"code"`
-	Name          string     `json:"name"`
-	Description   string     `json:"description"`
-	Category      string     `json:"category"`
-	Tier          string     `json:"tier"` // 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'
-	IconName      string     `json:"icon_name"`
-	XPReward      int        `json:"xp_reward"`
-	IsUnlocked    bool       `json:"is_unlocked"`
-	UnlockedAt    *time.Time `json:"unlocked_at,omitempty"`
+	IDAchievement   string                 `json:"id_achievement"`
+	Code            string                 `json:"code"`
+	Name            string                 `json:"name"`
+	Description     string                 `json:"description"`
+	Category        string                 `json:"category"`
+	Tier            string                 `json:"tier"` // 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'
+	IconName        string                 `json:"icon_name"`
+	XPReward        int                    `json:"xp_reward"`
+	IsUnlocked      bool                   `json:"is_unlocked"`
+	UnlockedAt      *time.Time             `json:"unlocked_at,omitempty"`
+	IsRepeatable    bool                   `json:"is_repeatable"`
+	TimesEarned     int                    `json:"times_earned"`
+	ProgressCurrent int                    `json:"progress_current"`
+	FirstEarnedAt   *time.Time             `json:"first_earned_at,omitempty"`
+	LastEarnedAt    *time.Time             `json:"last_earned_at,omitempty"`
+	Milestones      []AchievementMilestone `json:"milestones,omitempty"`
 }
 
 type MasteryDashboard struct {
@@ -158,6 +196,111 @@ type MasteryDashboard struct {
 	RecentXP          []XPTransactionItem `json:"recent_xp_transactions"`
 	Achievements      []AchievementStatus `json:"achievements"`
 }
+
+type StudyRoundMode string
+
+const (
+	StudyModeAuto     StudyRoundMode = "AUTO"
+	StudyModeDue      StudyRoundMode = "DUE"
+	StudyModePractice StudyRoundMode = "PRACTICE"
+)
+
+type StartStudyRoundRequest struct {
+	IDDeck *int   `json:"id_deck,omitempty"`
+	Limit  int    `json:"limit"`
+	Mode   string `json:"mode"`
+}
+
+type StudyRoundQuestion struct {
+	ItemOrder         int           `json:"item_order"`
+	IDSense           int           `json:"id_sense"`
+	Modality          string        `json:"modality"`
+	Prompt            string        `json:"prompt"`
+	Options           []string      `json:"options"`
+	AcceptsTypedInput bool          `json:"accepts_typed_input"`
+	HintText          string        `json:"hint_text"`
+	WasDue            bool          `json:"was_due"`
+	Card              StudyCardItem `json:"card"`
+}
+
+type StudyRoundPayload struct {
+	IDRound   string               `json:"id_round"`
+	DeckID    *int                 `json:"deck_id,omitempty"`
+	DeckTitle *string              `json:"deck_title,omitempty"`
+	Mode      string               `json:"mode"`
+	TotalDue  int                  `json:"total_due"`
+	Questions []StudyRoundQuestion `json:"questions"`
+}
+
+type SubmitRoundAnswerRequest struct {
+	IDSense        int    `json:"id_sense"`
+	SelectedOption string `json:"selected_option"`
+	UsedHint       bool   `json:"used_hint"`
+	IsRedemption   bool   `json:"is_redemption"`
+	TimeSpentMs    int    `json:"time_spent_ms"`
+}
+
+type RoundAnswerResult struct {
+	IDSense             int                 `json:"id_sense"`
+	IsCorrect           bool                `json:"is_correct"`
+	CorrectAnswer       string              `json:"correct_answer"`
+	Explanation         string              `json:"explanation"`
+	WasRedemption       bool                `json:"was_redemption"`
+	PreviousMastery     *UserMastery        `json:"previous_mastery,omitempty"`
+	UpdatedMastery      UserMastery         `json:"updated_mastery"`
+	XPAwarded           int                 `json:"xp_awarded"`
+	CurrentChain        int                 `json:"current_chain"`
+	BestChain           int                 `json:"best_chain"`
+	NewTotalXP          int                 `json:"new_total_xp"`
+	NewLevel            int                 `json:"new_level"`
+	CurrentStreak       int                 `json:"current_streak"`
+	Card                StudyCardItem       `json:"card"`
+	NewlyUnlockedBadges []AchievementStatus `json:"newly_unlocked_badges,omitempty"`
+}
+
+type RoundXPBreakdownItem struct {
+	Reason   string `json:"reason"`
+	Label    string `json:"label"`
+	AmountXP int    `json:"amount_xp"`
+}
+
+type RoundWordDelta struct {
+	IDSense                int          `json:"id_sense"`
+	IDWord                 int          `json:"id_word"`
+	Lemma                  string       `json:"lemma"`
+	RegionName             string       `json:"region_name"`
+	ShortDefinition        string       `json:"short_definition"`
+	PreviousStage          MasteryStage `json:"previous_stage"`
+	PreviousMasteryPercent float32      `json:"previous_mastery_percent"`
+	UpdatedStage           MasteryStage `json:"updated_stage"`
+	UpdatedMasteryPercent  float32      `json:"updated_mastery_percent"`
+	NextIntervalDays       int          `json:"next_interval_days"`
+	FirstTryCorrect        bool         `json:"first_try_correct"`
+	WasRedeemed            bool         `json:"was_redeemed"`
+	XPAwarded              int          `json:"xp_awarded"`
+}
+
+type RoundSummaryPayload struct {
+	IDRound           string                 `json:"id_round"`
+	DeckID            *int                   `json:"deck_id,omitempty"`
+	DeckTitle         *string                `json:"deck_title,omitempty"`
+	Mode              string                 `json:"mode"`
+	TotalQuestions    int                    `json:"total_questions"`
+	CorrectFirstTry   int                    `json:"correct_first_try"`
+	RedeemedCount     int                    `json:"redeemed_count"`
+	AccuracyPercent   float32                `json:"accuracy_percent"`
+	BestChain         int                    `json:"best_chain"`
+	AvgTimeMs         int                    `json:"avg_time_ms"`
+	CurrentStreak     int                    `json:"current_streak"`
+	LongestStreak     int                    `json:"longest_streak"`
+	TotalXPEarned     int                    `json:"total_xp_earned"`
+	NewTotalXP        int                    `json:"new_total_xp"`
+	NewLevel          int                    `json:"new_level"`
+	XPBreakdown       []RoundXPBreakdownItem `json:"xp_breakdown"`
+	WordDeltas        []RoundWordDelta       `json:"word_deltas"`
+	RoundAchievements []AchievementStatus    `json:"round_achievements"`
+	ClosestMilestone  *AchievementStatus     `json:"closest_milestone,omitempty"`
+}
 ```
 
 > `Example` (used by `StudyCardItem.Examples`) is defined in `pkg/models/dictionary.go`; see [`dictionary_service.md`](dictionary_service.md). `AchievementStatus` is also embedded in `PublicUserProfile.UnlockedBadges` ([`identity_service.md`](identity_service.md)). `StudyCardItem.flag_emoji` is part of the wire contract but must never be rendered in the UI.
@@ -171,6 +314,9 @@ type MasteryService interface {
 	GetMasteryDashboard(ctx context.Context, userID string) (*models.MasteryDashboard, error)
 	ListMasteryItems(ctx context.Context, userID string, stage *string) ([]models.StudyCardItem, error)
 	ListXPLedger(ctx context.Context, userID string, limit int) ([]models.XPTransactionItem, error)
+	StartStudyRound(ctx context.Context, userID string, userRole models.AccountRole, req models.StartStudyRoundRequest) (*models.StudyRoundPayload, error)
+	SubmitRoundAnswer(ctx context.Context, userID string, roundID string, req models.SubmitRoundAnswerRequest) (*models.RoundAnswerResult, error)
+	CompleteStudyRound(ctx context.Context, userID string, roundID string) (*models.RoundSummaryPayload, error)
 }
 ```
 
@@ -216,6 +362,9 @@ Registered in `core-service/internal/api/router.go` under `/api/v1/studio` insid
 | `GET` | `/api/v1/studio/mastery` | `RequireAuth` | CU13 (RN09/11)| ✅ Ready | `200 OK` $\to$ `models.MasteryDashboard` |
 | `GET` | `/api/v1/studio/mastery/items` | `RequireAuth` | CU13 | ✅ Ready | `200 OK` $\to$ `[]models.StudyCardItem` (`?stage=MASTERED`) |
 | `GET` | `/api/v1/studio/xp-ledger` | `RequireAuth` | CU13 (RN11) | ✅ Ready | `200 OK` $\to$ `[]models.XPTransactionItem` (`?limit=50`; default `50`, clamped to `100` by the service) |
+| `POST` | `/api/v1/studio/study-rounds` | `RequireAuth` | CU12 (RN09) | Planned (`090`) | `200 OK` $\to$ `models.StudyRoundPayload` (body: `models.StartStudyRoundRequest`) |
+| `POST` | `/api/v1/studio/study-rounds/{roundId}/answer` | `RequireAuth` | CU12 (RN09/11) | Planned (`090`) | `200 OK` $\to$ `models.RoundAnswerResult` (body: `models.SubmitRoundAnswerRequest`) |
+| `POST` | `/api/v1/studio/study-rounds/{roundId}/complete` | `RequireAuth` | CU12/13 (RN11) | Planned (`090`) | `200 OK` $\to$ `models.RoundSummaryPayload` |
 
 #### 2.6.4. `sqlc` Queries (`sql/queries/mastery.sql`)
-`GetStudySessionCardsByDeck :many`, `CountDueStudySessionCardsByDeck :one`, `GetStudySessionCardsAll :many`, `CountDueStudySessionCardsAll :one`, `GetUserMasteryForSense :one`, `UpsertUserMastery :one`, `InsertXPTransaction :one`, `AddUserXPAndUpdateStreak :one` (recomputes `current_level = (total_xp / 1000) + 1` and the streak), `GetMasteryStageCounts :one`, `GetUserGamificationProfile :one`, `ListUserAchievements :many`, `UnlockUserAchievement :exec`, `ListMasteryCardsByStage :many`, `ListRecentXPTransactions :many`, `GetExamplesForSenses :many`. The service additionally reuses `GetDeckByID` from `studio.sql` (see [`studio_service.md`](studio_service.md)).
+`GetStudySessionCardsByDeck :many`, `CountDueStudySessionCardsByDeck :one`, `GetStudySessionCardsAll :many`, `CountDueStudySessionCardsAll :one`, `GetUserMasteryForSense :one`, `UpsertUserMastery :one`, `InsertXPTransaction :one`, `AddUserXPAndUpdateStreak :one` (recomputes `current_level = (total_xp / 1000) + 1` and the streak), `GetMasteryStageCounts :one`, `GetUserGamificationProfile :one`, `ListUserAchievements :many`, `UnlockUserAchievement :exec`, `ListMasteryCardsByStage :many`, `ListRecentXPTransactions :many`, `GetExamplesForSenses :many`, `GetPracticeCardsByDeck :many`, `GetPracticeCardsAll :many`, `GetApprovedDeckSensePool :many`, `GetGlobalDistractorPool :many`, `GetRegionalEquivalentsForSenses :many`, `GetSameLemmaOtherRegionSenses :many`, `CreateStudyRound :one`, `GetStudyRoundByIDForUser :one`, `InsertStudyRoundItem :one`, `ListStudyRoundItems :many`, `GetStudyRoundItemBySense :one`, `UpdateStudyRoundItemAnswer :one`, `UpdateStudyRoundItemRedemption :one`, `UpdateStudyRoundProgress :one`, `CompleteStudyRoundRecord :one`, `InsertSoloQuizAttempt :exec`, `GetAchievementBySlug :one`, `GetUserAchievementBySlug :one`, `UpsertUserAchievementProgress :one`, `CountUserMasteredSenses :one`, `CountUserDistinctRegionsStudied :one`, `GetUserTopMasteredRegionCount :one`, `CountUserCompletedStudyRounds :one`, `CountUserArenaMatchesFinished :one`. The service additionally reuses `GetDeckByID` from `studio.sql` (see [`studio_service.md`](studio_service.md)).
