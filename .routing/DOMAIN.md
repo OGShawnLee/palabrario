@@ -37,7 +37,7 @@ Each service file combines **Part A (domain entities, ER fragment, business rule
 | `RN03` | Ownership of decks and collections (owner or `ADMIN`) | [`studio_service.md`](services/studio_service.md) |
 | `RN04` | Resource privacy (`public` / `private`; `403` for non-owners) | [`studio_service.md`](services/studio_service.md) |
 | `RN05` | Official / featured content restricted to `EDITOR` and `ADMIN` | [`studio_service.md`](services/studio_service.md) |
-| `RN06` | Quorum of 3 independent `APPROVE` votes auto-approves a sense | [`curation_service.md`](services/curation_service.md) |
+| `RN06` | Quorum of 3 independent `APPROVE` votes auto-approves a `PROPOSED` sense (withdrawing `PROPOSED → DRAFT` clears `APPROVE` votes) | [`curation_service.md`](services/curation_service.md) |
 | `RN07` | No self-approval of own proposals | [`curation_service.md`](services/curation_service.md) |
 | `RN08` | Admin-only privileges (tickets, overrides, moderation, user status) | [`curation_service.md`](services/curation_service.md) |
 | `RN09` | SuperMemo SM-2 spaced repetition (also applied on Arena consolidation) | [`mastery_service.md`](services/mastery_service.md) |
@@ -45,6 +45,15 @@ Each service file combines **Part A (domain entities, ER fragment, business rule
 | `RN11` | Immutable XP ledger (study reviews + Arena rewards) | [`mastery_service.md`](services/mastery_service.md) |
 | `RN12` | Image sanitization, EXIF stripping, WebP output, and NSFW filter | [`media_service.md`](services/media_service.md) |
 | `RN13` | Minimum 4 unique visual distractors for `WORD_TO_IMAGE` Arena rounds | [`arena_service.md`](services/arena_service.md) |
+
+### 2.2. Sense Review State Machine (`review_state`)
+
+`senses.state` uses the `review_state` enum: `DRAFT | PROPOSED | APPROVED | HIDDEN`.
+
+- **`DRAFT` (Strictly Private):** Visible and editable/deletable **only** by its author (`id_editor == actor`). Excluded from the peer review queue, quorum voting, public dictionary/FTS, and even other admins' views.
+- **`PROPOSED` (Peer Review Queue):** Submitted by its author via `POST /api/v1/curation/senses/{senseId}/submit` (or `submit_for_review: true` on creation). Visible to all `EDITOR` and `ADMIN` users; frozen against non-admin edits while under review; receives peer votes (`APPROVE`, `REQUEST_CHANGES`, `REJECT`, respecting `RN07`); auto-promotes to `APPROVED` on 3 independent `APPROVE` votes (`RN06`).
+- **Withdraw (`PROPOSED → DRAFT`):** Author (or `ADMIN`) may withdraw via `POST /api/v1/curation/senses/{senseId}/withdraw` to revise the sense. Withdrawing deletes prior `APPROVE` votes so reviewers always approve the final text, while keeping `REQUEST_CHANGES` / `REJECT` feedback notes as revision context.
+- **`APPROVED` / `HIDDEN`:** Publicly published / hidden senses; editable or state-overridable only by `ADMIN` (`RN08`).
 
 ---
 
@@ -94,7 +103,7 @@ core-service/
 | :--- | :---: | :--- | :--- |
 | `ErrInvalidInput` / `ErrValidation` | `400` | `INVALID_INPUT`, `INPUT_TOO_LONG` (`22001`), `VALIDATION_ERROR` (`23514`), `INVALID_REFERENCE` (`23503`), `INVALID_JSON` | Empty required fields, password outside `8..72` bytes, invalid dialect/format, malformed JSON, DB check/FK violation. |
 | `ErrUnauthorized` | `401` | `UNAUTHORIZED`, `MISSING_TOKEN`, `INVALID_TOKEN_FORMAT`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_REVOKED`, `INVALID_CREDENTIALS` | Missing/expired/revoked JWT or refresh token, mismatched `token_version`, invalid credentials. |
-| `ErrForbidden` | `403` | `FORBIDDEN`, `ACCOUNT_SUSPENDED` | Insufficient live DB role, suspended account, non-owner mutation (`RN01`, `RN03`), private resource (`RN04`), self-approval (`RN07`), non-internal S2S call. |
-| `ErrNotFound` | `404` | `NOT_FOUND` | Missing resource ID/room/username, suspended user queried via `/users/u/{username}`, or `HIDDEN`/`DRAFT` sense on a public route. |
+| `ErrForbidden` | `403` | `FORBIDDEN`, `ACCOUNT_SUSPENDED` | Insufficient live DB role, suspended account, non-owner mutation (`RN01`, `RN03`), private resource (`RN04`), non-author access/edit of `DRAFT` sense, non-admin edit of `PROPOSED`/`APPROVED`/`HIDDEN` sense, self-approval (`RN07`), non-internal S2S call. |
+| `ErrNotFound` | `404` | `NOT_FOUND` | Missing resource ID/room/username, suspended user queried via `/users/u/{username}`, or `HIDDEN`/`DRAFT`/`PROPOSED` sense on a public route. |
 | `ErrConflict` | `409` | `CONFLICT`, `EMAIL_ALREADY_EXISTS`, `USERNAME_ALREADY_EXISTS`, `ALREADY_PRIVILEGED`, `REQUEST_ALREADY_RESOLVED`, `LAST_ADMIN_PROTECTED`, `TICKET_REVOKED`, `TICKET_EXPIRED`, `TICKET_EXHAUSTED`, `TICKET_ALREADY_REDEEMED` | Duplicate email/username, existing `PENDING` editor request (`RN02`), duplicate vote, sole active `ADMIN` protection, invalid ticket state (`CU04`), already consolidated match. |
 | `ErrUnprocessable` | `422` | `UNPROCESSABLE_ENTITY` | Arena deck has `< 8` `APPROVED` senses or fewer approved senses than requested `total_rounds` (`CU14`). |

@@ -67,7 +67,7 @@ El sistema cubrirá de forma exhaustiva las siguientes áreas funcionales:
   * Catálogo de lemas lematizados con búsqueda rápida por autocompletado y búsqueda difusa tolerante a errores tipográficos (*Fuzzy Full-Text Search* en español sin distinción de tildes).
   * Fichas léxicas multidimensionales que desglosan cada término en sentidos específicos por región geográfica, nivel CEFR, notas de uso cultural, registro de habla y marcas de tabú o vulgaridad.
   * Mapeo de conceptos semánticos transdialectales (heteronimia: p. ej., "palomitas de maíz" frente a "pochoclo", "crispetas" o "cabritas").
-  * Mecanismo automatizado de gobernanza editorial basado en quórum colaborativo: un sentido en estado borrador (*DRAFT*) se promueve a aprobado (*APPROVED*) al recibir el voto positivo de tres editores independientes mediante triggers transaccionales en la base de datos.
+  * Mecanismo automatizado de gobernanza editorial basado en quórum colaborativo: un sentido en estado propuesto (*PROPOSED*) se promueve a aprobado (*APPROVED*) al recibir el voto positivo de tres editores independientes mediante triggers transaccionales en la base de datos, manteniendo los borradores (*DRAFT*) estrictamente privados para su autor hasta su postulación.
 
 * **Módulo de Espacio Personal de Aprendizaje (Studio):**
   * Creación y gestión de Barajas (*Decks*) individuales de tarjetas de estudio.
@@ -128,7 +128,7 @@ A continuación, se define el conjunto de términos técnicos, filológicos y ar
 | **Lema (*Lemma*)** | Dominio Lingüístico | Forma canónica de una palabra según las convenciones lexicográficas (ej. verbo en infinitivo, sustantivo en singular masculino); constituye la cabecera que agrupa a múltiples sentidos. |
 | **Monolito Modular** | Arquitectura de Software | Patrón arquitectónico donde el núcleo de la aplicación se ejecuta dentro de un único proceso unificado, pero su código fuente y lógica de negocio se encuentran estrictamente desacoplados en módulos delimitados por dominio (*bounded contexts*). |
 | **pg_trgm** | Arquitectura de Datos | Extensión de PostgreSQL que habilita el cálculo de similitud alfanumérica basado en trigramas, permitiendo la búsqueda difusa y tolerancia a errores ortográficos al escribir palabras. |
-| **Quórum Editorial** | Gobernanza | Mecanismo de validación por consenso donde se requiere un mínimo de tres (3) aprobaciones independientes de usuarios con rol de Editor para que un sentido léxico pase de borrador a publicado. |
+| **Quórum Editorial** | Gobernanza | Mecanismo de validación por consenso donde se requiere un mínimo de tres (3) aprobaciones independientes de usuarios con rol de Editor para que un sentido léxico pase de propuesto (*PROPOSED*) a publicado (*APPROVED*). |
 | **RBAC** | Seguridad | *Role-Based Access Control* (Control de Acceso Basado en Roles). Mecanismo de autorización que restringe el acceso a operaciones del sistema en función de los roles asignados (`LEARNER`, `EDITOR`, `ADMIN`). |
 | **Sentido (*Sense*)** | Dominio Lingüístico | Acepción o significado específico de un lema, contextualizado con una región geográfica, un nivel CEFR, una categoría gramatical, ejemplos de uso y advertencias de tabú. |
 | **Servicio Satélite** | Arquitectura de Software | Servicio independiente y especializado desacoplado del monolito modular para gestionar cargas de trabajo que demandan infraestructuras o runtimes específicos (como baja latencia en WebSockets o procesamiento intensivo de archivos). |
@@ -274,7 +274,8 @@ Para la elaboración manual del Diagrama de Casos de Uso en formato UML estánda
 | **RN03** | Propiedad en Studio | Restricción | El Miembro solo puede modificar, reorganizar o eliminar barajas y colecciones creadas por él en su Studio. |
 | **RN04** | Visibilidad de Contenido Privado | Restricción | Las barajas y colecciones marcadas como privadas no aparecerán en búsquedas comunitarias ni podrán ser guardadas por otros usuarios. |
 | **RN05** | Curaduría de Contenido Oficial | Autorización | Solo el Editor o el Administrador pueden marcar barajas y colecciones como "Oficiales" y modificar su composición. |
-| **RN06** | Quórum Editorial Tripartito | Proceso | Para que un sentido léxico en estado borrador sea publicado automáticamente, debe acumular al menos tres (3) votos favorables de editores distintos, auditando texto, notas culturales e imagen asociada. |
+| **RN06** | Quórum Editorial Tripartito | Proceso | Para que un sentido léxico en estado propuesto (`PROPOSED`) sea publicado automáticamente, debe acumular al menos tres (3) votos favorables de editores distintos, auditando texto, notas culturales e imagen asociada. Los borradores privados (`DRAFT`) permanecen invisibles para terceros y excluidos del quórum hasta su postulación. |
+| **RN06b** | Inmutabilidad de Revisión y Retiro a Borrador | Proceso | Mientras un sentido permanece en estado `PROPOSED`, es inmutable para editores no administradores; si el autor (o un administrador) lo retira a `DRAFT` para editarlo, el sistema elimina los votos `APPROVE` previos para garantizar que el quórum apruebe el texto definitivo, conservando las notas de retroalimentación (`REQUEST_CHANGES` / `REJECT`) como contexto de revisión. |
 | **RN07** | Imparcialidad Curatorial | Restricción | El Editor que propone un nuevo sentido léxico no puede emitir votos de aprobación sobre su propia propuesta. |
 | **RN08** | Veto Administrativo Directo | Autorización | El Administrador posee la facultad de aprobar, rechazar o retirar de publicación de forma inmediata cualquier lema o sentido sin requerir quórum. |
 | **RN09** | Algoritmo de Repetición Espaciada | Cálculo | El intervalo de revisión y la fase de dominio (`NEW`, `LEARNING`, `REVIEWING`, `MASTERED`) de cada sentido se computan con base en el desempeño del estudiante (en reactivos textuales y visuales) según el algoritmo SM-2. |
@@ -373,55 +374,57 @@ Para la elaboración manual del Diagrama de Casos de Uso en formato UML estánda
 
 ##### CU06: Gestionar Contenido Léxico
 * **Actor Principal:** El Editor.
-* **Descripción:** El Editor crea o actualiza lemas, redacta sentidos dialectales, formula ejemplos pedagógicos y notas culturales.
+* **Descripción:** El Editor crea o actualiza lemas, redacta sentidos dialectales privados en borrador (*DRAFT*), formula ejemplos pedagógicos y notas culturales, y los postula o retira de la cola de curaduría (*PROPOSED*).
 * **Precondiciones:** El Editor ha iniciado sesión con privilegios editoriales activos.
-* **Poscondiciones:** El lema o sentido se registra en el Sistema en estado borrador (*DRAFT*), listo para evaluación de quórum.
+* **Poscondiciones:** El lema o sentido se registra en el Sistema en estado borrador privado (*DRAFT*) —visible exclusivamente para su autor— o en estado propuesto (*PROPOSED*) dentro de la cola de curaduría si el Editor opta por enviarlo a revisión.
 * **Flujo Principal:**
   1. El Editor solicita registrar un nuevo término o agregar un nuevo sentido a un lema existente.
   2. El Editor captura los atributos requeridos: lema, categoría gramatical, región dialectal, nivel CEFR, definición técnica, glosa breve, nota cultural y ejemplos.
-  3. El Editor confirma la propuesta del contenido.
-  4. El Sistema valida que la estructura léxica sea coherente y que no existan duplicados idénticos en borrador.
-  5. El Sistema almacena la propuesta en estado borrador y la añade a la cola de curaduría de la comunidad editorial.
-  6. El Sistema informa al Editor que su propuesta fue registrada satisfactoriamente.
+  3. El Editor guarda el contenido como borrador privado (*DRAFT*) o indica su envío inmediato a revisión (*PROPOSED*).
+  4. El Sistema valida que la estructura léxica sea coherente y que no existan duplicados idénticos.
+  5. El Sistema almacena el sentido en estado *DRAFT* (estrictamente privado para su autor, invisible para otros editores y administradores) o, si se solicitó postulación, en estado *PROPOSED* dentro de la cola de curaduría comunitaria.
+  6. El Sistema informa al Editor que su contenido fue registrado satisfactoriamente.
 * **Flujos Alternos:**
-  * **2a. Edición de contenido propio en borrador:** El Editor modifica un sentido previamente propuesto por él mientras no haya alcanzado estado publicado. El Sistema actualiza el borrador.
+  * **2a. Edición y eliminación de borrador privado (`DRAFT`):** El Editor modifica o elimina libremente un sentido propio en estado `DRAFT` (incluidos sus ejemplos y vínculos conceptuales). Ningún otro editor ni administrador puede visualizarlo ni editarlo mientras permanezca en `DRAFT`.
+  * **2b. Envío a revisión (`DRAFT → PROPOSED`):** El Editor postula un sentido propio en estado `DRAFT` a la cola de curaduría. El Sistema transiciona su estado a `PROPOSED`, lo vuelve visible para todos los editores y administradores y congela su edición para no administradores durante la revisión.
+  * **2c. Retiro de propuesta (`PROPOSED → DRAFT`):** El autor (o un Administrador) retira un sentido en estado `PROPOSED` de regreso a `DRAFT` para revisarlo (p. ej., tras recibir `REQUEST_CHANGES`). El Sistema restablece el estado a `DRAFT`, elimina los votos `APPROVE` previos y conserva las notas de `REQUEST_CHANGES` / `REJECT` como contexto de revisión (**RN06b**).
 * **Flujos de Excepción:**
   * **5a. Error de integridad en la base de datos:** El Sistema rechaza la transacción y notifica el error.
-* **Reglas de Negocio:** RN05, RN07, RN12.
+* **Reglas de Negocio:** RN05, RN06b, RN07, RN12.
 
 ##### CU07: Curar Sentidos por Quórum
 * **Actor Principal:** El Editor.
-* **Descripción:** El Editor examina propuestas léxicas en borrador remitidas por sus colegas y emite su voto de aprobación filológica.
-* **Precondiciones:** El Editor ha iniciado sesión y existen términos pendientes de curaduría propuestos por otros editores.
-* **Poscondiciones:** Se registra el voto positivo del Editor vinculado al sentido evaluado.
+* **Descripción:** El Editor examina propuestas léxicas en estado propuesto (*PROPOSED*) remitidas por sus colegas y emite su voto de aprobación filológica.
+* **Precondiciones:** El Editor ha iniciado sesión y existen sentidos en estado *PROPOSED* pendientes de curaduría propuestos por otros editores.
+* **Poscondiciones:** Se registra el voto del Editor vinculado al sentido en estado *PROPOSED* evaluado.
 * **Flujo Principal:**
   1. El Editor accede a la cola de curaduría comunitaria.
-  2. El Sistema presenta la lista de sentidos en estado borrador que el Editor aún no ha evaluado.
+  2. El Sistema presenta la lista de sentidos en estado *PROPOSED* que el Editor aún no ha evaluado (excluyendo estrictamente los borradores *DRAFT*).
   3. El Editor selecciona un sentido para su análisis detallado.
-  4. El Editor aprueba la propuesta.
-  5. El Sistema valida que el Editor no sea el autor original de la propuesta ni haya emitido un voto previo sobre ella.
+  4. El Editor aprueba la propuesta (`APPROVE`).
+  5. El Sistema valida que el sentido se encuentre en estado *PROPOSED*, y que el Editor no sea el autor original de la propuesta ni haya emitido un voto previo sobre ella.
   6. El Sistema registra formalmente la aprobación en el historial de quórum.
   7. El Sistema confirma la recepción del voto al Editor.
 * **Flujos Alternos:**
-  * **4a. El Editor solicita correcciones o rechaza:** El Editor registra observaciones pedagógicas para que el autor modifique su borrador.
+  * **4a. El Editor solicita correcciones o rechaza:** El Editor registra observaciones pedagógicas (`REQUEST_CHANGES` o `REJECT`) para que el autor retire la propuesta a `DRAFT` (CU06 2c) y realice las modificaciones pertinentes.
 * **Flujos de Excepción:**
-  * **6a. Conflicto de concurrencia:** El Sistema informa si el término cambió de estado durante la revisión y refresca la vista.
-* **Reglas de Negocio:** RN06, RN07.
+  * **6a. Conflicto de concurrencia:** El Sistema informa si el término cambió de estado (p. ej., retirado a `DRAFT` o promovido a `APPROVED`) durante la revisión y refresca la vista.
+* **Reglas de Negocio:** RN06, RN06b, RN07.
 
 ##### CU08: Publicar Sentido Léxico
 * **Actor Principal:** El Sistema (o El Administrador por vía de excepción).
 * **Descripción:** El Sistema evalúa el cumplimiento de las condiciones de quórum tras cada voto y promueve automáticamente el sentido al catálogo público de definiciones.
-* **Precondiciones:** Se ha registrado una nueva aprobación sobre un sentido en estado borrador.
+* **Precondiciones:** Se ha registrado una nueva aprobación sobre un sentido en estado *PROPOSED*.
 * **Poscondiciones:** El sentido pasa al estado aprobado (*APPROVED*) y se vuelve visible en las búsquedas públicas del diccionario.
 * **Flujo Principal:**
-  1. El Sistema detecta la inserción de un voto de aprobación sobre un sentido en borrador.
+  1. El Sistema detecta la inserción de un voto de aprobación sobre un sentido en estado *PROPOSED*.
   2. El Sistema contabiliza el número de aprobaciones provenientes de editores únicos e independientes.
   3. El Sistema determina que se ha alcanzado el umbral requerido (3 aprobaciones).
   4. El Sistema actualiza atómicamente el estado del sentido a aprobado (*APPROVED*).
   5. El Sistema regenera el índice de búsqueda de texto completo para incluir el nuevo contenido en las búsquedas generales.
 * **Flujos Alternos:**
-  * **3a. Quórum no alcanzado:** El Sistema constata que el recuento es menor a 3; preserva el estado de borrador y finaliza el proceso a la espera de nuevos votos.
-  * **1b. Aprobación Directa por Administrador:** El Administrador aprueba unilateralmente el sentido. El Sistema omite el conteo de quórum y ejecuta directamente los pasos 4 y 5.
+  * **3a. Quórum no alcanzado:** El Sistema constata que el recuento es menor a 3; preserva el estado *PROPOSED* y finaliza el proceso a la espera de nuevos votos.
+  * **1b. Aprobación Directa por Administrador:** El Administrador aprueba unilateralmente un sentido en estado *PROPOSED*, *APPROVED* o *HIDDEN* (los borradores *DRAFT* permanecen estrictamente privados para su autor). El Sistema omite el conteo de quórum y ejecuta directamente los pasos 4 y 5.
 * **Reglas de Negocio:** RN06, RN08.
 
 ##### CU09: Moderar Reportes de Contenido
@@ -586,9 +589,9 @@ Los requisitos funcionales expresan de forma formal, verificable y atómica el c
 | **RF05** | Emisión de Boletos de Invitación | CU04 | Media | El sistema permitirá generar boletos alfanuméricos uniuso o multiuso con fecha de caducidad para membresías o accesos de prueba. | **Dado** un administrador, **Cuando** genera un boleto para 10 usos, **Entonces** el sistema descuenta un cupo con cada registro consumido. |
 | **RF06** | Búsqueda FTS y Tolerancia a Errores | CU05 | Alta | El sistema proveerá búsqueda de palabras por autocompletado y búsqueda difusa (trigramas + FTS en español) ignorando acentos y mayúsculas. | **Dado** el término "facil", **Cuando** el usuario busca en el diccionario, **Entonces** el sistema retorna "fácil" en los primeros 3 resultados. |
 | **RF07** | Fichas Léxicas con Metadatos Regionales | CU05 | Alta | El sistema desglosará cada lema en sentidos específicos asociados a región, nivel CEFR, notas culturales, registro y marcas de tabú. | **Dado** un lema con múltiples acepciones, **Cuando** se visualiza su detalle, **Entonces** cada sentido exhibe su bandera de país y nivel CEFR. |
-| **RF08** | Registro de Lemas y Sentidos en Borrador | CU06 | Alta | El sistema permitirá a editores registrar lemas y sentidos en estado `DRAFT`, asociando ejemplos y notas de uso obligatorias. | **Dado** un editor autenticado, **Cuando** registra un nuevo sentido, **Entonces** este se almacena con estado `DRAFT` y es visible en la cola editorial. |
-| **RF09** | Votación de Curaduría Editorial | CU07 | Alta | El sistema registrará los votos favorables de editores sobre propuestas en borrador, impidiendo que el autor vote por su propio aporte. | **Dado** un editor distinto al autor, **Cuando** vota favorablemente, **Entonces** el sistema registra el voto y actualiza el contador de aprobaciones. |
-| **RF10** | Publicación Automática por Quórum Tripartito | CU08 | Alta | El sistema promoverá automáticamente un sentido de `DRAFT` a `APPROVED` en el instante en que reciba su tercera aprobación de editores independientes. | **Dado** un sentido con 2 aprobaciones, **Cuando** se registra el 3er voto válido, **Entonces** un trigger SQL cambia el estado a `APPROVED`. |
+| **RF08** | Registro y Gestión de Borradores y Propuestas | CU06 | Alta | El sistema permitirá a editores registrar lemas y sentidos en estado `DRAFT` (estrictamente privado para su autor) o postularlos a `PROPOSED` para evaluación por quórum, así como retirar una propuesta de `PROPOSED` a `DRAFT`. | **Dado** un editor autenticado, **Cuando** registra un sentido como borrador, **Entonces** se almacena con estado `DRAFT` visible solo para su autor; **Cuando** lo postula a revisión, **Entonces** transiciona a `PROPOSED` y es visible en la cola editorial. |
+| **RF09** | Votación de Curaduría Editorial | CU07 | Alta | El sistema registrará los votos (`APPROVE`, `REQUEST_CHANGES`, `REJECT`) de editores sobre propuestas en estado `PROPOSED`, impidiendo que el autor vote por su propio aporte y rechazando votos sobre borradores `DRAFT`. | **Dado** un editor distinto al autor, **Cuando** vota sobre un sentido en estado `PROPOSED`, **Entonces** el sistema registra el voto y actualiza el contador de aprobaciones. |
+| **RF10** | Publicación Automática por Quórum Tripartito | CU08 | Alta | El sistema promoverá automáticamente un sentido de `PROPOSED` a `APPROVED` en el instante en que reciba su tercera aprobación de editores independientes. | **Dado** un sentido en estado `PROPOSED` con 2 aprobaciones, **Cuando** se registra el 3er voto válido, **Entonces** un trigger SQL cambia el estado a `APPROVED`. |
 | **RF11** | Moderación y Resolución de Reportes | CU09 | Media | El sistema permitirá a los aprendices reportar contenidos y a los administradores ocultar vocablos (`HIDDEN`) o desestimar el reporte. | **Dado** un término reportado, **Cuando** el administrador selecciona "Ocultar", **Entonces** el sentido deja de aparecer en búsquedas públicas. |
 | **RF12** | Gestión de Barajas y Colecciones Personales | CU10, CU11 | Alta | El sistema permitirá a los usuarios crear, editar y organizar barajas de tarjetas y colecciones temáticas en su espacio Studio. | **Dado** un usuario en el diccionario, **Cuando** presiona "Guardar en Baraja", **Entonces** la tarjeta se asocia de forma atómica a la baraja elegida. |
 | **RF13** | Motor de Repetición Espaciada (SM-2) | CU12 | Alta | El sistema calculará la fecha de próximo repaso y el factor de facilidad de cada tarjeta según las calificaciones de recuerdo obtenidas. | **Dado** un acierto consecutivo de dificultad 4, **Cuando** finaliza el repaso, **Entonces** la fecha de próximo repaso se espacia según la fórmula SM-2. |

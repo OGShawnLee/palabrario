@@ -24,17 +24,20 @@ Ensures academic rigor without sacrificing community agility (**CU06, CU07, CU08
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT : Editor proposes sense (CU06)
-    DRAFT --> DRAFT : APPROVE vote (< 3 votes) or REQUEST_CHANGES (CU07)
-    DRAFT --> APPROVED : 3rd independent APPROVE vote (Trigger RN06 / CU08)
-    DRAFT --> APPROVED : Direct Admin approval (RN08 / CU08 1b)
-    DRAFT --> HIDDEN : Definitive rejection / Admin veto (RN08)
+    [*] --> DRAFT : Editor creates private draft (CU06)
+    [*] --> PROPOSED : Editor creates with submit_for_review=true (CU06)
+    DRAFT --> PROPOSED : Author submits for review (CU06 2b)
+    PROPOSED --> DRAFT : Author/Admin withdraws — clears APPROVE votes (RN06b / CU06 2c)
+    PROPOSED --> PROPOSED : APPROVE vote (< 3 votes) or REQUEST_CHANGES / REJECT (CU07)
+    PROPOSED --> APPROVED : 3rd independent APPROVE vote (Trigger RN06 / CU08)
+    PROPOSED --> APPROVED : Direct Admin approval (RN08 / CU08 1b)
+    PROPOSED --> HIDDEN : Definitive rejection / Admin veto (RN08)
     APPROVED --> HIDDEN : Community Report Moderation (CU09 / RN08)
     HIDDEN --> APPROVED : Administrative Rehabilitation (RN08)
 ```
 
 #### 10. `SenseApproval` (Table: `sense_approvals`)
-Represents the philological ruling issued by a reviewing `EDITOR` on a `Sense` in `DRAFT` state (**CU07**).
+Represents the philological ruling issued by a reviewing `EDITOR` on a `Sense` in `PROPOSED` state (**CU07**).
 * **Composite Identifier:** `(id_sense, id_editor)` — ensures that an editor casts only one countable vote per sense.
 * **Key Attributes:**
   * `decision` (`review_decision`: `APPROVE | REQUEST_CHANGES | REJECT`).
@@ -42,7 +45,7 @@ Represents the philological ruling issued by a reviewing `EDITOR` on a `Sense` i
   * `approved_at` (`TIMESTAMPTZ`).
 * **Database Integrity Rules (PL/pgSQL Triggers):**
   * **RN07 (`trg_prevent_self_approval`):** Raises an atomic exception if `NEW.id_editor == senses.id_editor`. No author may vote on their own proposal.
-  * **RN06 (`trg_auto_approve_sense`):** Upon accumulating $\ge 3$ records with `decision = 'APPROVE'` for the same `id_sense`, automatically promotes `senses.state = 'APPROVED'` (**CU08**), validating both the textual definition and the suitability of the associated image (**RN12**).
+  * **RN06 (`trg_auto_approve_sense`):** Upon accumulating $\ge 3$ records with `decision = 'APPROVE'` for the same `id_sense` while `senses.state = 'PROPOSED'`, automatically promotes `senses.state = 'APPROVED'` (**CU08**), validating both the textual definition and the suitability of the associated image (**RN12**). Drafts (`DRAFT`) are never auto-approved.
 
 #### 11. `ContentReport` (Table: `content_reports`)
 Channels community oversight where any `Member` or `Learner` reports lexicographical errors, missing taboo tags (`OFFENSIVE_UNMARKED`), or vandalism on a lemma, sense, or example, and the `Administrator` rules on its resolution (**CU09**).
@@ -99,7 +102,7 @@ type SenseQuorumItem struct {
 	CEFRLevel        string         `json:"cefr_level"`
 	UsageFrequency   string         `json:"usage_frequency"`
 	IsTabooOrVulgar  bool           `json:"is_taboo_or_vulgar"`
-	State            string         `json:"state"`            // 'DRAFT', 'APPROVED', 'HIDDEN'
+	State            string         `json:"state"`            // 'DRAFT', 'PROPOSED', 'APPROVED', 'HIDDEN'
 	AuthorID         string         `json:"author_id"`
 	AuthorUserName   string         `json:"author_user_name"`
 	AuthorFullName   string         `json:"author_full_name"`
@@ -170,7 +173,9 @@ type ResolveReportRequest struct {
 type CurationService interface {
 	ListPendingQueue(ctx context.Context, regionFilter *string) ([]models.SenseQuorumItem, error)
 	ListMyProposals(ctx context.Context, editorID string, stateFilter *string) ([]models.SenseQuorumItem, error)
-	GetProposalDetail(ctx context.Context, senseID int) (*models.SenseQuorumDetail, error)
+	GetProposalDetail(ctx context.Context, viewerID string, viewerRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
+	SubmitProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
+	WithdrawProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error)
 	SubmitVote(ctx context.Context, editorID string, senseID int, req models.SubmitVoteRequest) (*models.SenseQuorumDetail, error)
 	AdminOverrideState(ctx context.Context, adminID string, senseID int, req models.AdminOverrideStateRequest) (*models.SenseDetail, error)
 
@@ -180,8 +185,13 @@ type CurationService interface {
 }
 ```
 
-#### 2.4.2. `SubmitVote` Behavior Against PostgreSQL Triggers (`RN06` and `RN07`)
-1. When `SubmitVote` executes `UpsertSenseApproval` in `sense_approvals`:
+#### 2.4.2. `SubmitVote`, `SubmitProposal`, `WithdrawProposal`, and `GetProposalDetail` Rules (`RN06`, `RN06b`, `RN07`)
+1. **`ListPendingQueue`:** Queries only senses with `state = 'PROPOSED'` (strictly excluding private `DRAFT` senses).
+2. **`GetProposalDetail`:** If `sense.state == 'DRAFT'` and `sense.id_editor != viewerID`, returns `403 Forbidden` (**even for `ADMIN`**).
+3. **`SubmitProposal` (`DRAFT → PROPOSED`):** Requires `sense.state == 'DRAFT'` (`409 Conflict` otherwise) and `actorID == sense.id_editor` (or `ADMIN`; `403 Forbidden` otherwise). Transitions `state` to `'PROPOSED'`.
+4. **`WithdrawProposal` (`PROPOSED → DRAFT`):** Requires `sense.state == 'PROPOSED'` (`409 Conflict` otherwise) and `actorID == sense.id_editor` (or `ADMIN`; `403 Forbidden` otherwise). Atomically transitions `state` to `'DRAFT'` and deletes all `decision = 'APPROVE'` rows from `sense_approvals` for that sense while retaining `REQUEST_CHANGES` and `REJECT` feedback notes as revision context (**RN06b**).
+5. When `SubmitVote` executes `UpsertSenseApproval` in `sense_approvals`:
+   - Requires `sense.state == 'PROPOSED'` (`409 Conflict` if `DRAFT`, `APPROVED`, or `HIDDEN`).
    - If `editorID == sense.id_editor`, both Go validation and the `trg_prevent_self_approval` trigger (**RN07**) reject the operation $\to$ the handler responds `403 Forbidden {"error": "Violación de integridad (RN07): Un editor no puede votar ni aprobar su propia contribución"}`.
    - If `req.Decision == "REQUEST_CHANGES"` or `"REJECT"` and `req.FeedbackNotes` is empty $\to$ responds `400 Bad Request {"error": "Debes incluir notas de retroalimentación al solicitar correcciones o rechazar una propuesta"}`.
    - If `req.Decision == "APPROVE"` and with this vote the sum of `decision = 'APPROVE'` reaches **3**, the `trg_auto_approve_sense` trigger (**RN06 / CU08**) automatically updates `senses.state = 'APPROVED'` within the same PostgreSQL operation. Promptly afterward, `SubmitVote` re-reads the proposal via `GetProposalDetail` and returns the updated `SenseQuorumDetail` with `state: "APPROVED"` and `approvals_count: 3`.
@@ -192,14 +202,16 @@ Registered in `core-service/internal/api/router.go`: every `/curation` and `/rep
 
 | Method | Path | Middleware | Use Case | Status | Successful Response |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| `GET` | `/api/v1/curation/queue` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 (RN06/07) | ✅ Ready | `200 OK` $\to$ `[]models.SenseQuorumItem` (`?region=MX`) |
-| `GET` | `/api/v1/curation/my-proposals` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 / CU07 | ✅ Ready | `200 OK` $\to$ `[]models.SenseQuorumItem` (`?state=DRAFT`) |
-| `GET` | `/api/v1/curation/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` |
-| `POST` | `/api/v1/curation/senses/{senseId}/vote` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 / CU08 | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` (`403` on RN07) |
+| `GET` | `/api/v1/curation/queue` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 (RN06/07) | ✅ Ready | `200 OK` $\to$ `[]models.SenseQuorumItem` (`state = 'PROPOSED'`, `?region=MX`) |
+| `GET` | `/api/v1/curation/my-proposals` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 / CU07 | ✅ Ready | `200 OK` $\to$ `[]models.SenseQuorumItem` (`?state=DRAFT\|PROPOSED\|APPROVED\|HIDDEN`) |
+| `GET` | `/api/v1/curation/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` (`403` if `DRAFT` and viewer is not author) |
+| `POST` | `/api/v1/curation/senses/{senseId}/submit` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (2b) | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` (`DRAFT → PROPOSED`; `409` if not `DRAFT`) |
+| `POST` | `/api/v1/curation/senses/{senseId}/withdraw` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (2c, RN06b) | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` (`PROPOSED → DRAFT`, clears `APPROVE` votes, keeps `REQUEST_CHANGES`/`REJECT` notes; `409` if not `PROPOSED`) |
+| `POST` | `/api/v1/curation/senses/{senseId}/vote` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU07 / CU08 | ✅ Ready | `200 OK` $\to$ `models.SenseQuorumDetail` (`403` on RN07, `409` if not `PROPOSED`) |
 | `PUT` | `/api/v1/curation/senses/{senseId}/state` | `RequireAuth` + `RequireRole(ADMIN)` | CU08 (1b, RN08)| ✅ Ready | `200 OK` $\to$ `models.SenseDetail` (body: `models.AdminOverrideStateRequest`) |
 | `POST` | `/api/v1/reports` | `RequireAuth` | CU09 (RF11) | ✅ Ready | `201 Created` $\to$ `models.ContentReport` |
 | `GET` | `/api/v1/reports` | `RequireAuth` + `RequireRole(ADMIN)` | CU09 | ✅ Ready | `200 OK` $\to$ `[]models.ContentReport` (`?status=PENDING`) |
 | `PUT` | `/api/v1/reports/{reportId}/resolve` | `RequireAuth` + `RequireRole(ADMIN)` | CU09 (RN08) | ✅ Ready | `200 OK` $\to$ `models.ContentReport` (`409` if the report is no longer `PENDING`) |
 
 #### 2.4.4. `sqlc` Queries (`sql/queries/curation.sql`)
-`ListPendingQuorumQueue :many`, `ListEditorProposals :many`, `GetSenseQuorumItemByID :one`, `ListVotesBySenseID :many`, `UpsertSenseApproval :one`, `AdminUpdateSenseState :one`, `CreateContentReport :one`, `GetContentReportByID :one`, `ListContentReports :many`, `ResolveContentReport :one`. The service additionally reuses `GetSenseByID` and `GetExamplesBySenseID` from `dictionary.sql` (see [`dictionary_service.md`](dictionary_service.md)).
+`ListPendingQuorumQueue :many` (`state = 'PROPOSED'`), `ListEditorProposals :many`, `GetSenseQuorumItemByID :one`, `ListVotesBySenseID :many`, `UpsertSenseApproval :one`, `DeleteApproveVotesBySenseID :exec`, `AdminUpdateSenseState :one`, `CreateContentReport :one`, `GetContentReportByID :one`, `ListContentReports :many`, `ResolveContentReport :one`. The service additionally reuses `GetSenseByID` and `GetExamplesBySenseID` from `dictionary.sql` (see [`dictionary_service.md`](dictionary_service.md)).

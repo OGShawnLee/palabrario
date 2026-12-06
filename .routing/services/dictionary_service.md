@@ -57,7 +57,7 @@ Represents a specific **Dialectal Sense or Meaning** of a `Word` in a given `Reg
   * `is_taboo_or_vulgar` (`BOOLEAN`) and `cultural_note` (`TEXT`): Essential pragmatic warning for interdialectal false friends (e.g., `"coger"` in Mexico/Argentina vs Spain).
   * `image_url` (`TEXT`, optional): URL to image specific to the concrete dialectal sense processed by `image-service` (**RN12**).
   * `cefr_level` (`cefr_level`: `A1 | A2 | B1 | B2 | C1 | C2 | NATIVO`) and `usage_frequency` (`EVERYDAY | COMMON | RARE | SLANG | ARCHAIC`).
-  * `state` (`review_state`: `DRAFT | APPROVED | HIDDEN`): Editorial lifecycle. Only senses in `APPROVED` state are visible in public dictionary queries (**CU05, CU08**).
+  * `state` (`review_state`: `DRAFT | PROPOSED | APPROVED | HIDDEN`): Editorial lifecycle. `DRAFT` is strictly private to its author (`id_editor == actor`); `PROPOSED` is submitted to the peer quorum review queue (**CU07**); only senses in `APPROVED` state are visible in public dictionary queries (**CU05, CU08**).
   * `sense_search_vector` (`tsvector` generated): Indexes `short_definition` (`A`), `definition` (`B`), and `cultural_note` (`C`).
 
 #### 8. `Example` (Table: `examples`)
@@ -212,8 +212,9 @@ type CreateSenseRequest struct {
 	ImageURL        *string              `json:"image_url,omitempty"`        // Optional, URL processed by image-service (RN12)
 	CEFRLevel       string               `json:"cefr_level"`                // Default 'B1'
 	UsageFrequency  string               `json:"usage_frequency"`           // Default 'COMMON'
-	ConceptIDs      []int                `json:"concept_ids,omitempty"`     // Optional: link heteronyms
-	Examples        []CreateExampleInput `json:"examples,omitempty"`        // Initial examples
+	ConceptIDs      []int                `json:"concept_ids,omitempty"`       // Optional: link heteronyms
+	Examples        []CreateExampleInput `json:"examples,omitempty"`          // Initial examples
+	SubmitForReview bool                 `json:"submit_for_review,omitempty"` // Optional: false (default) -> DRAFT; true -> PROPOSED
 }
 
 type CreateWordProposalRequest struct {
@@ -299,22 +300,24 @@ In addition to the base queries (`SearchVocabularyDropdown`, `GetWordDetailByID`
 4. `-- name: ExploreWordsPaginated :many` and `-- name: CountExploreWords :one`
    Filters `words w JOIN senses s ON s.id_word = w.id_word AND s.state = 'APPROVED' JOIN regions r ON r.id_region = s.id_region` applying optional filters (`sqlc.narg`): `region_code`, `part_of_speech`, `cefr_level`, `usage_frequency`, `include_taboo`, and search query `q`, paginated with `LIMIT $1 OFFSET $2`.
 5. `-- name: GetWordByNormalizedLemmaAndPOS :one`
-   Checks if a lemma already exists with `(normalized_lemma = $1 AND part_of_speech = $2)`. If it already exists during `CreateWordProposal`, reuses the existing `id_word` and adds the new `Sense` in `DRAFT` (**CU06 Main Flow Step 2**).
+   Checks if a lemma already exists with `(normalized_lemma = $1 AND part_of_speech = $2)`. If it already exists during `CreateWordProposal`, reuses the existing `id_word` and adds the new `Sense` in `DRAFT` (or `PROPOSED` when `initial_sense.submit_for_review` is `true`) (**CU06 Main Flow Step 2**).
 6. `-- name: CreateWord :one`
    Inserts into `words (lemma, normalized_lemma, part_of_speech, gender, etymology, friendly_blurb, image_url, id_origin_region)` and returns the created row.
 7. `-- name: UpdateWordMetadata :one`
    Updates metadata in `words` (including `image_url`) and `updated_at = now()` by `id_word`.
 8. `-- name: CreateSense :one`
    Inserts into `senses (id_word, id_region, id_editor, short_definition, definition, is_primary, is_taboo_or_vulgar, cultural_note, image_url, cefr_level, usage_frequency, state)`.
-   - **Business Rule in `CreateSense`:** If the actor has the `ADMIN` role, they may choose to create directly in `'APPROVED'` (`RN08`); if `EDITOR`, it is always inserted with `state = 'DRAFT'` (`CU06 Step 5`).
+   - **Business Rule in `CreateSense`:** If `req.SubmitForReview` is `true`, inserts with `state = 'PROPOSED'` (immediately entering the peer curation queue); otherwise inserts with `state = 'DRAFT'` (strictly private to `actorID`). (`ADMIN` may subsequently override `PROPOSED`/`APPROVED`/`HIDDEN` states via `CurationService.AdminOverrideState` under `RN08`.)
 9. `-- name: GetSenseByID :one`
-   Retrieves the sense (any `state`) along with its `id_editor` to verify authorship before edit/delete (`CU06 2a`).
+   Retrieves the sense (any `state`) along with its `id_editor` to enforce `DRAFT` privacy and edit authorization (**CU06 2a**).
 10. `-- name: UpdateSense :one` and `-- name: DeleteSense :exec`
-    Updates or deletes a sense. If the actor is `EDITOR` (not `ADMIN`), verifies that `sense.id_editor == actorID` and `sense.state == 'DRAFT'`.
+    Updates or deletes a sense.
+    - **Strict `DRAFT` privacy:** If `sense.state == 'DRAFT'`, **only the author** (`sense.id_editor == actorID`) may update or delete it — even `ADMIN` receives `403 Forbidden` for another user's `DRAFT`.
+    - **Non-`DRAFT` (`PROPOSED` / `APPROVED` / `HIDDEN`):** Frozen against non-admin edits; **only `ADMIN`** may update or delete (`403 Forbidden` for `EDITOR`, including the author — the author must withdraw `PROPOSED → DRAFT` first via `CurationService.WithdrawProposal`).
 11. `-- name: CreateExample :one`, `-- name: GetExampleByID :one`, `-- name: GetExamplesBySenseID :many`, `-- name: UpdateExample :one`, `-- name: DeleteExample :exec`
-    CRUD of example sentences in `examples`.
+    CRUD of example sentences in `examples`. Enforces the exact same sense authorization rule: `DRAFT` is author-only (`sense.id_editor == actorID`, even against `ADMIN`); `PROPOSED`/`APPROVED`/`HIDDEN` are `ADMIN`-only.
 12. `-- name: ListSemanticConcepts :many`, `-- name: CreateSemanticConcept :one`, `-- name: LinkSenseToConcept :exec`, `-- name: UnlinkSenseFromConcept :exec`
-    Management of the heteronym graph in `semantic_concepts` and `concept_mappings`.
+    Management of the heteronym graph in `semantic_concepts` and `concept_mappings`. `LinkSenseToConcept` and `UnlinkSenseFromConcept` enforce the same sense authorization rule (`DRAFT`: author-only; `PROPOSED`/`APPROVED`/`HIDDEN`: `ADMIN`-only).
 
 #### 2.3.3. Dictionary HTTP Endpoints Specification (`/api/v1/regions`, `/api/v1/words`, `/api/v1/senses`, `/api/v1/examples`, `/api/v1/concepts`)
 
@@ -330,12 +333,12 @@ Authoring routes are registered in `core-service/internal/api/router.go` inside 
 | `POST` | `/api/v1/words` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (RF08) | ✅ Ready | `201 Created` $\to$ `models.WordDetail` |
 | `PUT` | `/api/v1/words/{id}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `200 OK` $\to$ `models.WordDetail` |
 | `POST` | `/api/v1/words/{id}/senses` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (RF08) | ✅ Ready | `201 Created` $\to$ `models.SenseDetail` |
-| `PUT` | `/api/v1/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (2a) | ✅ Ready | `200 OK` $\to$ `models.SenseDetail` (`403` if another editor or already approved) |
-| `DELETE` | `/api/v1/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` |
-| `POST` | `/api/v1/senses/{senseId}/examples` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `201 Created` $\to$ `models.Example` |
-| `PUT` | `/api/v1/examples/{exampleId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `200 OK` $\to$ `models.Example` (body: `models.CreateExampleInput`) |
-| `DELETE` | `/api/v1/examples/{exampleId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` |
+| `PUT` | `/api/v1/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (2a) | ✅ Ready | `200 OK` $\to$ `models.SenseDetail` (`403` if `DRAFT` owned by another user, or `PROPOSED`/`APPROVED`/`HIDDEN` by non-`ADMIN`) |
+| `DELETE` | `/api/v1/senses/{senseId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 (2a) | ✅ Ready | `204 No Content` (`403` if `DRAFT` owned by another user, or `PROPOSED`/`APPROVED`/`HIDDEN` by non-`ADMIN`) |
+| `POST` | `/api/v1/senses/{senseId}/examples` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `201 Created` $\to$ `models.Example` (`403` under same sense rules) |
+| `PUT` | `/api/v1/examples/{exampleId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `200 OK` $\to$ `models.Example` (body: `models.CreateExampleInput`; `403` under same sense rules) |
+| `DELETE` | `/api/v1/examples/{exampleId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` (`403` under same sense rules) |
 | `GET` | `/api/v1/concepts` | Public | CU05 / CU06 | ✅ Ready | `200 OK` $\to$ `[]models.SemanticConcept` (`?q=`) |
 | `POST` | `/api/v1/concepts` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `201 Created` $\to$ `models.SemanticConcept` |
-| `POST` | `/api/v1/senses/{senseId}/concepts/{conceptId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` |
-| `DELETE` | `/api/v1/senses/{senseId}/concepts/{conceptId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` |
+| `POST` | `/api/v1/senses/{senseId}/concepts/{conceptId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` (`403` under same sense rules) |
+| `DELETE` | `/api/v1/senses/{senseId}/concepts/{conceptId}` | `RequireAuth` + `RequireRole(EDITOR, ADMIN)` | CU06 | ✅ Ready | `204 No Content` (`403` under same sense rules) |
