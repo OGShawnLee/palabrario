@@ -65,10 +65,7 @@ const posOptions = computed(() => {
 function syncFormFromWord() {
   lemma.value = props.word.lemma ?? ""
   partOfSpeech.value = props.word.part_of_speech || "sustantivo"
-  gender.value =
-    props.word.gender && props.word.gender !== WordGender.$zero
-      ? props.word.gender
-      : WordGender.GenderNeutral
+  gender.value = props.word.gender || WordGender.GenderNeutral
   originRegionCode.value = props.word.origin_region?.code ?? ""
   etymology.value = props.word.etymology ?? ""
   friendlyBlurb.value = props.word.friendly_blurb ?? ""

@@ -174,14 +174,14 @@ func TestVerifyToken_RejectsInvalidTokens(t *testing.T) {
 		if len(parts) != 3 {
 			t.Fatalf("unexpected JWT parts: %d", len(parts))
 		}
-		// Flip last character of signature
+		// Flip first character of signature (last base64url char carries 2 unused padding bits)
 		sig := parts[2]
-		last := sig[len(sig)-1]
+		first := sig[0]
 		replacement := "A"
-		if last == 'A' {
+		if first == 'A' {
 			replacement = "B"
 		}
-		tampered := parts[0] + "." + parts[1] + "." + sig[:len(sig)-1] + replacement
+		tampered := parts[0] + "." + parts[1] + "." + replacement + sig[1:]
 		if _, err := svc.VerifyToken(tampered); err == nil {
 			t.Fatal("expected tampered token to fail verification")
 		}
