@@ -342,16 +342,16 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="border border-light bg-white p-6 flex flex-col gap-8">
+  <div class="border border-light bg-white p-6 sm:p-8 flex flex-col gap-8 rounded-none">
     <ol class="flex flex-wrap gap-6 text-sm border-b border-light pb-4">
       <li :class="currentStep === 1 ? 'text-main font-bold' : 'text-dull'">
-        1. Word &amp; Region
+        01 / Word &amp; Region
       </li>
       <li :class="currentStep === 2 ? 'text-main font-bold' : 'text-dull'">
-        2. Definition &amp; Register
+        02 / Definition &amp; Register
       </li>
       <li :class="currentStep === 3 ? 'text-main font-bold' : 'text-dull'">
-        3. Examples, Media &amp; Concepts
+        03 / Examples, Media &amp; Concepts
       </li>
     </ol>
 
