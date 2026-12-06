@@ -72,7 +72,7 @@ function isUserChoice(option: string): boolean {
           <img
             :src="option"
             :alt="`Option ${index + 1}`"
-            class="w-full aspect-video object-contain bg-ground"
+            class="w-full aspect-video object-cover bg-ground"
           />
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="font-medium text-side tabular-nums">Option {{ index + 1 }}</span>

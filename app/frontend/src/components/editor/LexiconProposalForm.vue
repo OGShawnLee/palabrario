@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from "vue"
 import { Plus, Search, Trash2, Upload } from "lucide-vue-next"
 import { api } from "@/api"
 import FormField from "@/components/FormField.vue"
+import ImageCropDialog from "@/components/ui/ImageCropDialog.vue"
 import { useAuth } from "@/composables/useAuth"
 import { REGIONS } from "@/data/regions"
 import {
@@ -163,8 +164,11 @@ function removeExample(index: number) {
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const cropDialogOpen = ref(false)
+const pendingCropFile = ref<File | null>(null)
+const pendingCropCategory = ref<"word" | "sense">("sense")
 
-async function handleImageUpload(category: "word" | "sense", event: Event) {
+function handleImageUpload(category: "word" | "sense", event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
@@ -181,16 +185,23 @@ async function handleImageUpload(category: "word" | "sense", event: Event) {
     return
   }
 
+  pendingCropCategory.value = category
+  pendingCropFile.value = file
+  cropDialogOpen.value = true
+  input.value = ""
+}
+
+async function handleImageCropped(payload: { filename: string; bytes: number[] }) {
+  const category = pendingCropCategory.value
   if (category === "word") {
     isUploadingWordImage.value = true
   } else {
     isUploadingSenseImage.value = true
   }
+  mediaError.value = null
 
   try {
-    const buffer = await file.arrayBuffer()
-    const bytes = Array.from(new Uint8Array(buffer))
-    const uploaded = await api.media.uploadImage(category, file.name, bytes)
+    const uploaded = await api.media.uploadImage(category, payload.filename, payload.bytes)
     if (category === "word") {
       wordForm.image_url = uploaded.url
     } else {
@@ -200,12 +211,12 @@ async function handleImageUpload(category: "word" | "sense", event: Event) {
     mediaError.value =
       err instanceof Error && err.message ? err.message : "Unable to upload image."
   } finally {
-    input.value = ""
     if (category === "word") {
       isUploadingWordImage.value = false
     } else {
       isUploadingSenseImage.value = false
     }
+    pendingCropFile.value = null
   }
 }
 
@@ -795,7 +806,7 @@ onMounted(() => {
                 v-if="wordForm.image_url"
                 :src="wordForm.image_url"
                 alt="Word preview"
-                class="max-h-36 w-auto border border-light object-cover"
+                class="w-full max-w-xs aspect-video border border-light object-cover"
               />
               <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
                 <Upload class="size-4" />
@@ -826,7 +837,7 @@ onMounted(() => {
                 v-if="senseForm.image_url"
                 :src="senseForm.image_url"
                 alt="Sense preview"
-                class="max-h-36 w-auto border border-light object-cover"
+                class="w-full max-w-xs aspect-video border border-light object-cover"
               />
               <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
                 <Upload class="size-4" />
@@ -979,6 +990,12 @@ onMounted(() => {
         </div>
       </template>
     </form>
+
+    <ImageCropDialog
+      v-model:open="cropDialogOpen"
+      :file="pendingCropFile"
+      @cropped="handleImageCropped"
+    />
   </div>
 </template>
 

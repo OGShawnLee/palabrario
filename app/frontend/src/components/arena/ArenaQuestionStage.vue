@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
               v-if="!failedImages[index]"
               :src="option"
               :alt="`Option ${index + 1}`"
-              class="w-full h-full object-contain"
+              class="w-full h-full object-cover"
               @error="onImageError(index)"
             />
             <span v-else class="text-xs text-dull px-2 text-center">

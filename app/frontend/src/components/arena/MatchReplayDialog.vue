@@ -260,7 +260,7 @@ watch(
                   <img
                     :src="option"
                     :alt="`Option ${optIndex + 1}`"
-                    class="w-full aspect-video object-contain bg-ground"
+                    class="w-full aspect-video object-cover bg-ground"
                   />
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-medium text-side tabular-nums">Image {{ optIndex + 1 }}</span>

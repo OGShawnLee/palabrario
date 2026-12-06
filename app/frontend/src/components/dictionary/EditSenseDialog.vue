@@ -4,6 +4,7 @@ import { Search, Upload } from "lucide-vue-next"
 import { api } from "@/api"
 import FormField from "@/components/FormField.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
+import ImageCropDialog from "@/components/ui/ImageCropDialog.vue"
 import { useAuth } from "@/composables/useAuth"
 import {
   AccountRole,
@@ -127,6 +128,8 @@ const imageUrl = ref("")
 const imageRemoved = ref(false)
 const isUploadingImage = ref(false)
 const mediaError = ref<string | null>(null)
+const cropDialogOpen = ref(false)
+const pendingCropFile = ref<File | null>(null)
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 // Semantic concepts (heteronyms) state
@@ -303,7 +306,7 @@ async function handleCreateConcept() {
   }
 }
 
-async function handleImageUpload(event: Event) {
+function handleImageUpload(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
@@ -320,19 +323,24 @@ async function handleImageUpload(event: Event) {
     return
   }
 
+  pendingCropFile.value = file
+  cropDialogOpen.value = true
+  input.value = ""
+}
+
+async function handleImageCropped(payload: { filename: string; bytes: number[] }) {
   isUploadingImage.value = true
+  mediaError.value = null
   try {
-    const buffer = await file.arrayBuffer()
-    const bytes = Array.from(new Uint8Array(buffer))
-    const uploaded = await api.media.uploadImage("sense", file.name, bytes)
+    const uploaded = await api.media.uploadImage("sense", payload.filename, payload.bytes)
     imageUrl.value = uploaded.url
     imageRemoved.value = false
   } catch (err) {
     mediaError.value =
       err instanceof Error && err.message ? err.message : "Unable to upload image."
   } finally {
-    input.value = ""
     isUploadingImage.value = false
+    pendingCropFile.value = null
   }
 }
 
@@ -846,7 +854,7 @@ async function handleConfirmDeleteSense() {
             v-if="imageUrl"
             :src="imageUrl"
             alt="Sense preview"
-            class="max-h-36 w-auto border border-light object-cover rounded-none"
+            class="w-full max-w-xs aspect-video border border-light object-cover rounded-none"
           />
           <p v-if="imageRemoved" class="text-xs text-dull">
             Image marked for removal — save changes to apply.
@@ -1061,6 +1069,12 @@ async function handleConfirmDeleteSense() {
       </div>
     </form>
   </AppDialog>
+
+  <ImageCropDialog
+    v-model:open="cropDialogOpen"
+    :file="pendingCropFile"
+    @cropped="handleImageCropped"
+  />
 </template>
 
 <style scoped>

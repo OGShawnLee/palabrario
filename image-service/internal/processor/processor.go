@@ -82,15 +82,19 @@ func (p *StandardProcessor) ProcessWithCategory(data []byte, category string) (*
 		return nil, fmt.Errorf("%w: %v", ErrDecodeFailed, err)
 	}
 
-	// Redimensionado restrictivo según categoría (RNF-SEG-04):
-	// - avatar: máx 400x400
-	// - credentials, word, sense y general: máx 800x800
-	maxDim := 800
-	if category == "avatar" {
-		maxDim = 400
+	var resizedImg image.Image
+	if category == "word" || category == "sense" {
+		resizedImg = normalizeSixteenByNine(img, 800, 450)
+	} else {
+		// Redimensionado restrictivo según categoría (RNF-SEG-04):
+		// - avatar: máx 400x400
+		// - credentials y general: máx 800x800
+		maxDim := 800
+		if category == "avatar" {
+			maxDim = 400
+		}
+		resizedImg = resizeIfNeeded(img, maxDim)
 	}
-
-	resizedImg := resizeIfNeeded(img, maxDim)
 
 	// Re-codificación desde el bitmap puro para destrucción total de metadatos EXIF/GPS/IPTC (RNF-SEG-04)
 	var buf bytes.Buffer
@@ -147,5 +151,46 @@ func resizeIfNeeded(src image.Image, maxDim int) image.Image {
 
 	dst := image.NewRGBA(image.Rect(0, 0, newW, newH))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
+	return dst
+}
+
+// normalizeSixteenByNine recorta al centro en proporción 16:9 y escala como máximo a maxW x maxH sin ampliar.
+func normalizeSixteenByNine(src image.Image, maxW, maxH int) image.Image {
+	bounds := src.Bounds()
+	w := bounds.Dx()
+	h := bounds.Dy()
+	if w <= 0 || h <= 0 {
+		return src
+	}
+
+	cropW, cropH := w, h
+	if w*9 > h*16 {
+		cropW = (h * 16) / 9
+	} else if w*9 < h*16 {
+		cropH = (w * 9) / 16
+	}
+	if cropW < 1 {
+		cropW = 1
+	}
+	if cropH < 1 {
+		cropH = 1
+	}
+
+	x0 := bounds.Min.X + (w-cropW)/2
+	y0 := bounds.Min.Y + (h-cropH)/2
+	cropRect := image.Rect(x0, y0, x0+cropW, y0+cropH)
+
+	dstW, dstH := cropW, cropH
+	if cropW > maxW || cropH > maxH {
+		dstW = maxW
+		dstH = maxH
+	}
+
+	if dstW == w && dstH == h && cropRect == bounds {
+		return src
+	}
+
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, cropRect, draw.Over, nil)
 	return dst
 }
