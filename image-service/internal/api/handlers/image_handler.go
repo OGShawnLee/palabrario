@@ -9,6 +9,7 @@ import (
 	"palabrario/image-service/internal/processor"
 	"palabrario/image-service/internal/safety"
 	"palabrario/image-service/internal/storage"
+	"palabrario/pkg/auth"
 	"palabrario/pkg/models"
 	"palabrario/pkg/response"
 )
@@ -132,4 +133,26 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		Size:     int64(len(processed.Data)),
 		Bytes:    len(processed.Data),
 	})
+}
+
+// Delete elimina un archivo de imagen previamente almacenado a partir de su URL pública.
+func (h *ImageHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
+	if !ok || (claims.Role != models.RoleEditor && claims.Role != models.RoleAdmin) {
+		response.ErrorWithCode(w, http.StatusForbidden, "FORBIDDEN", "se requiere rol EDITOR o ADMIN para eliminar imágenes")
+		return
+	}
+
+	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if rawURL == "" {
+		response.Error(w, http.StatusBadRequest, "parámetro 'url' requerido")
+		return
+	}
+
+	if err := h.storage.Delete(r.Context(), rawURL); err != nil {
+		response.Error(w, http.StatusBadRequest, "url de imagen inválida: "+err.Error())
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

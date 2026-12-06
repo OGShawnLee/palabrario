@@ -185,17 +185,10 @@ function formatFrequency(frequency: string, regionName?: string): string {
           {{ word.etymology }}
         </p>
       </div>
-      <div class="md:col-span-8 flex flex-col gap-4">
+      <div class="md:col-span-8">
         <p class="text-base sm:text-lg text-side leading-relaxed">
           {{ word.friendly_blurb }}
         </p>
-        <div v-if="word.image_url" class="w-full max-w-md border border-light bg-white">
-          <img
-            :src="word.image_url"
-            :alt="word.lemma"
-            class="w-full max-h-64 object-cover block"
-          />
-        </div>
       </div>
     </div>
 
@@ -237,15 +230,6 @@ function formatFrequency(frequency: string, regionName?: string): string {
         <p class="text-sm text-side leading-relaxed mb-4">
           {{ sense.cultural_note || sense.definition }}
         </p>
-
-        <!-- Sense Illustration -->
-        <div v-if="sense.image_url" class="mb-5 border border-light bg-white">
-          <img
-            :src="sense.image_url"
-            :alt="`${word.lemma} — ${sense.short_definition}`"
-            class="w-full max-h-56 object-cover block"
-          />
-        </div>
 
         <!-- Contextual Example -->
         <div v-for="example in sense.examples" :key="example.id_example" class="mt-auto mb-12">

@@ -38,14 +38,23 @@ type DictionaryService interface {
 }
 
 type dictionaryService struct {
-	db      *database.DB
-	queries *db.Queries
+	db           *database.DB
+	queries      *db.Queries
+	mediaCleaner *MediaCleaner
 }
 
 func NewDictionaryService(databaseInstance *database.DB) DictionaryService {
 	return &dictionaryService{
 		db:      databaseInstance,
 		queries: db.New(databaseInstance.Pool),
+	}
+}
+
+func NewDictionaryServiceWithMediaCleanup(databaseInstance *database.DB, imageServiceURL string, jwtSecret string) DictionaryService {
+	return &dictionaryService{
+		db:           databaseInstance,
+		queries:      db.New(databaseInstance.Pool),
+		mediaCleaner: NewMediaCleaner(imageServiceURL, jwtSecret),
 	}
 }
 
@@ -527,6 +536,11 @@ func (s *dictionaryService) UpdateWord(ctx context.Context, actorID string, acto
 		genderVal = db.WordGender(req.Gender)
 	}
 
+	var oldImageURL string
+	if existingWord, lookupErr := s.queries.GetWordDetailByID(ctx, int32(wordID)); lookupErr == nil && existingWord.ImageUrl.Valid {
+		oldImageURL = strings.TrimSpace(existingWord.ImageUrl.String)
+	}
+
 	_, err := s.queries.UpdateWordMetadata(ctx, db.UpdateWordMetadataParams{
 		IDWord:          int32(wordID),
 		Lemma:           lemma,
@@ -540,6 +554,14 @@ func (s *dictionaryService) UpdateWord(ctx context.Context, actorID string, acto
 	})
 	if err != nil {
 		return nil, MapDBError(err, "Error al actualizar metadatos de la palabra")
+	}
+
+	var newImageURL string
+	if req.ImageURL != nil {
+		newImageURL = strings.TrimSpace(*req.ImageURL)
+	}
+	if oldImageURL != "" && oldImageURL != newImageURL {
+		s.mediaCleaner.DeleteImageBestEffort(ctx, oldImageURL)
 	}
 
 	return s.GetWordDetail(ctx, wordID)
@@ -688,6 +710,11 @@ func (s *dictionaryService) UpdateSense(ctx context.Context, actorID string, act
 		freqVal = db.UsageFrequency(req.UsageFrequency)
 	}
 
+	var oldImageURL string
+	if senseRow.ImageUrl.Valid {
+		oldImageURL = strings.TrimSpace(senseRow.ImageUrl.String)
+	}
+
 	_, err = s.queries.UpdateSense(ctx, db.UpdateSenseParams{
 		IDSense:         int32(senseID),
 		IDRegion:        senseRegion.IDRegion,
@@ -704,6 +731,14 @@ func (s *dictionaryService) UpdateSense(ctx context.Context, actorID string, act
 		return nil, MapDBError(err, "Error al actualizar la acepción")
 	}
 
+	var newImageURL string
+	if req.ImageURL != nil {
+		newImageURL = strings.TrimSpace(*req.ImageURL)
+	}
+	if oldImageURL != "" && oldImageURL != newImageURL {
+		s.mediaCleaner.DeleteImageBestEffort(ctx, oldImageURL)
+	}
+
 	return s.getSenseDetailByID(ctx, senseID)
 }
 
@@ -717,8 +752,16 @@ func (s *dictionaryService) DeleteSense(ctx context.Context, actorID string, act
 		return err
 	}
 
+	var oldImageURL string
+	if senseRow.ImageUrl.Valid {
+		oldImageURL = strings.TrimSpace(senseRow.ImageUrl.String)
+	}
+
 	if err := s.queries.DeleteSense(ctx, int32(senseID)); err != nil {
 		return MapDBError(err, "Error al eliminar la acepción")
+	}
+	if oldImageURL != "" {
+		s.mediaCleaner.DeleteImageBestEffort(ctx, oldImageURL)
 	}
 	return nil
 }

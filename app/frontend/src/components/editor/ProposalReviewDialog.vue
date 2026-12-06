@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { RouterLink } from "vue-router"
 import { api } from "@/api"
 import EditSenseDialog from "@/components/dictionary/EditSenseDialog.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
@@ -542,6 +543,20 @@ async function handleEditSaved() {
       </section>
 
       <section
+        v-else-if="detail.proposal.state === 'APPROVED' && !isAdmin"
+        class="border border-light bg-ground p-4 flex flex-wrap items-center justify-between gap-3"
+      >
+        <p class="text-sm text-side">This sense is published in the dictionary.</p>
+        <RouterLink
+          :to="`/dictionary/word/${detail.proposal.id_word}`"
+          class="button-side button--small bg-white inline-flex items-center no-underline shrink-0"
+          @click="open = false"
+        >
+          View Published Entry →
+        </RouterLink>
+      </section>
+
+      <section
         v-else-if="isOwnProposal"
         class="border border-light bg-ground p-4 text-sm text-side"
       >
@@ -616,14 +631,29 @@ async function handleEditSaved() {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 class="section-label !mb-0">Admin override</h4>
-            <span class="text-xs text-dull">Direct state transition &amp; editing</span>
+            <span class="text-xs text-dull">
+              {{
+                detail.proposal.state === 'APPROVED'
+                  ? 'Direct state transition'
+                  : 'Direct state transition &amp; editing'
+              }}
+            </span>
           </div>
+          <RouterLink
+            v-if="detail.proposal.state === 'APPROVED'"
+            :to="`/dictionary/word/${detail.proposal.id_word}`"
+            class="button-side button--small bg-white inline-flex items-center no-underline"
+            @click="open = false"
+          >
+            View Published Entry →
+          </RouterLink>
           <button
+            v-else-if="detail.proposal.state === 'PROPOSED'"
             type="button"
             class="button-side button--small bg-white cursor-pointer"
             @click="isEditSenseOpen = true"
           >
-            {{ detail.proposal.state === 'PROPOSED' ? 'Edit Proposal' : 'Edit Entry' }}
+            Edit Proposal
           </button>
         </div>
 

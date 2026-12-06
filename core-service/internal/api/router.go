@@ -55,7 +55,7 @@ func (rt *Router) Setup() http.Handler {
 	tokenService := auth.NewTokenService(rt.cfg.JWTSecret, rt.cfg.AccessTokenTTL)
 	identityService := service.NewIdentityService(rt.db, tokenService, rt.cfg.RefreshTokenTTL)
 	governanceService := service.NewGovernanceService(rt.db)
-	dictionaryService := service.NewDictionaryService(rt.db)
+	dictionaryService := service.NewDictionaryServiceWithMediaCleanup(rt.db, rt.cfg.ImageServiceURL, rt.cfg.JWTSecret)
 	curationService := service.NewCurationService(rt.db)
 	studioService := service.NewStudioService(rt.db)
 	masteryService := service.NewMasteryService(rt.db)

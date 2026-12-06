@@ -45,6 +45,7 @@ const originRegionCode = ref("")
 const etymology = ref("")
 const friendlyBlurb = ref("")
 const imageUrl = ref("")
+const imageRemoved = ref(false)
 const isUploadingImage = ref(false)
 const mediaError = ref<string | null>(null)
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -70,8 +71,16 @@ function syncFormFromWord() {
   etymology.value = props.word.etymology ?? ""
   friendlyBlurb.value = props.word.friendly_blurb ?? ""
   imageUrl.value = props.word.image_url ?? ""
+  imageRemoved.value = false
   mediaError.value = null
   submitError.value = null
+}
+
+function handleRemoveImage() {
+  const hadSavedImage = Boolean(props.word.image_url?.trim())
+  imageUrl.value = ""
+  mediaError.value = null
+  imageRemoved.value = hadSavedImage
 }
 
 async function handleImageUpload(event: Event) {
@@ -97,6 +106,7 @@ async function handleImageUpload(event: Event) {
     const bytes = Array.from(new Uint8Array(buffer))
     const uploaded = await api.media.uploadImage("word", file.name, bytes)
     imageUrl.value = uploaded.url
+    imageRemoved.value = false
   } catch (err) {
     mediaError.value =
       err instanceof Error && err.message ? err.message : "Unable to upload image."
@@ -261,7 +271,7 @@ async function handleSubmit() {
             type="button"
             class="text-xs font-bold text-main underline bg-transparent cursor-pointer"
             :disabled="isSaving || isUploadingImage"
-            @click="imageUrl = ''"
+            @click="handleRemoveImage"
           >
             Remove Image
           </button>
@@ -272,6 +282,9 @@ async function handleSubmit() {
           alt="Word preview"
           class="max-h-36 w-auto border border-light object-cover rounded-none"
         />
+        <p v-if="imageRemoved" class="text-xs text-dull">
+          Image marked for removal — save changes to apply.
+        </p>
         <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
           <Upload class="size-4" />
           <span>

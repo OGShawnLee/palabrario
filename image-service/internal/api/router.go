@@ -122,6 +122,7 @@ func (rt *Router) Setup() http.Handler {
 	// Endpoints protegidos de carga y gestión de imágenes
 	r.Route("/api/v1/images", func(r chi.Router) {
 		r.With(authMiddleware.RequireAuth).Post("/upload", imageHandler.Upload)
+		r.With(authMiddleware.RequireAuth).Delete("/file", imageHandler.Delete)
 	})
 
 	return r

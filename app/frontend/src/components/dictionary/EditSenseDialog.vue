@@ -106,6 +106,15 @@ const effectiveSense = computed<{
   return null
 })
 
+type SenseTab = "details" | "examples" | "media"
+
+const SENSE_TABS: Array<{ id: SenseTab; num: string; label: string }> = [
+  { id: "details", num: "01", label: "Details" },
+  { id: "examples", num: "02", label: "Examples" },
+  { id: "media", num: "03", label: "Media & Concepts" },
+]
+
+const activeTab = ref<SenseTab>("details")
 const regionCode = ref("")
 const shortDefinition = ref("")
 const definition = ref("")
@@ -115,6 +124,7 @@ const usageFrequency = ref("COMMON")
 const isPrimary = ref(false)
 const isTabooOrVulgar = ref(false)
 const imageUrl = ref("")
+const imageRemoved = ref(false)
 const isUploadingImage = ref(false)
 const mediaError = ref<string | null>(null)
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -165,10 +175,12 @@ const canDeleteSense = computed(
 )
 
 function syncForm() {
+  activeTab.value = "details"
   submitError.value = null
   exampleError.value = null
   deleteError.value = null
   mediaError.value = null
+  imageRemoved.value = false
   conceptError.value = null
   confirmDeleteOpen.value = false
   showNewConceptForm.value = false
@@ -314,6 +326,7 @@ async function handleImageUpload(event: Event) {
     const bytes = Array.from(new Uint8Array(buffer))
     const uploaded = await api.media.uploadImage("sense", file.name, bytes)
     imageUrl.value = uploaded.url
+    imageRemoved.value = false
   } catch (err) {
     mediaError.value =
       err instanceof Error && err.message ? err.message : "Unable to upload image."
@@ -321,6 +334,13 @@ async function handleImageUpload(event: Event) {
     input.value = ""
     isUploadingImage.value = false
   }
+}
+
+function handleRemoveImage() {
+  const hadSavedImage = Boolean(effectiveSense.value?.image_url?.trim())
+  imageUrl.value = ""
+  mediaError.value = null
+  imageRemoved.value = hadSavedImage
 }
 
 async function ensureRegionsLoaded() {
@@ -358,18 +378,22 @@ async function handleSubmit(submitForReview = true) {
   const trimmedDef = definition.value.trim()
 
   if (!trimmedRegion) {
+    activeTab.value = "details"
     submitError.value = "Region is required."
     return
   }
   if (!trimmedShort) {
+    activeTab.value = "details"
     submitError.value = "Short definition is required."
     return
   }
   if (trimmedShort.length > 255) {
+    activeTab.value = "details"
     submitError.value = "Short definition must be 255 characters or fewer."
     return
   }
   if (!trimmedDef) {
+    activeTab.value = "details"
     submitError.value = "Full definition is required."
     return
   }
@@ -377,6 +401,7 @@ async function handleSubmit(submitForReview = true) {
   if (props.mode === "create") {
     const trimmedExample = initialExampleSentence.value.trim()
     if (trimmedExample.length > 0 && trimmedExample.length < 5) {
+      activeTab.value = "examples"
       submitError.value = "Initial example sentence must be at least 5 characters."
       return
     }
@@ -560,8 +585,34 @@ async function handleConfirmDeleteSense() {
     :description="dialogDescription"
     size="lg"
   >
-    <div class="flex flex-col gap-6">
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="handleSubmit(true)">
+    <form class="flex flex-col gap-5" novalidate @submit.prevent="handleSubmit(true)">
+      <!-- Hairline-underline tab bar -->
+      <div
+        role="tablist"
+        aria-label="Sense editor sections"
+        class="border-b border-light flex gap-6 overflow-x-auto"
+      >
+        <button
+          v-for="tab in SENSE_TABS"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.id"
+          class="shrink-0 flex items-center gap-1.5 pb-2.5 border-b-2 -mb-px bg-transparent rounded-none text-sm cursor-pointer transition-colors"
+          :class="
+            activeTab === tab.id
+              ? 'border-main text-main font-bold'
+              : 'border-transparent text-dull hover:text-main'
+          "
+          @click="activeTab = tab.id"
+        >
+          <span class="text-xs font-mono text-dull">{{ tab.num }}</span>
+          <span>{{ tab.label }}</span>
+        </button>
+      </div>
+
+      <!-- Tab 01: Details -->
+      <div v-show="activeTab === 'details'" role="tabpanel" class="flex flex-col gap-4">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <FormField id="sense-region" label="Region">
             <select
@@ -661,8 +712,123 @@ async function handleConfirmDeleteSense() {
             <span>Taboo or vulgar register</span>
           </label>
         </div>
+      </div>
 
-        <!-- Sense image -->
+      <!-- Tab 02: Examples -->
+      <div v-show="activeTab === 'examples'" role="tabpanel" class="flex flex-col gap-4">
+        <div
+          v-if="mode === 'create'"
+          class="flex flex-col gap-3"
+        >
+          <p class="section-label !mb-0">Initial example (optional)</p>
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-3">
+            <input
+              v-model="initialExampleSentence"
+              type="text"
+              class="field w-full bg-white"
+              aria-label="Initial example sentence"
+              placeholder="Example sentence (min 5 characters)..."
+              :disabled="isSaving"
+            />
+            <input
+              v-model="initialExampleSource"
+              type="text"
+              class="field w-full bg-white"
+              aria-label="Initial example source"
+              placeholder="Source (optional)"
+              :disabled="isSaving"
+            />
+          </div>
+        </div>
+
+        <section v-else-if="effectiveSense" class="flex flex-col gap-4">
+          <div
+            v-if="exampleError"
+            role="alert"
+            class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
+          >
+            {{ exampleError }}
+          </div>
+
+          <ul v-if="localExamples.length > 0" class="flex flex-col gap-3">
+            <li
+              v-for="row in localExamples"
+              :key="row.id_example"
+              class="border border-light bg-ground p-3 flex flex-col gap-2 rounded-none"
+            >
+              <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-2">
+                <input
+                  v-model="row.sentence"
+                  type="text"
+                  class="field !h-10 text-sm w-full bg-white"
+                  aria-label="Example sentence"
+                  :disabled="row.isBusy"
+                />
+                <input
+                  v-model="row.source"
+                  type="text"
+                  class="field !h-10 text-sm w-full bg-white"
+                  aria-label="Example source"
+                  placeholder="Source (optional)"
+                  :disabled="row.isBusy"
+                />
+              </div>
+              <div class="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  class="button-side button--small bg-white cursor-pointer"
+                  :disabled="row.isBusy"
+                  @click="handleRemoveExample(row)"
+                >
+                  Remove
+                </button>
+                <button
+                  type="button"
+                  class="button-main button--small cursor-pointer"
+                  :disabled="row.isBusy"
+                  @click="handleSaveExample(row)"
+                >
+                  Save
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="text-xs text-dull">No examples recorded for this sense yet.</p>
+
+          <div class="border border-light bg-white p-3 flex flex-col gap-2 rounded-none">
+            <p class="text-xs font-bold text-dull">Add example</p>
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px_auto] gap-2 items-center">
+              <input
+                v-model="newExampleSentence"
+                type="text"
+                class="field !h-10 text-sm w-full bg-white"
+                aria-label="New example sentence"
+                placeholder="New example sentence (min 5 chars)..."
+                :disabled="isAddingExample"
+              />
+              <input
+                v-model="newExampleSource"
+                type="text"
+                class="field !h-10 text-sm w-full bg-white"
+                aria-label="New example source"
+                placeholder="Source (optional)"
+                :disabled="isAddingExample"
+              />
+              <button
+                type="button"
+                class="button-main button--small cursor-pointer"
+                :disabled="isAddingExample"
+                @click="handleAddExample"
+              >
+                {{ isAddingExample ? "Adding..." : "Add" }}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tab 03: Media & Concepts -->
+      <div v-show="activeTab === 'media'" role="tabpanel" class="flex flex-col gap-4">
         <div class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none">
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-bold text-main">Sense image</span>
@@ -671,7 +837,7 @@ async function handleConfirmDeleteSense() {
               type="button"
               class="text-xs font-bold text-main underline bg-transparent cursor-pointer"
               :disabled="isSaving || isUploadingImage"
-              @click="imageUrl = ''"
+              @click="handleRemoveImage"
             >
               Remove Image
             </button>
@@ -682,6 +848,9 @@ async function handleConfirmDeleteSense() {
             alt="Sense preview"
             class="max-h-36 w-auto border border-light object-cover rounded-none"
           />
+          <p v-if="imageRemoved" class="text-xs text-dull">
+            Image marked for removal — save changes to apply.
+          </p>
           <label class="button-side button--small inline-flex items-center gap-2 cursor-pointer w-fit">
             <Upload class="size-4" />
             <span>
@@ -706,7 +875,6 @@ async function handleConfirmDeleteSense() {
           </p>
         </div>
 
-        <!-- Semantic concepts (heteronyms) -->
         <section class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -797,42 +965,66 @@ async function handleConfirmDeleteSense() {
             No semantic concepts found.
           </p>
         </section>
+      </div>
 
-        <!-- Optional initial example in create mode -->
+      <!-- Persistent validation / delete alerts -->
+      <div
+        v-if="submitError"
+        role="alert"
+        class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
+      >
+        {{ submitError }}
+      </div>
+      <div
+        v-if="deleteError"
+        role="alert"
+        class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
+      >
+        {{ deleteError }}
+      </div>
+
+      <!-- Persistent footer -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light">
         <div
-          v-if="mode === 'create'"
-          class="border-t border-light pt-4 flex flex-col gap-3"
+          v-if="mode === 'edit' && effectiveSense && allowDelete"
+          class="flex flex-wrap items-center gap-2"
         >
-          <p class="section-label !mb-0">Initial example (optional)</p>
-          <div class="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-3">
-            <input
-              v-model="initialExampleSentence"
-              type="text"
-              class="field w-full bg-white"
-              aria-label="Initial example sentence"
-              placeholder="Example sentence (min 5 characters)..."
-              :disabled="isSaving"
-            />
-            <input
-              v-model="initialExampleSource"
-              type="text"
-              class="field w-full bg-white"
-              aria-label="Initial example source"
-              placeholder="Source (optional)"
-              :disabled="isSaving"
-            />
-          </div>
+          <template v-if="!confirmDeleteOpen">
+            <button
+              type="button"
+              class="button-side button--small bg-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              :disabled="!canDeleteSense || isDeletingSense || isSaving"
+              :title="canDeleteSense ? 'Delete sense' : 'A word must keep at least one sense.'"
+              @click="confirmDeleteOpen = true"
+            >
+              Delete Sense
+            </button>
+            <span v-if="!canDeleteSense" class="text-xs text-dull">
+              A word must keep at least one sense.
+            </span>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="button-side button--small bg-white cursor-pointer"
+              :disabled="isDeletingSense"
+              @click="confirmDeleteOpen = false"
+            >
+              Cancel Delete
+            </button>
+            <button
+              type="button"
+              class="button-main button--small cursor-pointer"
+              :disabled="isDeletingSense"
+              @click="handleConfirmDeleteSense"
+            >
+              {{ isDeletingSense ? "Deleting..." : "Confirm Delete" }}
+            </button>
+          </template>
         </div>
+        <div v-else />
 
-        <div
-          v-if="submitError"
-          role="alert"
-          class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
-        >
-          {{ submitError }}
-        </div>
-
-        <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-light">
+        <div class="flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
             class="button-side button--small cursor-pointer"
@@ -862,154 +1054,12 @@ async function handleConfirmDeleteSense() {
                   ? isAdmin
                     ? "Publish Sense"
                     : "Submit Proposal"
-                  : "Save Sense"
+                  : "Save Changes"
             }}
           </button>
         </div>
-      </form>
-
-      <!-- Inline Examples management (edit mode) -->
-      <section v-if="mode === 'edit' && effectiveSense" class="border-t border-light pt-5 flex flex-col gap-4">
-        <p class="section-label !mb-0">Examples</p>
-
-        <div
-          v-if="exampleError"
-          role="alert"
-          class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
-        >
-          {{ exampleError }}
-        </div>
-
-        <ul v-if="localExamples.length > 0" class="flex flex-col gap-3">
-          <li
-            v-for="row in localExamples"
-            :key="row.id_example"
-            class="border border-light bg-ground p-3 flex flex-col gap-2 rounded-none"
-          >
-            <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-2">
-              <input
-                v-model="row.sentence"
-                type="text"
-                class="field !h-10 text-sm w-full bg-white"
-                aria-label="Example sentence"
-                :disabled="row.isBusy"
-              />
-              <input
-                v-model="row.source"
-                type="text"
-                class="field !h-10 text-sm w-full bg-white"
-                aria-label="Example source"
-                placeholder="Source (optional)"
-                :disabled="row.isBusy"
-              />
-            </div>
-            <div class="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                class="button-side button--small bg-white cursor-pointer"
-                :disabled="row.isBusy"
-                @click="handleRemoveExample(row)"
-              >
-                Remove
-              </button>
-              <button
-                type="button"
-                class="button-main button--small cursor-pointer"
-                :disabled="row.isBusy"
-                @click="handleSaveExample(row)"
-              >
-                Save
-              </button>
-            </div>
-          </li>
-        </ul>
-        <p v-else class="text-xs text-dull">No examples recorded for this sense yet.</p>
-
-        <div class="border border-light bg-white p-3 flex flex-col gap-2 rounded-none">
-          <p class="text-xs font-bold text-dull">Add example</p>
-          <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px_auto] gap-2 items-center">
-            <input
-              v-model="newExampleSentence"
-              type="text"
-              class="field !h-10 text-sm w-full bg-white"
-              aria-label="New example sentence"
-              placeholder="New example sentence (min 5 chars)..."
-              :disabled="isAddingExample"
-            />
-            <input
-              v-model="newExampleSource"
-              type="text"
-              class="field !h-10 text-sm w-full bg-white"
-              aria-label="New example source"
-              placeholder="Source (optional)"
-              :disabled="isAddingExample"
-            />
-            <button
-              type="button"
-              class="button-main button--small cursor-pointer"
-              :disabled="isAddingExample"
-              @click="handleAddExample"
-            >
-              {{ isAddingExample ? "Adding..." : "Add" }}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Delete Sense (edit mode) -->
-      <section v-if="mode === 'edit' && effectiveSense && allowDelete" class="border-t border-light pt-5 flex flex-col gap-3">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex flex-col gap-0.5">
-            <p class="text-sm font-bold text-main">Delete sense</p>
-            <p class="text-xs text-dull">
-              {{
-                canDeleteSense
-                  ? "Permanently remove this regional sense and its examples."
-                  : "A word must keep at least one sense."
-              }}
-            </p>
-          </div>
-
-          <div v-if="!confirmDeleteOpen" class="shrink-0">
-            <button
-              type="button"
-              class="button-side button--small bg-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              :disabled="!canDeleteSense || isDeletingSense"
-              @click="confirmDeleteOpen = true"
-            >
-              Delete Sense
-            </button>
-          </div>
-
-          <div v-else class="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              class="button-side button--small bg-white cursor-pointer"
-              :disabled="isDeletingSense"
-              @click="confirmDeleteOpen = false"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              class="button-main button--small cursor-pointer"
-              :disabled="isDeletingSense"
-              @click="handleConfirmDeleteSense"
-            >
-              {{ isDeletingSense ? "Deleting..." : "Confirm Delete" }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="deleteError"
-          role="alert"
-          class="border border-main bg-ground px-4 py-3 text-sm font-medium text-main rounded-none"
-        >
-          {{ deleteError }}
-        </div>
-      </section>
-    </div>
+      </div>
+    </form>
   </AppDialog>
 </template>
 
