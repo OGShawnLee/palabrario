@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from "vue"
+import { computed, onUnmounted, ref, watch } from "vue"
 import { RouterLink, useRoute } from "vue-router"
 import { api } from "@/api"
 import WordOfTheDayCard from "@/components/dictionary/WordOfTheDayCard.vue"
 import { breadcrumbLeafLabel } from "@/components/ui/AppBreadcrumb.vue"
-import type { WordDetail } from "@bindings/palabrario/pkg/models/index.js"
+import { useAuth } from "@/composables/useAuth"
+import { AccountRole, type WordDetail } from "@bindings/palabrario/pkg/models/index.js"
 
 const route = useRoute()
+const { currentUser } = useAuth()
+
+const canEdit = computed(
+  () =>
+    currentUser.value?.role === AccountRole.RoleEditor ||
+    currentUser.value?.role === AccountRole.RoleAdmin,
+)
 
 const word = ref<WordDetail | null>(null)
 const isLoading = ref(true)
@@ -54,9 +62,11 @@ onUnmounted(() => {
     <WordOfTheDayCard
       v-else
       :word="word"
+      :editable="canEdit"
       eyebrow="Dictionary Entry"
       heading-tag="h1"
       footer-link="dictionary"
+      @updated="load"
     />
   </main>
 </template>

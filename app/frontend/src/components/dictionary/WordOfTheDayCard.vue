@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router"
+import EditSenseDialog from "@/components/dictionary/EditSenseDialog.vue"
+import EditWordDialog from "@/components/dictionary/EditWordDialog.vue"
 import ReportContentDialog from "@/components/dictionary/ReportContentDialog.vue"
 import AddToDeckModal from "@/components/studio/AddToDeckModal.vue"
 import { useAuth } from "@/composables/useAuth"
@@ -22,13 +24,19 @@ const props = withDefaults(
     eyebrow?: string
     headingTag?: "h1" | "h2"
     footerLink?: "entry" | "dictionary"
+    editable?: boolean
   }>(),
   {
     eyebrow: "Word of the Day",
     headingTag: "h2",
     footerLink: "entry",
+    editable: false,
   },
 )
+
+const emit = defineEmits<{
+  updated: []
+}>()
 
 const route = useRoute()
 const router = useRouter()
@@ -49,6 +57,34 @@ const reportTarget = ref<{
   senseId: null,
   targetLabel: "",
 })
+
+const isEditWordOpen = ref(false)
+const isEditSenseOpen = ref(false)
+const editSenseMode = ref<"edit" | "create">("edit")
+const senseToEdit = ref<SenseDetail | null>(null)
+
+function handleOpenEditWord() {
+  if (!props.editable) return
+  isEditWordOpen.value = true
+}
+
+function handleOpenCreateSense() {
+  if (!props.editable) return
+  editSenseMode.value = "create"
+  senseToEdit.value = null
+  isEditSenseOpen.value = true
+}
+
+function handleOpenEditSense(sense: SenseDetail) {
+  if (!props.editable) return
+  editSenseMode.value = "edit"
+  senseToEdit.value = sense
+  isEditSenseOpen.value = true
+}
+
+function handleEditorialSaved() {
+  emit("updated")
+}
 
 function redirectToSignIn() {
   void router.push({ name: "sign-in", query: { redirect: route.fullPath } })
@@ -128,7 +164,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
       {{ word.lemma }}
     </component>
 
-    <div class="text-sm text-dull mt-3 mb-9">
+    <div class="text-sm text-dull mt-6 mb-9">
       {{ word.part_of_speech }}
     </div>
 
@@ -150,6 +186,17 @@ function formatFrequency(frequency: string, regionName?: string): string {
     </div>
 
     <!-- Dialectal Senses Grid -->
+    <div v-if="editable" class="flex items-center justify-between gap-4 mb-6">
+      <div class="section-label !mb-0">Regional Senses</div>
+      <button
+        type="button"
+        class="button-side button--small cursor-pointer"
+        @click="handleOpenCreateSense"
+      >
+        + Add Sense
+      </button>
+    </div>
+
     <div class="grid grid-cols-1 md:grid-cols-2 md:gap-9 gap-12 mb-10 pb-8 border-b border-light">
       <article
         v-for="(sense, index) in word.senses"
@@ -187,7 +234,7 @@ function formatFrequency(frequency: string, regionName?: string): string {
           </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <button
             type="button"
             class="button-main button--small cursor-pointer"
@@ -201,6 +248,14 @@ function formatFrequency(frequency: string, regionName?: string): string {
             @click="handleReportSense(sense)"
           >
             Report Sense
+          </button>
+          <button
+            v-if="editable"
+            type="button"
+            class="button-side button--small cursor-pointer"
+            @click="handleOpenEditSense(sense)"
+          >
+            Edit Sense
           </button>
         </div>
       </article>
@@ -234,6 +289,14 @@ function formatFrequency(frequency: string, regionName?: string): string {
       <button type="button" class="button-side cursor-pointer" @click="handleReportWord">
         Report Word
       </button>
+      <button
+        v-if="editable"
+        type="button"
+        class="button-side cursor-pointer"
+        @click="handleOpenEditWord"
+      >
+        Edit Word
+      </button>
       <RouterLink
         v-if="footerLink === 'dictionary'"
         to="/dictionary"
@@ -264,6 +327,23 @@ function formatFrequency(frequency: string, regionName?: string): string {
       :word-id="reportTarget.wordId"
       :sense-id="reportTarget.senseId"
       :target-label="reportTarget.targetLabel"
+    />
+
+    <EditWordDialog
+      v-if="editable"
+      v-model:open="isEditWordOpen"
+      :word="word"
+      @saved="handleEditorialSaved"
+    />
+
+    <EditSenseDialog
+      v-if="editable"
+      v-model:open="isEditSenseOpen"
+      :word-id="word.id_word"
+      :mode="editSenseMode"
+      :sense="senseToEdit"
+      :total-senses="word.senses.length"
+      @saved="handleEditorialSaved"
     />
   </div>
 </template>
