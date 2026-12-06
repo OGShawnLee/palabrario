@@ -291,7 +291,7 @@ async function handleCropAndUpload() {
           class="w-full accent-black cursor-pointer"
           :disabled="naturalWidth <= 0 || isProcessing"
         />
-        <span class="text-xs font-mono text-dull tabular-nums w-12 text-right">
+        <span class="text-xs text-dull tabular-nums w-12 text-right">
           {{ zoom.toFixed(2) }}×
         </span>
         <button

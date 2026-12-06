@@ -5,6 +5,7 @@ import LexiconProposalForm from "@/components/editor/LexiconProposalForm.vue"
 import ProposalReviewDialog from "@/components/editor/ProposalReviewDialog.vue"
 import { useAuth } from "@/composables/useAuth"
 import { REGIONS } from "@/data/regions"
+import { deriveEditorialCapabilities } from "@/machines/editorialPolicy.machine"
 import type { SenseQuorumItem } from "@bindings/palabrario/pkg/models/index.js"
 
 type EditorTab = "queue" | "proposals" | "propose"
@@ -83,8 +84,17 @@ function formatCefrLabel(cefr: string): string {
   return cefr === "NATIVO" ? "Native" : cefr
 }
 
+function capabilitiesFor(item: SenseQuorumItem) {
+  return deriveEditorialCapabilities({
+    state: item.state,
+    authorId: item.author_id,
+    viewerId: currentUser.value?.id_user ?? null,
+    viewerRole: currentUser.value?.role ?? null,
+  })
+}
+
 function isOwnProposal(item: SenseQuorumItem): boolean {
-  return Boolean(currentUser.value && item.author_id === currentUser.value.id_user)
+  return capabilitiesFor(item).showSelfVoteNotice
 }
 
 async function loadQueue() {

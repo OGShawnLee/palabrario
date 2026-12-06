@@ -6,6 +6,7 @@ import EditWordDialog from "@/components/dictionary/EditWordDialog.vue"
 import ReportContentDialog from "@/components/dictionary/ReportContentDialog.vue"
 import AddToDeckModal from "@/components/studio/AddToDeckModal.vue"
 import { useAuth } from "@/composables/useAuth"
+import { deriveEditorialCapabilities } from "@/machines/editorialPolicy.machine"
 import type {
   HeteronymItem,
   SenseDetail,
@@ -38,8 +39,21 @@ const props = withDefaults(
   },
 )
 
+const { isAuthenticated, currentUser } = useAuth()
+
+const publishedSensePolicy = computed(() =>
+  deriveEditorialCapabilities({
+    state: "APPROVED",
+    authorId: 0,
+    viewerId: currentUser.value?.id_user ?? null,
+    viewerRole: currentUser.value?.role ?? null,
+  }),
+)
+
 const effectiveCanEditWord = computed(() => props.canEditWord || props.editable)
-const effectiveCanEditSenses = computed(() => props.canEditSenses || props.editable)
+const effectiveCanEditSenses = computed(
+  () => (props.canEditSenses || props.editable) && publishedSensePolicy.value.canEditOnWordPage,
+)
 
 const emit = defineEmits<{
   updated: []
@@ -47,7 +61,6 @@ const emit = defineEmits<{
 
 const route = useRoute()
 const router = useRouter()
-const { isAuthenticated } = useAuth()
 
 const selectedSense = ref<SenseDetail | null>(null)
 const isAddModalOpen = ref(false)

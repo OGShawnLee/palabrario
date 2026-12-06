@@ -5,10 +5,11 @@ import { api } from "@/api"
 import EditSenseDialog from "@/components/dictionary/EditSenseDialog.vue"
 import AppDialog from "@/components/ui/AppDialog.vue"
 import FormField from "@/components/FormField.vue"
+import { useAsyncResource } from "@/composables/useAsyncResource"
 import { useAuth } from "@/composables/useAuth"
 import { REGIONS } from "@/data/regions"
+import { deriveEditorialCapabilities } from "@/machines/editorialPolicy.machine"
 import {
-  AccountRole,
   ReviewDecision,
   type SenseQuorumDetail,
 } from "@bindings/palabrario/pkg/models/index.js"
@@ -25,9 +26,13 @@ const emit = defineEmits<{
 
 const { currentUser } = useAuth()
 
-const detail = ref<SenseQuorumDetail | null>(null)
-const isLoading = ref(false)
-const loadError = ref<string | null>(null)
+const {
+  data: detail,
+  error: loadError,
+  isInitialLoading: isLoading,
+  load: loadProposalResource,
+  reset: resetProposal,
+} = useAsyncResource<SenseQuorumDetail>()
 
 const selectedDecision = ref<ReviewDecision>(ReviewDecision.DecisionApprove)
 const feedbackNotes = ref("")
@@ -43,8 +48,6 @@ const isSubmittingLifecycle = ref(false)
 const lifecycleError = ref<string | null>(null)
 const confirmWithdrawOpen = ref(false)
 const isEditSenseOpen = ref(false)
-
-let latestRequest = 0
 
 function formatRegionName(code?: string | null, fallbackName?: string | null): string {
   if (code) {
@@ -113,20 +116,22 @@ function formatDate(iso: string): string {
   })
 }
 
-const isOwnProposal = computed(() => {
-  if (!detail.value || !currentUser.value) return false
-  return detail.value.proposal.author_id === currentUser.value.id_user
+const policy = computed(() => {
+  if (!detail.value) return null
+  return deriveEditorialCapabilities({
+    state: detail.value.proposal.state,
+    authorId: detail.value.proposal.author_id,
+    viewerId: currentUser.value?.id_user ?? null,
+    viewerRole: currentUser.value?.role ?? null,
+  })
 })
-
-const isAdmin = computed(() => currentUser.value?.role === AccountRole.RoleAdmin)
 
 const requiresNotes = computed(
   () => selectedDecision.value !== ReviewDecision.DecisionApprove,
 )
 
 const canSubmitVote = computed(() => {
-  if (!detail.value || isOwnProposal.value || isSubmittingVote.value) return false
-  if (detail.value.proposal.state !== "PROPOSED") return false
+  if (!detail.value || !policy.value?.canVote || isSubmittingVote.value) return false
   if (requiresNotes.value && feedbackNotes.value.trim().length === 0) return false
   return true
 })
@@ -135,34 +140,22 @@ const requiredQuorum = computed(() => detail.value?.proposal.required_quorum || 
 
 async function loadProposal() {
   if (!props.senseId) {
-    detail.value = null
+    resetProposal()
     return
   }
-  const requestId = ++latestRequest
-  isLoading.value = true
-  loadError.value = null
+  const senseId = props.senseId
   voteError.value = null
   overrideError.value = null
   lifecycleError.value = null
   confirmWithdrawOpen.value = false
 
-  try {
-    const result = await api.curation.getProposalDetail(props.senseId)
-    if (requestId !== latestRequest) return
-    detail.value = result
-    if (result) {
-      overrideState.value = result.proposal.state === "APPROVED" ? "HIDDEN" : "APPROVED"
-    }
-  } catch (err) {
-    if (requestId !== latestRequest) return
-    loadError.value =
-      err instanceof Error && err.message
-        ? err.message
-        : "Unable to load proposal details."
-  } finally {
-    if (requestId === latestRequest) {
-      isLoading.value = false
-    }
+  const preserveData = detail.value?.proposal.id_sense === senseId
+  const result = await loadProposalResource(
+    () => api.curation.getProposalDetail(senseId),
+    { preserveData, fallbackError: "Unable to load proposal details." },
+  )
+  if (result) {
+    overrideState.value = result.proposal.state === "APPROVED" ? "HIDDEN" : "APPROVED"
   }
 }
 
@@ -203,7 +196,7 @@ async function submitVote() {
 }
 
 async function submitOverride() {
-  if (!detail.value || !isAdmin.value || isSubmittingOverride.value) return
+  if (!detail.value || !policy.value?.canAdminOverride || isSubmittingOverride.value) return
   overrideError.value = null
   isSubmittingOverride.value = true
   try {
@@ -226,7 +219,7 @@ async function submitOverride() {
 }
 
 async function handleSubmitForReview() {
-  if (!detail.value || isSubmittingLifecycle.value) return
+  if (!detail.value || !policy.value?.canSubmitForReview || isSubmittingLifecycle.value) return
   lifecycleError.value = null
   isSubmittingLifecycle.value = true
   try {
@@ -241,7 +234,7 @@ async function handleSubmitForReview() {
 }
 
 async function handlePublishDirectly() {
-  if (!detail.value || !isAdmin.value || isSubmittingLifecycle.value) return
+  if (!detail.value || !policy.value?.canPublishDirectly || isSubmittingLifecycle.value) return
   lifecycleError.value = null
   isSubmittingLifecycle.value = true
   try {
@@ -260,7 +253,7 @@ async function handlePublishDirectly() {
 }
 
 async function handleWithdrawToDraft() {
-  if (!detail.value || isSubmittingLifecycle.value) return
+  if (!detail.value || !policy.value?.canWithdrawToDraft || isSubmittingLifecycle.value) return
   lifecycleError.value = null
   isSubmittingLifecycle.value = true
   try {
@@ -295,7 +288,7 @@ async function handleEditSaved() {
     </div>
 
     <div
-      v-else-if="loadError"
+      v-else-if="loadError && !detail"
       role="alert"
       class="border border-main bg-white p-4 flex flex-col gap-3"
     >
@@ -321,7 +314,7 @@ async function handleEditSaved() {
             </div>
 
             <div
-              v-if="detail.proposal.state !== 'DRAFT'"
+              v-if="policy?.showQuorumBar"
               class="flex flex-col items-start sm:items-end gap-1.5 min-w-36"
             >
               <span class="text-xs font-bold text-main tabular-nums">
@@ -438,7 +431,7 @@ async function handleEditSaved() {
 
       <!-- Author actions on private DRAFT -->
       <section
-        v-if="detail.proposal.state === 'DRAFT' && isOwnProposal"
+        v-if="policy?.canSubmitForReview"
         class="border border-light bg-white p-4 flex flex-col gap-3 rounded-none"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -450,6 +443,7 @@ async function handleEditSaved() {
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button
+              v-if="policy?.canEditInReviewModal"
               type="button"
               class="button-side button--small cursor-pointer"
               :disabled="isSubmittingLifecycle"
@@ -466,7 +460,7 @@ async function handleEditSaved() {
               {{ isSubmittingLifecycle ? "Submitting..." : "Submit for Review" }}
             </button>
             <button
-              v-if="isAdmin"
+              v-if="policy?.canPublishDirectly"
               type="button"
               class="button-side button--small cursor-pointer"
               :disabled="isSubmittingLifecycle"
@@ -487,7 +481,7 @@ async function handleEditSaved() {
 
       <!-- Author actions on PROPOSED (Withdraw to Draft) -->
       <section
-        v-else-if="detail.proposal.state === 'PROPOSED' && isOwnProposal"
+        v-else-if="policy?.showSelfVoteNotice && policy?.canWithdrawToDraft"
         class="border border-light bg-ground p-4 flex flex-col gap-3 rounded-none"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -543,7 +537,7 @@ async function handleEditSaved() {
       </section>
 
       <section
-        v-else-if="detail.proposal.state === 'APPROVED' && !isAdmin"
+        v-else-if="policy?.showPublishedLink && !policy?.canAdminOverride"
         class="border border-light bg-ground p-4 flex flex-wrap items-center justify-between gap-3"
       >
         <p class="text-sm text-side">This sense is published in the dictionary.</p>
@@ -557,14 +551,14 @@ async function handleEditSaved() {
       </section>
 
       <section
-        v-else-if="isOwnProposal"
+        v-else-if="policy?.showSelfVoteNotice"
         class="border border-light bg-ground p-4 text-sm text-side"
       >
         You cannot vote on your own proposal.
       </section>
 
       <section
-        v-else-if="detail.proposal.state === 'PROPOSED'"
+        v-else-if="policy?.canVote"
         class="border border-light bg-white p-4 flex flex-col gap-4"
       >
         <h4 class="section-label !mb-0">Cast editorial vote</h4>
@@ -625,7 +619,7 @@ async function handleEditSaved() {
       </section>
 
       <section
-        v-if="isAdmin && detail.proposal.state !== 'DRAFT'"
+        v-if="policy?.canAdminOverride && detail.proposal.state !== 'DRAFT'"
         class="border border-light bg-ground p-4 flex flex-col gap-4"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -633,14 +627,14 @@ async function handleEditSaved() {
             <h4 class="section-label !mb-0">Admin override</h4>
             <span class="text-xs text-dull">
               {{
-                detail.proposal.state === 'APPROVED'
+                policy?.showPublishedLink
                   ? 'Direct state transition'
                   : 'Direct state transition &amp; editing'
               }}
             </span>
           </div>
           <RouterLink
-            v-if="detail.proposal.state === 'APPROVED'"
+            v-if="policy?.showPublishedLink"
             :to="`/dictionary/word/${detail.proposal.id_word}`"
             class="button-side button--small bg-white inline-flex items-center no-underline"
             @click="open = false"
@@ -648,7 +642,7 @@ async function handleEditSaved() {
             View Published Entry →
           </RouterLink>
           <button
-            v-else-if="detail.proposal.state === 'PROPOSED'"
+            v-else-if="policy?.canEditInReviewModal"
             type="button"
             class="button-side button--small bg-white cursor-pointer"
             @click="isEditSenseOpen = true"

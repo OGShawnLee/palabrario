@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue"
+import { computed, onUnmounted, watch } from "vue"
 import { RouterLink, useRoute } from "vue-router"
 import { api } from "@/api"
 import WordOfTheDayCard from "@/components/dictionary/WordOfTheDayCard.vue"
 import { breadcrumbLeafLabel } from "@/components/ui/AppBreadcrumb.vue"
+import { useAsyncResource } from "@/composables/useAsyncResource"
 import { useAuth } from "@/composables/useAuth"
 import { AccountRole, type WordDetail } from "@bindings/palabrario/pkg/models/index.js"
 
@@ -20,32 +21,24 @@ const canEditSenses = computed(
   () => currentUser.value?.role === AccountRole.RoleAdmin,
 )
 
-const word = ref<WordDetail | null>(null)
-const isLoading = ref(true)
+const {
+  data: word,
+  isInitialLoading: isLoading,
+  load: loadResource,
+  reset: resetWord,
+} = useAsyncResource<WordDetail>()
 
 async function load() {
   const id = Number(route.params.id)
   if (!Number.isInteger(id) || id <= 0) {
-    word.value = null
+    resetWord()
     breadcrumbLeafLabel.value = null
-    isLoading.value = false
     return
   }
 
-  const isInitialOrDifferentWord = !word.value || word.value.id_word !== id
-  if (isInitialOrDifferentWord) {
-    isLoading.value = true
-  }
-  try {
-    word.value = await api.dictionary.getWordById(id)
-  } catch {
-    if (isInitialOrDifferentWord) {
-      word.value = null
-    }
-  } finally {
-    breadcrumbLeafLabel.value = word.value?.lemma ?? null
-    isLoading.value = false
-  }
+  const preserveData = word.value?.id_word === id
+  await loadResource(() => api.dictionary.getWordById(id), { preserveData })
+  breadcrumbLeafLabel.value = word.value?.lemma ?? null
 }
 
 watch(() => route.params.id, load, { immediate: true })

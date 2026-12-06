@@ -7,6 +7,7 @@ import AddSenseToDeckDialog from "@/components/studio/AddSenseToDeckDialog.vue"
 import DeckFormDialog from "@/components/studio/DeckFormDialog.vue"
 import DeleteConfirmDialog from "@/components/studio/DeleteConfirmDialog.vue"
 import { breadcrumbLeafLabel } from "@/components/ui/AppBreadcrumb.vue"
+import { useAsyncResource } from "@/composables/useAsyncResource"
 import { useAuth } from "@/composables/useAuth"
 import {
   AccountRole,
@@ -23,8 +24,14 @@ const route = useRoute()
 const router = useRouter()
 const { currentUser } = useAuth()
 
-const deck = ref<Deck | null>(null)
-const isLoading = ref(true)
+const {
+  data: deck,
+  status: deckStatus,
+  error: deckLoadError,
+  isInitialLoading: isLoading,
+  load: loadDeckResource,
+  reset: resetDeck,
+} = useAsyncResource<Deck>()
 const errorKind = ref<LoadErrorKind | null>(null)
 const errorMessage = ref<string | null>(null)
 const actionError = ref<string | null>(null)
@@ -40,8 +47,6 @@ const deleteError = ref<string | null>(null)
 
 const removingSenseIds = ref<Record<number, boolean>>({})
 const wordsById = ref<Record<number, WordDetail>>({})
-
-let latestRequest = 0
 
 function isForbiddenError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase()
@@ -96,68 +101,84 @@ async function resolveLemmas(items: DeckItem[]) {
 }
 
 async function loadDeck() {
-  const requestId = ++latestRequest
   const deckId = parseDeckId(route.params.id)
 
   actionError.value = null
   if (!deckId) {
-    deck.value = null
+    resetDeck()
     errorKind.value = "not-found"
     errorMessage.value = "The requested deck identifier is not valid."
     breadcrumbLeafLabel.value = null
-    isLoading.value = false
     return
   }
 
-  isLoading.value = true
+  const preserveData = deck.value?.id_deck === deckId
+  if (!preserveData) {
+    errorKind.value = null
+    errorMessage.value = null
+  }
+
+  let savedFlag: boolean | null = null
+  let thrownReason: unknown = null
+
+  const loaded = await loadDeckResource(
+    async () => {
+      const [deckResult, studioDecksResult] = await Promise.allSettled([
+        api.studio.getDeck(deckId),
+        api.studio.listStudioDecks(),
+      ])
+
+      if (deckResult.status === "rejected") {
+        thrownReason = deckResult.reason
+        throw deckResult.reason instanceof Error
+          ? deckResult.reason
+          : new Error("Unable to load this deck. Please try again.")
+      }
+
+      if (studioDecksResult.status === "fulfilled") {
+        savedFlag = (studioDecksResult.value ?? []).some((summary) => summary.id_deck === deckId)
+      }
+
+      return deckResult.value ?? null
+    },
+    { preserveData, fallbackError: "Unable to load this deck. Please try again." },
+  )
+
+  if (deckStatus.value === "error") {
+    if (preserveData && deck.value) {
+      actionError.value = deckLoadError.value
+      return
+    }
+    breadcrumbLeafLabel.value = null
+    if (isForbiddenError(thrownReason)) {
+      errorKind.value = "forbidden"
+      errorMessage.value =
+        "This deck is private and only accessible to its owner or an administrator."
+    } else {
+      errorKind.value = "network"
+      errorMessage.value = deckLoadError.value ?? "Unable to load this deck. Please try again."
+    }
+    return
+  }
+
+  if (deckStatus.value === "not_found") {
+    breadcrumbLeafLabel.value = null
+    errorKind.value = "not-found"
+    errorMessage.value = "This study deck could not be found or may have been removed."
+    return
+  }
+
+  if (deckStatus.value !== "ready" || !loaded) {
+    return
+  }
+
   errorKind.value = null
   errorMessage.value = null
-
-  try {
-    const [deckResult, studioDecksResult] = await Promise.allSettled([
-      api.studio.getDeck(deckId),
-      api.studio.listStudioDecks(),
-    ])
-    if (requestId !== latestRequest) return
-
-    if (deckResult.status === "rejected") {
-      deck.value = null
-      breadcrumbLeafLabel.value = null
-      if (isForbiddenError(deckResult.reason)) {
-        errorKind.value = "forbidden"
-        errorMessage.value =
-          "This deck is private and only accessible to its owner or an administrator."
-      } else {
-        errorKind.value = "network"
-        errorMessage.value =
-          deckResult.reason instanceof Error && deckResult.reason.message
-            ? deckResult.reason.message
-            : "Unable to load this deck. Please try again."
-      }
-      return
-    }
-
-    if (!deckResult.value) {
-      deck.value = null
-      breadcrumbLeafLabel.value = null
-      errorKind.value = "not-found"
-      errorMessage.value = "This study deck could not be found or may have been removed."
-      return
-    }
-
-    deck.value = deckResult.value
-    breadcrumbLeafLabel.value = deckResult.value.title
-
-    if (studioDecksResult.status === "fulfilled") {
-      isSaved.value = (studioDecksResult.value ?? []).some((summary) => summary.id_deck === deckId)
-    }
-
-    void resolveLemmas(deckResult.value.items ?? [])
-  } finally {
-    if (requestId === latestRequest) {
-      isLoading.value = false
-    }
+  breadcrumbLeafLabel.value = loaded.title
+  if (savedFlag !== null) {
+    isSaved.value = savedFlag
   }
+  void resolveLemmas(loaded.items ?? [])
 }
 
 watch(

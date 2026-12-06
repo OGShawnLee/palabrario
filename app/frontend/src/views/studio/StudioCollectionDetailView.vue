@@ -8,6 +8,7 @@ import CollectionFormDialog from "@/components/studio/CollectionFormDialog.vue"
 import CollectionDeckPickerDialog from "@/components/studio/CollectionDeckPickerDialog.vue"
 import DeleteConfirmDialog from "@/components/studio/DeleteConfirmDialog.vue"
 import { breadcrumbLeafLabel } from "@/components/ui/AppBreadcrumb.vue"
+import { useAsyncResource } from "@/composables/useAsyncResource"
 import { useAuth } from "@/composables/useAuth"
 import {
   AccountRole,
@@ -21,8 +22,14 @@ const route = useRoute()
 const router = useRouter()
 const { currentUser } = useAuth()
 
-const collection = ref<Collection | null>(null)
-const isLoading = ref(true)
+const {
+  data: collection,
+  status: collectionStatus,
+  error: collectionLoadError,
+  isInitialLoading: isLoading,
+  load: loadCollectionResource,
+  reset: resetCollection,
+} = useAsyncResource<Collection>()
 const errorKind = ref<LoadErrorKind | null>(null)
 const errorMessage = ref<string | null>(null)
 const actionError = ref<string | null>(null)
@@ -39,8 +46,6 @@ const isMutatingPath = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isDeletingCollection = ref(false)
 const deleteError = ref<string | null>(null)
-
-let latestRequest = 0
 
 function isForbiddenError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase()
@@ -65,67 +70,85 @@ function parseCollectionId(param: unknown): number | null {
 }
 
 async function loadCollection() {
-  const requestId = ++latestRequest
   const collectionId = parseCollectionId(route.params.id)
 
   actionError.value = null
   if (!collectionId) {
-    collection.value = null
+    resetCollection()
     errorKind.value = "not-found"
     errorMessage.value = "The requested collection identifier is not valid."
     breadcrumbLeafLabel.value = null
-    isLoading.value = false
     return
   }
 
-  isLoading.value = true
+  const preserveData = collection.value?.id_collection === collectionId
+  if (!preserveData) {
+    errorKind.value = null
+    errorMessage.value = null
+  }
+
+  let savedFlag: boolean | null = null
+  let thrownReason: unknown = null
+
+  const loaded = await loadCollectionResource(
+    async () => {
+      const [colResult, studioColsResult] = await Promise.allSettled([
+        api.studio.getCollection(collectionId),
+        api.studio.listStudioCollections(),
+      ])
+
+      if (colResult.status === "rejected") {
+        thrownReason = colResult.reason
+        throw colResult.reason instanceof Error
+          ? colResult.reason
+          : new Error("Unable to load this collection. Please try again.")
+      }
+
+      if (studioColsResult.status === "fulfilled") {
+        savedFlag = (studioColsResult.value ?? []).some(
+          (candidate) => candidate.id_collection === collectionId,
+        )
+      }
+
+      return colResult.value ?? null
+    },
+    { preserveData, fallbackError: "Unable to load this collection. Please try again." },
+  )
+
+  if (collectionStatus.value === "error") {
+    if (preserveData && collection.value) {
+      actionError.value = collectionLoadError.value
+      return
+    }
+    breadcrumbLeafLabel.value = null
+    if (isForbiddenError(thrownReason)) {
+      errorKind.value = "forbidden"
+      errorMessage.value =
+        "This collection is private and only accessible to its owner or an administrator."
+    } else {
+      errorKind.value = "network"
+      errorMessage.value =
+        collectionLoadError.value ?? "Unable to load this collection. Please try again."
+    }
+    return
+  }
+
+  if (collectionStatus.value === "not_found") {
+    breadcrumbLeafLabel.value = null
+    errorKind.value = "not-found"
+    errorMessage.value = "This learning collection could not be found or may have been removed."
+    return
+  }
+
+  if (collectionStatus.value !== "ready" || !loaded) {
+    return
+  }
+
   errorKind.value = null
   errorMessage.value = null
-
-  try {
-    const [colResult, studioColsResult] = await Promise.allSettled([
-      api.studio.getCollection(collectionId),
-      api.studio.listStudioCollections(),
-    ])
-    if (requestId !== latestRequest) return
-
-    if (colResult.status === "rejected") {
-      collection.value = null
-      breadcrumbLeafLabel.value = null
-      if (isForbiddenError(colResult.reason)) {
-        errorKind.value = "forbidden"
-        errorMessage.value =
-          "This collection is private and only accessible to its owner or an administrator."
-      } else {
-        errorKind.value = "network"
-        errorMessage.value =
-          colResult.reason instanceof Error && colResult.reason.message
-            ? colResult.reason.message
-            : "Unable to load this collection. Please try again."
-      }
-      return
-    }
-
-    if (!colResult.value) {
-      collection.value = null
-      breadcrumbLeafLabel.value = null
-      errorKind.value = "not-found"
-      errorMessage.value = "This learning collection could not be found or may have been removed."
-      return
-    }
-
-    collection.value = colResult.value
-    breadcrumbLeafLabel.value = colResult.value.title
-
-    if (studioColsResult.status === "fulfilled") {
-      isSaved.value = (studioColsResult.value ?? []).some(
-        (candidate) => candidate.id_collection === collectionId,
-      )
-    }
-  } finally {
-    if (requestId === latestRequest) {
-      isLoading.value = false
-    }
+  breadcrumbLeafLabel.value = loaded.title
+  if (savedFlag !== null) {
+    isSaved.value = savedFlag
   }
 }
 

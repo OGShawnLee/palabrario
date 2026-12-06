@@ -125,11 +125,38 @@ const definition = ref("")
 const culturalNote = ref("")
 const cefrLevel = ref("B1")
 const usageFrequency = ref("COMMON")
+type SenseEditorOperation =
+  | "idle"
+  | "saving"
+  | "uploading-image"
+  | "mutating-example"
+  | "mutating-concept"
+  | "creating-concept"
+  | "confirming-delete"
+  | "deleting"
+
+const operation = ref<SenseEditorOperation>("idle")
+const isBusy = computed(
+  () => operation.value !== "idle" && operation.value !== "confirming-delete",
+)
+const isSaving = computed(() => operation.value === "saving")
+const isUploadingImage = computed(() => operation.value === "uploading-image")
+const isAddingExample = computed(() => operation.value === "mutating-example")
+const isMutatingConcept = computed(() => operation.value === "mutating-concept")
+const isCreatingConcept = computed(() => operation.value === "creating-concept")
+const confirmDeleteOpen = computed({
+  get: () => operation.value === "confirming-delete" || operation.value === "deleting",
+  set: (val: boolean) => {
+    if (operation.value === "deleting") return
+    operation.value = val ? "confirming-delete" : "idle"
+  },
+})
+const isDeletingSense = computed(() => operation.value === "deleting")
+
 const isPrimary = ref(false)
 const isTabooOrVulgar = ref(false)
 const imageUrl = ref("")
 const imageRemoved = ref(false)
-const isUploadingImage = ref(false)
 const mediaError = ref<string | null>(null)
 const cropDialogOpen = ref(false)
 const pendingCropFile = ref<File | null>(null)
@@ -140,12 +167,10 @@ const concepts = ref<SemanticConcept[]>([])
 const conceptSearch = ref("")
 const selectedConceptIds = ref<number[]>([])
 const isLoadingConcepts = ref(false)
-const isMutatingConcept = ref(false)
 const conceptError = ref<string | null>(null)
 const showNewConceptForm = ref(false)
 const newConceptKey = ref("")
 const newConceptDesc = ref("")
-const isCreatingConcept = ref(false)
 
 // Initial example fields (create mode)
 const initialExampleSentence = ref("")
@@ -155,17 +180,13 @@ const initialExampleSource = ref("")
 const localExamples = ref<EditableExampleRow[]>([])
 const newExampleSentence = ref("")
 const newExampleSource = ref("")
-const isAddingExample = ref(false)
 const exampleError = ref<string | null>(null)
 
 // Delete sense state (edit mode)
-const confirmDeleteOpen = ref(false)
-const isDeletingSense = ref(false)
 const deleteError = ref<string | null>(null)
 
 const regions = ref<Region[]>([])
 const isLoadingRegions = ref(false)
-const isSaving = ref(false)
 const submitError = ref<string | null>(null)
 
 const dialogTitle = computed(() =>
@@ -188,7 +209,7 @@ function syncForm() {
   mediaError.value = null
   imageRemoved.value = false
   conceptError.value = null
-  confirmDeleteOpen.value = false
+  operation.value = "idle"
   showNewConceptForm.value = false
   newConceptKey.value = ""
   newConceptDesc.value = ""
@@ -282,8 +303,8 @@ async function handleToggleConcept(conceptId: number) {
   }
 
   const current = effectiveSense.value
-  if (!current || isMutatingConcept.value) return
-  isMutatingConcept.value = true
+  if (!current || isBusy.value) return
+  operation.value = "mutating-concept"
   conceptError.value = null
   const isLinked = selectedConceptIds.value.includes(conceptId)
   try {
@@ -299,19 +320,19 @@ async function handleToggleConcept(conceptId: number) {
     conceptError.value =
       err instanceof Error && err.message ? err.message : "Unable to update concept link."
   } finally {
-    isMutatingConcept.value = false
+    operation.value = "idle"
   }
 }
 
 async function handleCreateConcept() {
-  if (isCreatingConcept.value) return
+  if (isBusy.value) return
   const key = newConceptKey.value.trim()
   const desc = newConceptDesc.value.trim()
   if (!key || !desc) {
     conceptError.value = "Concept key and description are required."
     return
   }
-  isCreatingConcept.value = true
+  operation.value = "creating-concept"
   conceptError.value = null
   try {
     const created = await api.dictionary.createConcept({
@@ -334,7 +355,7 @@ async function handleCreateConcept() {
     conceptError.value =
       err instanceof Error && err.message ? err.message : "Unable to create semantic concept."
   } finally {
-    isCreatingConcept.value = false
+    operation.value = "idle"
   }
 }
 
@@ -361,7 +382,8 @@ function handleImageUpload(event: Event) {
 }
 
 async function handleImageCropped(payload: { filename: string; bytes: number[] }) {
-  isUploadingImage.value = true
+  if (isBusy.value) return
+  operation.value = "uploading-image"
   mediaError.value = null
   try {
     const uploaded = await api.media.uploadImage("sense", payload.filename, payload.bytes)
@@ -371,7 +393,7 @@ async function handleImageCropped(payload: { filename: string; bytes: number[] }
     mediaError.value =
       err instanceof Error && err.message ? err.message : "Unable to upload image."
   } finally {
-    isUploadingImage.value = false
+    operation.value = "idle"
     pendingCropFile.value = null
   }
 }
@@ -415,7 +437,7 @@ watch(
 )
 
 async function handleSubmit(submitForReview = true) {
-  if (isSaving.value) return
+  if (isBusy.value) return
 
   const trimmedRegion = regionCode.value.trim()
   const trimmedShort = shortDefinition.value.trim()
@@ -450,7 +472,7 @@ async function handleSubmit(submitForReview = true) {
       return
     }
 
-    isSaving.value = true
+    operation.value = "saving"
     submitError.value = null
     try {
       const payload: CreateSenseRequest = {
@@ -485,14 +507,14 @@ async function handleSubmit(submitForReview = true) {
           ? err.message
           : "Unable to create sense."
     } finally {
-      isSaving.value = false
+      operation.value = "idle"
     }
     return
   }
 
   const current = effectiveSense.value
   if (!current) return
-  isSaving.value = true
+  operation.value = "saving"
   submitError.value = null
   try {
     const payload: UpdateSenseRequest = {
@@ -515,7 +537,7 @@ async function handleSubmit(submitForReview = true) {
         ? err.message
         : "Unable to update sense."
   } finally {
-    isSaving.value = false
+    operation.value = "idle"
   }
 }
 
@@ -569,14 +591,14 @@ async function handleRemoveExample(row: EditableExampleRow) {
 
 async function handleAddExample() {
   const current = effectiveSense.value
-  if (!current || isAddingExample.value) return
+  if (!current || isBusy.value) return
   const trimmedSentence = newExampleSentence.value.trim()
   if (trimmedSentence.length < 5) {
     exampleError.value = "Example sentence must be at least 5 characters."
     return
   }
 
-  isAddingExample.value = true
+  operation.value = "mutating-example"
   exampleError.value = null
   try {
     const created = await api.dictionary.createExample(current.id_sense, {
@@ -598,14 +620,14 @@ async function handleAddExample() {
         ? err.message
         : "Unable to add example."
   } finally {
-    isAddingExample.value = false
+    operation.value = "idle"
   }
 }
 
 async function handleConfirmDeleteSense() {
   const current = effectiveSense.value
-  if (!current || isDeletingSense.value || !canDeleteSense.value) return
-  isDeletingSense.value = true
+  if (!current || isBusy.value || !canDeleteSense.value) return
+  operation.value = "deleting"
   deleteError.value = null
   try {
     await api.dictionary.deleteSense(current.id_sense)
@@ -617,7 +639,7 @@ async function handleConfirmDeleteSense() {
         ? err.message
         : "Unable to delete sense."
   } finally {
-    isDeletingSense.value = false
+    operation.value = "idle"
   }
 }
 </script>
@@ -650,7 +672,7 @@ async function handleConfirmDeleteSense() {
           "
           @click="activeTab = tab.id"
         >
-          <span class="text-xs font-mono text-dull">{{ tab.num }}</span>
+          <span class="text-xs tabular-nums text-dull">{{ tab.num }}</span>
           <span>{{ tab.label }}</span>
         </button>
       </div>

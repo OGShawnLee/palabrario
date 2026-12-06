@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router"
 import { api } from "@/api"
 import ArenaPodium from "@/components/arena/ArenaPodium.vue"
@@ -9,21 +9,11 @@ import ArenaRoundResult from "@/components/arena/ArenaRoundResult.vue"
 import { breadcrumbLeafLabel } from "@/components/ui/AppBreadcrumb.vue"
 import { useAuth } from "@/composables/useAuth"
 import {
-  type ArenaQuestion,
-  type ArenaRoomState,
-  MatchStatus,
-  type MatchSummary,
-  type RoundResultPayload,
-} from "@bindings/palabrario/pkg/models/index.js"
-
-type RoomStage =
-  | "CONNECTING"
-  | "WAITING"
-  | "COUNTDOWN"
-  | "QUESTION"
-  | "ROUND_RESULT"
-  | "PODIUM"
-  | "ERROR"
+  createInitialArenaRoomState,
+  transitionArenaRoom,
+  type ArenaRoomEvent,
+  type ArenaRoomMachineState,
+} from "@/machines/arenaRoom.machine"
 
 const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/
 
@@ -36,23 +26,25 @@ const roomCode = computed(() =>
 )
 const currentUserId = computed(() => currentUser.value?.id_user ?? null)
 
-const stage = ref<RoomStage>("CONNECTING")
-const roomState = ref<ArenaRoomState | null>(null)
-const countdownSeconds = ref(3)
-const currentQuestion = ref<ArenaQuestion | null>(null)
-const roundResult = ref<RoundResultPayload | null>(null)
-const podiumSummary = ref<MatchSummary | null>(null)
-const selectedOption = ref<string | null>(null)
+const state = shallowRef<ArenaRoomMachineState>(createInitialArenaRoomState())
 
-const isStartingMatch = ref(false)
-const isSubmittingAnswer = ref(false)
-const isDisconnected = ref(false)
-const isReconnecting = ref(false)
-const actionError = ref("")
-const errorMessage = ref("")
+function dispatch(event: ArenaRoomEvent) {
+  state.value = transitionArenaRoom(state.value, event)
+}
 
-const hasLeftDeliberately = ref(false)
-const hasPodiumArrived = ref(false)
+const stage = computed(() => state.value.stage)
+const roomState = computed(() => state.value.roomState)
+const countdownSeconds = computed(() => state.value.countdownSeconds)
+const currentQuestion = computed(() => state.value.currentQuestion)
+const roundResult = computed(() => state.value.roundResult)
+const podiumSummary = computed(() => state.value.podiumSummary)
+const selectedOption = computed(() => state.value.selectedOption)
+const isStartingMatch = computed(() => state.value.isStartingMatch)
+const isSubmittingAnswer = computed(() => state.value.isSubmittingAnswer)
+const isDisconnected = computed(() => state.value.connection === "DISCONNECTED")
+const isReconnecting = computed(() => state.value.connection === "RECONNECTING")
+const actionError = computed(() => state.value.actionError)
+const errorMessage = computed(() => state.value.errorMessage)
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let unsubEvent: (() => void) | null = null
@@ -74,12 +66,11 @@ function cleanupListeners() {
 
 function startCountdown(initialSeconds: number) {
   clearCountdown()
-  countdownSeconds.value = Math.max(1, initialSeconds || 3)
-  stage.value = "COUNTDOWN"
+  dispatch({ type: "COUNTDOWN", seconds: initialSeconds })
 
   countdownTimer = setInterval(() => {
-    if (countdownSeconds.value > 1) {
-      countdownSeconds.value -= 1
+    if (state.value.countdownSeconds > 1) {
+      dispatch({ type: "COUNTDOWN_TICK" })
     } else {
       clearCountdown()
     }
@@ -92,92 +83,49 @@ function registerListeners() {
   unsubEvent = api.arena.onRoomEvent((event) => {
     switch (event.type) {
       case "ROOM_STATE":
-        roomState.value = event.payload
-        isDisconnected.value = false
-        if (
-          stage.value === "CONNECTING" ||
-          event.payload.status === MatchStatus.MatchStatusWaiting
-        ) {
-          stage.value = "WAITING"
-        }
+        dispatch({ type: "ROOM_STATE", payload: event.payload })
         break
 
       case "COUNTDOWN":
-        isDisconnected.value = false
-        actionError.value = ""
         startCountdown(event.payload.seconds)
         break
 
       case "QUESTION":
         clearCountdown()
-        currentQuestion.value = event.payload
-        roundResult.value = null
-        selectedOption.value = null
-        isSubmittingAnswer.value = false
-        actionError.value = ""
-        isDisconnected.value = false
-        stage.value = "QUESTION"
+        dispatch({ type: "QUESTION", payload: event.payload })
         break
 
       case "ROUND_RESULT":
         clearCountdown()
-        roundResult.value = event.payload
-        if (roomState.value) {
-          roomState.value = {
-            ...roomState.value,
-            participants: event.payload.leaderboard,
-          }
-        }
-        isDisconnected.value = false
-        stage.value = "ROUND_RESULT"
+        dispatch({ type: "ROUND_RESULT", payload: event.payload })
         break
 
       case "PODIUM":
         clearCountdown()
-        hasPodiumArrived.value = true
-        isDisconnected.value = false
-        actionError.value = ""
-        podiumSummary.value = event.payload
-        stage.value = "PODIUM"
+        dispatch({ type: "PODIUM", payload: event.payload })
         break
 
       case "ERROR":
         clearCountdown()
-        errorMessage.value = event.payload.error || "Room unavailable."
-        stage.value = "ERROR"
-        isDisconnected.value = false
+        dispatch({ type: "SERVER_ERROR", error: event.payload.error })
         breadcrumbLeafLabel.value = null
         break
     }
   })
 
   unsubClosed = api.arena.onRoomClosed(() => {
-    if (
-      hasPodiumArrived.value ||
-      hasLeftDeliberately.value ||
-      stage.value === "PODIUM" ||
-      stage.value === "ERROR"
-    ) {
-      return
-    }
-    isDisconnected.value = true
+    dispatch({ type: "WS_CLOSED" })
   })
 }
 
 async function connectToRoom(code: string) {
   if (!ROOM_CODE_PATTERN.test(code)) {
-    errorMessage.value = "Invalid room code."
-    stage.value = "ERROR"
+    dispatch({ type: "CONNECT_REQUEST", codeValid: false, errorMessage: "Invalid room code." })
     breadcrumbLeafLabel.value = null
     return
   }
 
-  hasLeftDeliberately.value = false
-  hasPodiumArrived.value = false
-  isDisconnected.value = false
-  actionError.value = ""
-  errorMessage.value = ""
-  stage.value = "CONNECTING"
+  dispatch({ type: "CONNECT_REQUEST", codeValid: true })
   breadcrumbLeafLabel.value = `#${code}`
 
   registerListeners()
@@ -187,62 +135,69 @@ async function connectToRoom(code: string) {
   } catch (error) {
     cleanupListeners()
     clearCountdown()
-    errorMessage.value = error instanceof Error ? error.message : "Could not connect to the room."
-    stage.value = "ERROR"
+    dispatch({
+      type: "CONNECT_FAILED",
+      errorMessage: error instanceof Error ? error.message : "Could not connect to the room.",
+    })
     breadcrumbLeafLabel.value = null
   }
 }
 
 async function handleReconnect() {
-  if (isReconnecting.value) return
-  isReconnecting.value = true
-  actionError.value = ""
+  if (state.value.connection === "RECONNECTING") return
+  dispatch({ type: "RECONNECT_REQUEST" })
   try {
     await api.arena.connectRoom(roomCode.value)
-    isDisconnected.value = false
+    dispatch({ type: "RECONNECT_SUCCESS" })
   } catch (error) {
     clearCountdown()
     cleanupListeners()
-    errorMessage.value =
-      error instanceof Error ? error.message : "Could not reconnect to the room."
-    stage.value = "ERROR"
-    isDisconnected.value = false
+    dispatch({
+      type: "RECONNECT_FAILED",
+      errorMessage: error instanceof Error ? error.message : "Could not reconnect to the room.",
+    })
     breadcrumbLeafLabel.value = null
-  } finally {
-    isReconnecting.value = false
   }
 }
 
 async function handleStartMatch() {
-  if (isStartingMatch.value) return
-  isStartingMatch.value = true
-  actionError.value = ""
+  if (state.value.stage !== "WAITING" || state.value.isStartingMatch) return
+  dispatch({ type: "START_MATCH_REQUEST" })
   try {
     await api.arena.startMatch()
+    dispatch({ type: "START_MATCH_SETTLED" })
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : "Could not start the match."
-  } finally {
-    isStartingMatch.value = false
+    dispatch({
+      type: "START_MATCH_SETTLED",
+      error: error instanceof Error ? error.message : "Could not start the match.",
+    })
   }
 }
 
 async function handleSubmitAnswer(option: string) {
-  if (!currentQuestion.value || selectedOption.value !== null || isSubmittingAnswer.value) return
-  selectedOption.value = option
-  isSubmittingAnswer.value = true
-  actionError.value = ""
+  if (
+    state.value.stage !== "QUESTION" ||
+    !state.value.currentQuestion ||
+    state.value.selectedOption !== null ||
+    state.value.isSubmittingAnswer
+  ) {
+    return
+  }
+  const roundNumber = state.value.currentQuestion.round_number
+  dispatch({ type: "ANSWER_SUBMIT_REQUEST", option })
   try {
-    await api.arena.submitAnswer(currentQuestion.value.round_number, option)
+    await api.arena.submitAnswer(roundNumber, option)
+    dispatch({ type: "ANSWER_SUBMIT_SETTLED" })
   } catch (error) {
-    selectedOption.value = null
-    actionError.value = error instanceof Error ? error.message : "Could not submit answer."
-  } finally {
-    isSubmittingAnswer.value = false
+    dispatch({
+      type: "ANSWER_SUBMIT_SETTLED",
+      error: error instanceof Error ? error.message : "Could not submit answer.",
+    })
   }
 }
 
 function handleLeaveRoom() {
-  hasLeftDeliberately.value = true
+  dispatch({ type: "LEAVE_DELIBERATELY" })
   clearCountdown()
   cleanupListeners()
   void api.arena.leaveRoom()
@@ -263,8 +218,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearCountdown()
   cleanupListeners()
-  if (!hasLeftDeliberately.value) {
-    hasLeftDeliberately.value = true
+  if (!state.value.hasLeftDeliberately) {
+    dispatch({ type: "LEAVE_DELIBERATELY" })
     void api.arena.leaveRoom()
   }
   breadcrumbLeafLabel.value = null
