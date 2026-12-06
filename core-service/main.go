@@ -35,6 +35,10 @@ func main() {
 	defer db.Close()
 	log.Println("✅ Conexión con PostgreSQL 17 establecida correctamente.")
 
+	if err := database.RunMigrations(ctx, db.Pool); err != nil {
+		log.Fatalf("❌ Error al ejecutar migraciones de base de datos: %v", err)
+	}
+
 	if err := service.BootstrapProductionAdmin(ctx, db.Pool, cfg); err != nil {
 		log.Fatalf("🚨 ERROR DE BOOTSTRAP EN PRODUCCIÓN: %v", err)
 	}

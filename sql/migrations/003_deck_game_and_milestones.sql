@@ -1,3 +1,4 @@
+-- +goose Up
 -- ==============================================================================
 -- Migration 003: Deck Game (study_rounds, study_round_items) & Milestone Achievements
 -- Idempotent for live PostgreSQL 17 databases.

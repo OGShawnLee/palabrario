@@ -1,3 +1,5 @@
+-- +goose Up
+-- +goose NO TRANSACTION
 -- ==============================================================================
 -- Migration 002: Add 'PROPOSED' to review_state & scope quorum triggers (RN06)
 -- Idempotent for live PostgreSQL 17 databases.
@@ -5,6 +7,7 @@
 
 ALTER TYPE review_state ADD VALUE IF NOT EXISTS 'PROPOSED' AFTER 'DRAFT';
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION fn_prevent_self_approval()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -30,7 +33,9 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+-- +goose StatementEnd
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION fn_check_sense_approvals()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -49,3 +54,4 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+-- +goose StatementEnd
