@@ -3075,6 +3075,9 @@ class MockCurationAPI implements ICurationAPI {
     const proposals = readProposalsStorage()
     const prop = proposals.find((d) => d.proposal.id_sense === senseId)
     if (prop) {
+      if (prop.proposal.state === "DRAFT" && prop.proposal.author_id !== user.id_user) {
+        throw new Error("Forbidden: drafts are strictly private to their author.")
+      }
       prop.proposal.state = targetState
       writeProposalsStorage(proposals)
     }
