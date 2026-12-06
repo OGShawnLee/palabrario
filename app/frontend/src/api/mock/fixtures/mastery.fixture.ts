@@ -1,7 +1,9 @@
 import {
   MasteryStage,
+  RegionalEquivalentItem,
   StudyCardItem,
   UserMastery,
+  type WordDetail,
   XPTransactionItem,
 } from "@bindings/palabrario/pkg/models/index.js"
 import { mockWords } from "./words.fixture"
@@ -12,13 +14,57 @@ function daysFromNowISO(daysOffset: number): string {
   return new Date(Date.now() + daysOffset * DAY_MS).toISOString()
 }
 
+function resolveRegionalEquivalents(
+  targetSenseId: number,
+  targetRegionCode: string,
+  targetConceptIds: number[],
+  words: WordDetail[],
+  senseConceptsMap?: Record<string, number[]>,
+): RegionalEquivalentItem[] {
+  if (targetConceptIds.length === 0) return []
+  const conceptSet = new Set(targetConceptIds)
+  const equivalents: RegionalEquivalentItem[] = []
+  const seenSenseIds = new Set<number>()
+
+  for (const word of words) {
+    for (const candidate of word.senses) {
+      if (candidate.id_sense === targetSenseId || seenSenseIds.has(candidate.id_sense)) continue
+      if (candidate.region_code === targetRegionCode) continue
+      const candidateConcepts = senseConceptsMap?.[String(candidate.id_sense)] ?? candidate.concept_ids ?? []
+      if (!candidateConcepts.some((cid) => conceptSet.has(cid))) continue
+      seenSenseIds.add(candidate.id_sense)
+      equivalents.push(
+        new RegionalEquivalentItem({
+          id_sense: candidate.id_sense,
+          id_word: word.id_word,
+          lemma: word.lemma,
+          region_code: candidate.region_code,
+          region_name: candidate.region_name,
+          short_definition: candidate.short_definition,
+        }),
+      )
+    }
+  }
+  return equivalents
+}
+
 export function buildStudyCardItem(
   senseId: number,
   mastery: UserMastery | null = null,
+  words: WordDetail[] = mockWords,
+  senseConceptsMap?: Record<string, number[]>,
 ): StudyCardItem | null {
-  for (const word of mockWords) {
+  for (const word of words) {
     const sense = word.senses.find((candidate) => candidate.id_sense === senseId)
     if (!sense) continue
+    const conceptIds = senseConceptsMap?.[String(sense.id_sense)] ?? sense.concept_ids ?? []
+    const regionalEquivalents = resolveRegionalEquivalents(
+      sense.id_sense,
+      sense.region_code,
+      conceptIds,
+      words,
+      senseConceptsMap,
+    )
     return new StudyCardItem({
       id_sense: sense.id_sense,
       id_word: word.id_word,
@@ -30,7 +76,13 @@ export function buildStudyCardItem(
       short_definition: sense.short_definition,
       definition: sense.definition,
       cultural_note: sense.cultural_note ?? null,
+      image_url: sense.image_url ?? word.image_url ?? null,
+      friendly_blurb: word.friendly_blurb ?? null,
+      etymology: word.etymology ?? null,
+      usage_frequency: sense.usage_frequency || "EVERYDAY",
+      is_taboo_or_vulgar: sense.is_taboo_or_vulgar ?? false,
       examples: sense.examples,
+      regional_equivalents: regionalEquivalents,
       current_mastery: mastery,
     })
   }
@@ -40,6 +92,7 @@ export function buildStudyCardItem(
 export const mockStudyCardCatalog: StudyCardItem[] = mockWords.flatMap((word) =>
   word.senses.map(
     (sense) =>
+      buildStudyCardItem(sense.id_sense, null, mockWords) ??
       new StudyCardItem({
         id_sense: sense.id_sense,
         id_word: word.id_word,
@@ -51,7 +104,13 @@ export const mockStudyCardCatalog: StudyCardItem[] = mockWords.flatMap((word) =>
         short_definition: sense.short_definition,
         definition: sense.definition,
         cultural_note: sense.cultural_note ?? null,
+        image_url: sense.image_url ?? word.image_url ?? null,
+        friendly_blurb: word.friendly_blurb ?? null,
+        etymology: word.etymology ?? null,
+        usage_frequency: sense.usage_frequency || "EVERYDAY",
+        is_taboo_or_vulgar: sense.is_taboo_or_vulgar ?? false,
         examples: sense.examples,
+        regional_equivalents: [],
         current_mastery: null,
       }),
   ),
@@ -185,7 +244,7 @@ export const mockXPLedgerByUser: Record<string, XPTransactionItem[]> = {
       id_transaction: "xp-camila-005",
       amount_xp: 150,
       reason: "ACHIEVEMENT_UNLOCKED",
-      metadata_id: "PURE_CONSISTENCY",
+      metadata_id: "daily_streak",
       created_at: daysFromNowISO(-10),
     }),
   ],
@@ -199,9 +258,9 @@ export const mockXPLedgerByUser: Record<string, XPTransactionItem[]> = {
     }),
     new XPTransactionItem({
       id_transaction: "xp-val-002",
-      amount_xp: 300,
+      amount_xp: 100,
       reason: "ACHIEVEMENT_UNLOCKED",
-      metadata_id: "COMMUNITY_VOICE",
+      metadata_id: "sense_mastered",
       created_at: daysFromNowISO(-7),
     }),
   ],

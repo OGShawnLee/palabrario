@@ -13,6 +13,7 @@ import type {
 import type { ArenaRoomEvent } from "@/api/contract/arena.contract"
 import {
   AccountRole,
+  AchievementMilestone,
   AchievementStatus,
   type AddDeckItemRequest,
   type AdminOverrideStateRequest,
@@ -51,6 +52,10 @@ import {
   type ResolveEditorRequestDTO,
   type ResolveReportRequest,
   ReviewDecision,
+  RoundAnswerResult,
+  RoundSummaryPayload,
+  RoundWordDelta,
+  RoundXPBreakdownItem,
   SemanticConcept,
   SenseApprovalVote,
   SenseDetail,
@@ -58,10 +63,14 @@ import {
   SenseQuorumItem,
   type SignInRequest,
   type SignUpRequest,
+  type StartStudyRoundRequest,
   StudioDeckSummary,
-  type StudyCardItem,
+  StudyCardItem,
+  StudyRoundPayload,
+  StudyRoundQuestion,
   StudySessionPayload,
   type SubmitReviewRequest,
+  type SubmitRoundAnswerRequest,
   type SubmitVoteRequest,
   type UpdateCollectionRequest,
   type UpdateDeckRequest,
@@ -99,6 +108,7 @@ import {
   mockAccountRecords,
   mockAchievements,
   mockArenaStatsByUser,
+  mockInitialAchievementProgressByUser,
   mockUnlockedCodesByUser,
 } from "./fixtures/user.fixture"
 import {
@@ -119,6 +129,7 @@ const MOCK_SAVED_COLLECTIONS_KEY = "palabrario_mock_saved_collections"
 const MOCK_MASTERY_KEY = "palabrario_mock_mastery"
 const MOCK_XP_LEDGER_KEY = "palabrario_mock_xp_ledger"
 const MOCK_UNLOCKED_ACHIEVEMENTS_KEY = "palabrario_mock_unlocked_achievements"
+const MOCK_STUDY_ROUNDS_KEY = "palabrario_mock_study_rounds"
 const MOCK_MATCH_REPLAYS_KEY = "palabrario_mock_match_replays"
 const MOCK_WORDS_KEY = "palabrario_mock_words"
 const MOCK_CONCEPTS_KEY = "palabrario_mock_concepts"
@@ -572,22 +583,52 @@ function writeXPLedgerStorage(data: Record<string, XPTransactionItem[]>): void {
 interface UnlockedAchievementRecord {
   code: string
   unlocked_at: string
+  first_earned_at: string
+  last_earned_at: string
+  times_earned: number
+  progress_current: number
+  current_tier: string
 }
 
 function defaultUnlockedAchievementsMap(): Record<string, UnlockedAchievementRecord[]> {
   const accounts = readAccountsStorage()
   const result: Record<string, UnlockedAchievementRecord[]> = {}
   for (const acc of accounts) {
+    const seeded = mockInitialAchievementProgressByUser[acc.user.user_name]
+    if (seeded && seeded.length > 0) {
+      result[acc.user.id_user] = seeded.map((entry) => ({ ...entry }))
+      continue
+    }
     const codes = mockUnlockedCodesByUser[acc.user.user_name] ?? []
     result[acc.user.id_user] = codes.map((code) => {
       const badge = mockAchievements.find((a) => a.code === code)
+      const unlockedAt = badge?.unlocked_at ?? "2026-02-01T12:00:00.000Z"
       return {
         code,
-        unlocked_at: badge?.unlocked_at ?? "2026-02-01T12:00:00.000Z",
+        unlocked_at: unlockedAt,
+        first_earned_at: unlockedAt,
+        last_earned_at: unlockedAt,
+        times_earned: 1,
+        progress_current: badge?.milestones?.[0]?.target ?? 1,
+        current_tier: badge?.tier ?? "BRONZE",
       }
     })
   }
   return result
+}
+
+function normalizeAchievementRecord(raw: Partial<UnlockedAchievementRecord> & { code: string }): UnlockedAchievementRecord {
+  const unlockedAt = raw.unlocked_at ?? "2026-02-01T12:00:00.000Z"
+  const badge = mockAchievements.find((a) => a.code === raw.code)
+  return {
+    code: raw.code,
+    unlocked_at: unlockedAt,
+    first_earned_at: raw.first_earned_at ?? unlockedAt,
+    last_earned_at: raw.last_earned_at ?? unlockedAt,
+    times_earned: raw.times_earned ?? 1,
+    progress_current: raw.progress_current ?? (badge?.milestones?.[0]?.target ?? 1),
+    current_tier: raw.current_tier ?? (badge?.tier ?? "BRONZE"),
+  }
 }
 
 function readUnlockedAchievementsStorage(): Record<string, UnlockedAchievementRecord[]> {
@@ -598,7 +639,17 @@ function readUnlockedAchievementsStorage(): Record<string, UnlockedAchievementRe
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return defaultUnlockedAchievementsMap()
     }
-    return parsed as Record<string, UnlockedAchievementRecord[]>
+    const out: Record<string, UnlockedAchievementRecord[]> = {}
+    for (const [uid, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(list)) {
+        out[uid] = list
+          .filter((item): item is Partial<UnlockedAchievementRecord> & { code: string } =>
+            Boolean(item && typeof item === "object" && "code" in item && typeof (item as { code: unknown }).code === "string"),
+          )
+          .map(normalizeAchievementRecord)
+      }
+    }
+    return out
   } catch {
     return defaultUnlockedAchievementsMap()
   }
@@ -759,6 +810,586 @@ function calculateSM2(
   }
 }
 
+function hydrateAchievementsForUser(
+  unlockedRecords: UnlockedAchievementRecord[],
+  currentStreak: number,
+  userMastery: UserMastery[] = [],
+): AchievementStatus[] {
+  const byCode = new Map(unlockedRecords.map((r) => [r.code, r]))
+  const masteredCount = userMastery.filter(
+    (m) => m.progress_stage === MasteryStage.StageMastered,
+  ).length
+
+  return mockAchievements.map((badge) => {
+    const rec = byCode.get(badge.code)
+    let progressCurrent = rec?.progress_current ?? 0
+    if (badge.code === "daily_streak" && currentStreak > progressCurrent) {
+      progressCurrent = currentStreak
+    } else if (badge.code === "sense_mastered" && masteredCount > progressCurrent) {
+      progressCurrent = masteredCount
+    }
+
+    const milestones = (badge.milestones ?? []).map(
+      (m) =>
+        new AchievementMilestone({
+          target: m.target,
+          tier: m.tier,
+          xp_bonus: m.xp_bonus,
+          is_reached: progressCurrent >= m.target,
+        }),
+    )
+
+    let currentTier = rec?.current_tier || badge.tier
+    for (const m of milestones) {
+      if (m.is_reached) {
+        currentTier = m.tier
+      }
+    }
+
+    return new AchievementStatus({
+      ...badge,
+      tier: currentTier,
+      is_unlocked: rec !== undefined,
+      unlocked_at: rec?.unlocked_at ?? null,
+      times_earned: rec?.times_earned ?? 0,
+      progress_current: progressCurrent,
+      first_earned_at: rec?.first_earned_at ?? null,
+      last_earned_at: rec?.last_earned_at ?? null,
+      milestones,
+    })
+  })
+}
+
+function evaluateMilestoneProgress(
+  milestones: AchievementMilestone[],
+  prevProgress: number,
+  newProgress: number,
+  isRepeatable: boolean,
+): { crossed: AchievementMilestone[]; currentTier: string; totalBonusXP: number } {
+  if (milestones.length === 0) {
+    return { crossed: [], currentTier: "", totalBonusXP: 0 }
+  }
+  const sorted = [...milestones].sort((a, b) => a.target - b.target)
+  let currentTier = sorted[0].tier
+  const crossed: AchievementMilestone[] = []
+  let totalBonusXP = 0
+
+  for (const m of sorted) {
+    if (newProgress >= m.target) {
+      currentTier = m.tier
+    }
+    if (prevProgress < m.target && newProgress >= m.target) {
+      crossed.push(
+        new AchievementMilestone({
+          target: m.target,
+          tier: m.tier,
+          xp_bonus: m.xp_bonus,
+          is_reached: true,
+        }),
+      )
+      totalBonusXP += m.xp_bonus
+      if (!isRepeatable) {
+        break
+      }
+    }
+  }
+  return { crossed, currentTier, totalBonusXP }
+}
+
+function findClosestMilestone(achievements: AchievementStatus[]): AchievementStatus | null {
+  let best: AchievementStatus | null = null
+  let bestHasProgress = false
+  let bestRatio = -1
+
+  for (const ach of achievements) {
+    const milestones = ach.milestones ?? []
+    if (milestones.length === 0) continue
+    const sorted = [...milestones].sort((a, b) => a.target - b.target)
+    let nextTarget = 0
+    for (const m of sorted) {
+      if (!m.is_reached && ach.progress_current < m.target) {
+        nextTarget = m.target
+        break
+      }
+    }
+    if (nextTarget <= 0) continue
+
+    const hasProgress = ach.progress_current > 0
+    const ratio = ach.progress_current / nextTarget
+    if (
+      best === null ||
+      (hasProgress && !bestHasProgress) ||
+      (hasProgress === bestHasProgress && ratio > bestRatio)
+    ) {
+      best = clone(ach)
+      bestHasProgress = hasProgress
+      bestRatio = ratio
+    }
+  }
+  return best
+}
+
+function recordMockAchievementProgress(
+  userId: string,
+  slug: string,
+  newProgress: number,
+  incrementTimesEarnedBy: number,
+  nowIso: string,
+): { badge: AchievementStatus | null; bonusXP: number } {
+  const badgeDef = mockAchievements.find((a) => a.code === slug)
+  if (!badgeDef) return { badge: null, bonusXP: 0 }
+
+  const unlockedAll = readUnlockedAchievementsStorage()
+  const userRecords = unlockedAll[userId] ?? []
+  const existingIdx = userRecords.findIndex((r) => r.code === slug)
+  const existing = existingIdx !== -1 ? userRecords[existingIdx] : null
+
+  const prevProgress = existing ? existing.progress_current : 0
+  let effectiveProgress = newProgress
+  if (incrementTimesEarnedBy > 0) {
+    effectiveProgress = prevProgress + incrementTimesEarnedBy
+  } else if (existing && effectiveProgress < prevProgress) {
+    effectiveProgress = prevProgress
+  }
+
+  const milestones =
+    badgeDef.milestones && badgeDef.milestones.length > 0
+      ? badgeDef.milestones
+      : [
+          new AchievementMilestone({
+            target: 1,
+            tier: badgeDef.tier,
+            xp_bonus: badgeDef.xp_reward,
+            is_reached: false,
+          }),
+        ]
+
+  const { crossed, currentTier, totalBonusXP } = evaluateMilestoneProgress(
+    milestones,
+    prevProgress,
+    effectiveProgress,
+    badgeDef.is_repeatable,
+  )
+
+  const firstTarget = [...milestones].sort((a, b) => a.target - b.target)[0]?.target ?? 1
+  const shouldPersist = existing !== null || effectiveProgress >= firstTarget
+  if (!shouldPersist) {
+    return { badge: null, bonusXP: 0 }
+  }
+
+  if (!existing && crossed.length === 0) {
+    return { badge: null, bonusXP: 0 }
+  }
+
+  const timesDelta =
+    incrementTimesEarnedBy > 0 ? incrementTimesEarnedBy : crossed.length > 0 ? crossed.length : 0
+  const nextTimesEarned = existing
+    ? badgeDef.is_repeatable
+      ? existing.times_earned + timesDelta
+      : Math.max(1, existing.times_earned)
+    : Math.max(1, timesDelta)
+
+  const updatedRecord: UnlockedAchievementRecord = {
+    code: slug,
+    unlocked_at: existing?.unlocked_at ?? nowIso,
+    first_earned_at: existing?.first_earned_at ?? nowIso,
+    last_earned_at: crossed.length > 0 || timesDelta > 0 ? nowIso : (existing?.last_earned_at ?? nowIso),
+    times_earned: nextTimesEarned,
+    progress_current: effectiveProgress,
+    current_tier: currentTier || existing?.current_tier || badgeDef.tier,
+  }
+
+  if (existingIdx !== -1) {
+    userRecords[existingIdx] = updatedRecord
+  } else {
+    userRecords.push(updatedRecord)
+  }
+  unlockedAll[userId] = userRecords
+  writeUnlockedAchievementsStorage(unlockedAll)
+
+  if (crossed.length === 0) {
+    return { badge: null, bonusXP: 0 }
+  }
+
+  const hydratedMilestones = milestones.map(
+    (m) =>
+      new AchievementMilestone({
+        target: m.target,
+        tier: m.tier,
+        xp_bonus: m.xp_bonus,
+        is_reached: effectiveProgress >= m.target,
+      }),
+  )
+
+  return {
+    badge: new AchievementStatus({
+      ...badgeDef,
+      tier: updatedRecord.current_tier,
+      is_unlocked: true,
+      unlocked_at: updatedRecord.unlocked_at,
+      times_earned: updatedRecord.times_earned,
+      progress_current: updatedRecord.progress_current,
+      first_earned_at: updatedRecord.first_earned_at,
+      last_earned_at: updatedRecord.last_earned_at,
+      milestones: hydratedMilestones,
+    }),
+    bonusXP: totalBonusXP,
+  }
+}
+
+const SPANISH_ACCENT_MAP: Record<string, string> = {
+  á: "a",
+  à: "a",
+  ä: "a",
+  â: "a",
+  é: "e",
+  è: "e",
+  ë: "e",
+  ê: "e",
+  í: "i",
+  ì: "i",
+  ï: "i",
+  î: "i",
+  ó: "o",
+  ò: "o",
+  ö: "o",
+  ô: "o",
+  ú: "u",
+  ù: "u",
+  ü: "u",
+  û: "u",
+}
+
+function normalizeSpanishAnswer(raw: string): string {
+  const trimmed = raw.trim().toLowerCase()
+  if (!trimmed) return ""
+  const collapsed = trimmed.split(/\s+/).join(" ")
+  let out = ""
+  for (const ch of collapsed) {
+    out += SPANISH_ACCENT_MAP[ch] ?? ch
+  }
+  return out
+}
+
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items]
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  return arr
+}
+
+function buildUniqueStringOptions(
+  correct: string,
+  priority: string[],
+  candidates: string[],
+  normalizeKey: boolean,
+): string[] {
+  const keyFn = (s: string) =>
+    normalizeKey ? normalizeSpanishAnswer(s) : s.trim().toLowerCase()
+
+  const seen = new Set<string>([keyFn(correct)])
+  const distractors: string[] = []
+
+  for (const p of priority) {
+    const trimmed = p.trim()
+    if (!trimmed) continue
+    const k = keyFn(trimmed)
+    if (seen.has(k)) continue
+    seen.add(k)
+    distractors.push(trimmed)
+    if (distractors.length === 3) break
+  }
+
+  if (distractors.length < 3) {
+    for (const c of candidates) {
+      const trimmed = c.trim()
+      if (!trimmed) continue
+      const k = keyFn(trimmed)
+      if (seen.has(k)) continue
+      seen.add(k)
+      distractors.push(trimmed)
+      if (distractors.length === 3) break
+    }
+  }
+
+  return shuffleArray([correct, ...distractors])
+}
+
+function maskWordInSentence(sentence: string, normLemma: string): string | null {
+  if (!sentence.trim() || !normLemma) return null
+  const tokenRegex = /[\p{L}\p{N}]+/gu
+  let match: RegExpExecArray | null
+  while ((match = tokenRegex.exec(sentence)) !== null) {
+    if (normalizeSpanishAnswer(match[0]) === normLemma) {
+      return `${sentence.slice(0, match.index)}_____${sentence.slice(match.index + match[0].length)}`
+    }
+  }
+  return null
+}
+
+function findMaskedExampleSentence(examples: Example[], lemma: string): string | null {
+  const normLemma = normalizeSpanishAnswer(lemma)
+  if (!normLemma) return null
+  for (const ex of examples) {
+    const masked = maskWordInSentence(ex.sentence, normLemma)
+    if (masked) return masked
+  }
+  return null
+}
+
+function buildLemmaHint(lemma: string, regionName: string): string {
+  const trimmed = lemma.trim()
+  const chars = Array.from(trimmed)
+  const firstChar = chars[0] ? chars[0].toUpperCase() : "?"
+  return `Starts with «${firstChar}» · ${chars.length} chars · ${regionName}`
+}
+
+interface MockBuiltQuestion {
+  id_sense: number
+  modality: string
+  prompt: string
+  options: string[]
+  correct_answer: string
+  accepts_typed_input: boolean
+  hint_text: string
+  explanation: string
+}
+
+interface MockDistractorCandidate {
+  id_sense: number
+  id_word: number
+  lemma: string
+  region_code: string
+  region_name: string
+  short_definition: string
+  image_url: string
+}
+
+function buildMockStudyQuestion(
+  card: StudyCardItem,
+  deckPool: MockDistractorCandidate[],
+  globalPool: MockDistractorCandidate[],
+  sameLemmaTraps: MockDistractorCandidate[],
+  visualPool: string[],
+): MockBuiltQuestion {
+  const stage = card.current_mastery?.progress_stage || MasteryStage.StageNew
+  const explanation = `«${card.lemma}» (${card.region_name}, ${card.part_of_speech}) means "${card.short_definition}".`
+  const poolLemmas = [...deckPool, ...globalPool].map((c) => c.lemma).filter(Boolean)
+  const poolDefs = [...deckPool, ...globalPool].map((c) => c.short_definition).filter(Boolean)
+
+  const buildDefToWord = (acceptsTyped: boolean): MockBuiltQuestion => ({
+    id_sense: card.id_sense,
+    modality: "DEFINITION_TO_WORD",
+    prompt: `Which ${card.region_name} word (${card.part_of_speech}) means "${card.short_definition}"?`,
+    options: buildUniqueStringOptions(card.lemma, [], poolLemmas, true),
+    correct_answer: card.lemma,
+    accepts_typed_input: acceptsTyped,
+    hint_text: buildLemmaHint(card.lemma, card.region_name),
+    explanation,
+  })
+
+  switch (stage) {
+    case MasteryStage.StageNew: {
+      const imgUrl = card.image_url?.trim() ?? ""
+      if (imgUrl && visualPool.length >= 4) {
+        return {
+          id_sense: card.id_sense,
+          modality: "WORD_TO_IMAGE",
+          prompt: `Which image represents «${card.lemma}» (${card.region_name})?`,
+          options: buildUniqueStringOptions(imgUrl, [], visualPool, false),
+          correct_answer: imgUrl,
+          accepts_typed_input: false,
+          hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
+          explanation,
+        }
+      }
+      const priority: string[] = []
+      for (const trap of sameLemmaTraps) {
+        const def = trap.short_definition.trim()
+        if (def && def.toLowerCase() !== card.short_definition.toLowerCase()) {
+          priority.push(def)
+          break
+        }
+      }
+      return {
+        id_sense: card.id_sense,
+        modality: "WORD_TO_DEFINITION",
+        prompt: `What does «${card.lemma}» mean in ${card.region_name}?`,
+        options: buildUniqueStringOptions(card.short_definition, priority, poolDefs, false),
+        correct_answer: card.short_definition,
+        accepts_typed_input: false,
+        hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
+        explanation,
+      }
+    }
+
+    case MasteryStage.StageLearning: {
+      const masked = findMaskedExampleSentence(card.examples, card.lemma)
+      if (masked) {
+        return {
+          id_sense: card.id_sense,
+          modality: "SENTENCE_COMPLETION",
+          prompt: `Complete the ${card.region_name} sentence: "${masked}"`,
+          options: buildUniqueStringOptions(card.lemma, [], poolLemmas, true),
+          correct_answer: card.lemma,
+          accepts_typed_input: false,
+          hint_text: buildLemmaHint(card.lemma, card.region_name),
+          explanation,
+        }
+      }
+      return buildDefToWord(false)
+    }
+
+    case MasteryStage.StageReviewing: {
+      const eq = card.regional_equivalents?.[0]
+      if (eq) {
+        return {
+          id_sense: card.id_sense,
+          modality: "REGIONAL_EQUIVALENT",
+          prompt: `In ${card.region_name}, «${card.lemma}» means "${card.short_definition}". How is it called in ${eq.region_name}?`,
+          options: buildUniqueStringOptions(eq.lemma, [], poolLemmas, true),
+          correct_answer: eq.lemma,
+          accepts_typed_input: false,
+          hint_text: buildLemmaHint(eq.lemma, eq.region_name),
+          explanation: `In ${card.region_name}, «${card.lemma}» corresponds to «${eq.lemma}» in ${eq.region_name} (${card.part_of_speech}: ${card.short_definition}).`,
+        }
+      }
+      const masked = findMaskedExampleSentence(card.examples, card.lemma)
+      if (masked) {
+        return {
+          id_sense: card.id_sense,
+          modality: "SENTENCE_COMPLETION",
+          prompt: `Complete the ${card.region_name} sentence: "${masked}"`,
+          options: buildUniqueStringOptions(card.lemma, [], poolLemmas, true),
+          correct_answer: card.lemma,
+          accepts_typed_input: false,
+          hint_text: buildLemmaHint(card.lemma, card.region_name),
+          explanation,
+        }
+      }
+      return buildDefToWord(false)
+    }
+
+    case MasteryStage.StageMastered:
+      return buildDefToWord(true)
+
+    default:
+      return buildDefToWord(false)
+  }
+}
+
+function deriveSM2Quality(isCorrect: boolean, usedHint: boolean, timeSpentMs: number): number {
+  if (!isCorrect) return 1
+  if (usedHint) return 2
+  if (timeSpentMs > 0 && timeSpentMs <= 6000) return 4
+  return 3
+}
+
+function applyPracticeSafeSM2(
+  prev: UserMastery | null,
+  qualityRating: number,
+  wasDue: boolean,
+  now: Date,
+  userId: string,
+  senseId: number,
+): { mastery: UserMastery; xpAwarded: number } {
+  if (wasDue || qualityRating === 1) {
+    const res = calculateSM2(prev, qualityRating, now, userId, senseId)
+    if (!wasDue && qualityRating >= 2) {
+      res.xpAwarded = 10
+    }
+    return res
+  }
+
+  const nowIso = now.toISOString()
+  if (!prev) {
+    return {
+      mastery: new UserMastery({
+        id_user: userId,
+        id_sense: senseId,
+        progress_stage: MasteryStage.StageNew,
+        mastery_percentage: 0,
+        consecutive_correct: 0,
+        times_reviewed: 1,
+        easiness_factor: 2.5,
+        current_interval_days: 1,
+        next_review_at: nowIso,
+        last_reviewed_at: nowIso,
+      }),
+      xpAwarded: 10,
+    }
+  }
+
+  return {
+    mastery: new UserMastery({
+      ...prev,
+      times_reviewed: prev.times_reviewed + 1,
+      last_reviewed_at: nowIso,
+    }),
+    xpAwarded: 10,
+  }
+}
+
+interface MockStudyRoundItemRecord {
+  item_order: number
+  id_sense: number
+  modality: string
+  prompt: string
+  options: string[]
+  correct_answer: string
+  accepts_typed_input: boolean
+  hint_text: string
+  explanation: string
+  was_due: boolean
+  prev_stage: MasteryStage
+  prev_mastery_percentage: number
+  is_answered: boolean
+  answered_correctly: boolean
+  used_hint: boolean
+  was_redeemed: boolean
+  time_spent_ms: number
+  xp_awarded: number
+}
+
+interface MockStudyRoundRecord {
+  id_round: string
+  id_user: string
+  id_deck: number | null
+  deck_title: string | null
+  mode: string
+  total_questions: number
+  correct_first_try: number
+  current_chain: number
+  best_chain: number
+  redeemed_count: number
+  status: "IN_PROGRESS" | "COMPLETED"
+  started_at: string
+  completed_at: string | null
+  items: MockStudyRoundItemRecord[]
+  cached_summary: RoundSummaryPayload | null
+}
+
+function readStudyRoundsStorage(): MockStudyRoundRecord[] {
+  try {
+    const raw = localStorage.getItem(MOCK_STUDY_ROUNDS_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as MockStudyRoundRecord[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeStudyRoundsStorage(rounds: MockStudyRoundRecord[]): void {
+  try {
+    localStorage.setItem(MOCK_STUDY_ROUNDS_KEY, JSON.stringify(rounds))
+  } catch {
+    // Storage unavailable
+  }
+}
+
 class MockAuthAPI implements IAuthAPI {
   private sessionExpiredListeners = new Set<(reason: string) => void>()
 
@@ -905,7 +1536,7 @@ class MockAuthAPI implements IAuthAPI {
 
     const unlockedMap = readUnlockedAchievementsStorage()
     const unlockedRecords = unlockedMap[user.id_user] ?? []
-    const unlockedByCode = new Map(unlockedRecords.map((r) => [r.code, r.unlocked_at]))
+    const masteryList = readMasteryStorage()[user.id_user] ?? []
 
     const decks = readDecksStorage()
     const collections = readCollectionsStorage()
@@ -914,13 +1545,17 @@ class MockAuthAPI implements IAuthAPI {
     const privateDecksCount = decks.filter(
       (deck) => !deck.is_public && deck.id_user === user.id_user,
     ).length
-    const masteryMap = new Map(
-      (readMasteryStorage()[user.id_user] ?? []).map((m) => [m.id_sense, m]),
-    )
+    const masteryMap = new Map(masteryList.map((m) => [m.id_sense, m]))
     const nowMs = Date.now()
     const dueReviewsToday = Array.from(masteryMap.values()).filter(
       (m) => Date.parse(m.next_review_at) <= nowMs,
     ).length
+
+    const unlockedBadges = hydrateAchievementsForUser(
+      unlockedRecords,
+      user.current_streak,
+      masteryList,
+    )
 
     return new PublicUserProfile({
       id_user: user.id_user,
@@ -933,16 +1568,7 @@ class MockAuthAPI implements IAuthAPI {
       current_level: user.current_level,
       current_streak: user.current_streak,
       longest_streak: user.longest_streak,
-      unlocked_badges: clone(
-        mockAchievements.map((achievement) => {
-          const unlockedAt = unlockedByCode.get(achievement.code)
-          return new AchievementStatus({
-            ...achievement,
-            is_unlocked: unlockedAt !== undefined,
-            unlocked_at: unlockedAt ?? null,
-          })
-        }),
-      ),
+      unlocked_badges: clone(unlockedBadges),
       public_decks: clone(
         decks.filter((deck) => deck.is_public && deck.id_user === user.id_user),
       ),
@@ -2391,37 +3017,31 @@ class MockMasteryAPI implements IMasteryAPI {
     let totalXP = user.total_xp + xpAwarded
     const newlyUnlockedBadges: AchievementStatus[] = []
 
-    const unlockedAll = readUnlockedAchievementsStorage()
-    const userUnlocked = unlockedAll[user.id_user] ?? []
-    const unlockedCodes = new Set(userUnlocked.map((entry) => entry.code))
-
-    if (nextStreak >= 14 && !unlockedCodes.has("PURE_CONSISTENCY")) {
-      const badge = mockAchievements.find((a) => a.code === "PURE_CONSISTENCY")
+    const evalReviewBadge = (slug: string, newProg: number, inc: number) => {
+      const { badge, bonusXP } = recordMockAchievementProgress(
+        user.id_user,
+        slug,
+        newProg,
+        inc,
+        nowIso,
+      )
       if (badge) {
-        userUnlocked.push({ code: badge.code, unlocked_at: nowIso })
-        unlockedCodes.add(badge.code)
-        totalXP += badge.xp_reward
+        totalXP += bonusXP
         userLedger.unshift(
           new XPTransactionItem({
             id_transaction: crypto.randomUUID(),
-            amount_xp: badge.xp_reward,
+            amount_xp: bonusXP,
             reason: "ACHIEVEMENT_UNLOCKED",
             metadata_id: badge.code,
             created_at: nowIso,
           }),
         )
-        newlyUnlockedBadges.push(
-          new AchievementStatus({
-            ...badge,
-            is_unlocked: true,
-            unlocked_at: nowIso,
-          }),
-        )
+        newlyUnlockedBadges.push(badge)
       }
     }
 
-    unlockedAll[user.id_user] = userUnlocked
-    writeUnlockedAchievementsStorage(unlockedAll)
+    evalReviewBadge("primeros_pasos", 1, 0)
+    evalReviewBadge("daily_streak", nextStreak, 0)
 
     ledgerAll[user.id_user] = userLedger
     writeXPLedgerStorage(ledgerAll)
@@ -2481,16 +3101,11 @@ class MockMasteryAPI implements IMasteryAPI {
 
     const userLedger = readXPLedgerStorage()[user.id_user] ?? []
     const unlockedRecords = readUnlockedAchievementsStorage()[user.id_user] ?? []
-    const unlockedByCode = new Map(unlockedRecords.map((r) => [r.code, r.unlocked_at]))
-
-    const achievements = mockAchievements.map((badge) => {
-      const unlockedAt = unlockedByCode.get(badge.code)
-      return new AchievementStatus({
-        ...badge,
-        is_unlocked: unlockedAt !== undefined,
-        unlocked_at: unlockedAt ?? null,
-      })
-    })
+    const achievements = hydrateAchievementsForUser(
+      unlockedRecords,
+      user.current_streak,
+      userMastery,
+    )
 
     return new MasteryDashboard({
       total_words_studied: userMastery.length,
@@ -2532,6 +3147,671 @@ class MockMasteryAPI implements IMasteryAPI {
     const clampedLimit = limit <= 0 ? 50 : Math.min(limit, 100)
     const userLedger = readXPLedgerStorage()[user.id_user] ?? []
     return clone(userLedger.slice(0, clampedLimit))
+  }
+
+  async startStudyRound(req: StartStudyRoundRequest): Promise<StudyRoundPayload> {
+    await delay()
+    const user = requireActiveSession()
+    const clampedLimit = req.limit <= 0 ? 15 : Math.min(req.limit, 50)
+    const requestedMode = (req.mode || "AUTO").trim().toUpperCase()
+    const requestedDeckId = req.id_deck && req.id_deck > 0 ? req.id_deck : null
+
+    let deckTitle: string | null = null
+    let candidateSenseIds: number[] = []
+
+    if (requestedDeckId !== null) {
+      const decks = readDecksStorage()
+      const deck = decks.find((candidate) => candidate.id_deck === requestedDeckId)
+      if (!deck) {
+        throw new Error("Deck not found.")
+      }
+      if (
+        !deck.is_public &&
+        deck.id_user !== user.id_user &&
+        user.role !== AccountRole.RoleAdmin
+      ) {
+        throw new Error("Forbidden (RN04): you do not have access to this private deck.")
+      }
+      deckTitle = deck.title
+      candidateSenseIds = (deck.items ?? []).map((item) => item.id_sense)
+    } else {
+      candidateSenseIds = this.getUserStudioSenseIds(user.id_user)
+    }
+
+    const words = readWordsStorage()
+    const senseConceptsMap = readSenseConceptsStorage()
+    const masteryList = readMasteryStorage()[user.id_user] ?? []
+    const masteryBySense = new Map(masteryList.map((m) => [m.id_sense, m]))
+    const nowMs = Date.now()
+
+    const dueEntries: { card: StudyCardItem; wasDue: boolean }[] = []
+    const allEntries: { card: StudyCardItem; wasDue: boolean }[] = []
+
+    for (const senseId of candidateSenseIds) {
+      const currentMastery = masteryBySense.get(senseId) ?? null
+      const isDue = !currentMastery || Date.parse(currentMastery.next_review_at) <= nowMs
+      const card = buildStudyCardItem(
+        senseId,
+        currentMastery ? clone(currentMastery) : null,
+        words,
+        senseConceptsMap,
+      )
+      if (!card) continue
+      allEntries.push({ card, wasDue: isDue })
+      if (isDue) {
+        dueEntries.push({ card, wasDue: true })
+      }
+    }
+
+    const totalDue = dueEntries.length
+    let resolvedMode = "DUE"
+    let selectedEntries = dueEntries
+
+    if (requestedMode === "PRACTICE") {
+      resolvedMode = "PRACTICE"
+      selectedEntries = allEntries
+    } else if (requestedMode === "AUTO") {
+      if (dueEntries.length > 0) {
+        resolvedMode = "DUE"
+        selectedEntries = dueEntries
+      } else {
+        resolvedMode = "PRACTICE"
+        selectedEntries = allEntries
+      }
+    } else {
+      resolvedMode = "DUE"
+      selectedEntries = dueEntries
+    }
+
+    selectedEntries = selectedEntries.slice(0, clampedLimit)
+
+    const deckPool: MockDistractorCandidate[] = allEntries.map(({ card }) => ({
+      id_sense: card.id_sense,
+      id_word: card.id_word,
+      lemma: card.lemma,
+      region_code: card.region_code,
+      region_name: card.region_name,
+      short_definition: card.short_definition,
+      image_url: card.image_url ?? "",
+    }))
+
+    const globalPool: MockDistractorCandidate[] = []
+    const visualPoolSet = new Set<string>()
+    for (const w of words) {
+      for (const s of w.senses) {
+        if (s.state !== "APPROVED") continue
+        const img = (s.image_url ?? w.image_url ?? "").trim()
+        if (img) visualPoolSet.add(img)
+        globalPool.push({
+          id_sense: s.id_sense,
+          id_word: w.id_word,
+          lemma: w.lemma,
+          region_code: s.region_code,
+          region_name: s.region_name,
+          short_definition: s.short_definition,
+          image_url: img,
+        })
+      }
+    }
+    const visualPool = Array.from(visualPoolSet)
+
+    const roundId = crypto.randomUUID()
+    const nowIso = new Date().toISOString()
+
+    const questions: StudyRoundQuestion[] = []
+    const itemRecords: MockStudyRoundItemRecord[] = []
+
+    selectedEntries.forEach(({ card, wasDue }, idx) => {
+      const sameLemmaTraps = globalPool.filter(
+        (c) =>
+          c.id_sense !== card.id_sense &&
+          normalizeSpanishAnswer(c.lemma) === normalizeSpanishAnswer(card.lemma),
+      )
+      const built = buildMockStudyQuestion(card, deckPool, globalPool, sameLemmaTraps, visualPool)
+      const itemOrder = idx + 1
+
+      questions.push(
+        new StudyRoundQuestion({
+          item_order: itemOrder,
+          id_sense: card.id_sense,
+          modality: built.modality,
+          prompt: built.prompt,
+          options: built.options,
+          accepts_typed_input: built.accepts_typed_input,
+          hint_text: built.hint_text,
+          was_due: wasDue,
+          card: clone(card),
+        }),
+      )
+
+      itemRecords.push({
+        item_order: itemOrder,
+        id_sense: card.id_sense,
+        modality: built.modality,
+        prompt: built.prompt,
+        options: built.options,
+        correct_answer: built.correct_answer,
+        accepts_typed_input: built.accepts_typed_input,
+        hint_text: built.hint_text,
+        explanation: built.explanation,
+        was_due: wasDue,
+        prev_stage: card.current_mastery?.progress_stage || MasteryStage.StageNew,
+        prev_mastery_percentage: card.current_mastery?.mastery_percentage ?? 0,
+        is_answered: false,
+        answered_correctly: false,
+        used_hint: false,
+        was_redeemed: false,
+        time_spent_ms: 0,
+        xp_awarded: 0,
+      })
+    })
+
+    const rounds = readStudyRoundsStorage()
+    rounds.push({
+      id_round: roundId,
+      id_user: user.id_user,
+      id_deck: requestedDeckId,
+      deck_title: deckTitle,
+      mode: resolvedMode,
+      total_questions: questions.length,
+      correct_first_try: 0,
+      current_chain: 0,
+      best_chain: 0,
+      redeemed_count: 0,
+      status: "IN_PROGRESS",
+      started_at: nowIso,
+      completed_at: null,
+      items: itemRecords,
+      cached_summary: null,
+    })
+    writeStudyRoundsStorage(rounds)
+
+    return new StudyRoundPayload({
+      id_round: roundId,
+      deck_id: requestedDeckId,
+      deck_title: deckTitle,
+      mode: resolvedMode,
+      total_due: totalDue,
+      questions,
+    })
+  }
+
+  async submitRoundAnswer(
+    roundId: string,
+    req: SubmitRoundAnswerRequest,
+  ): Promise<RoundAnswerResult> {
+    await delay()
+    const user = requireActiveSession()
+    const rounds = readStudyRoundsStorage()
+    const roundIdx = rounds.findIndex(
+      (r) => r.id_round === roundId && r.id_user === user.id_user,
+    )
+    if (roundIdx === -1) {
+      throw new Error("Study round not found.")
+    }
+    const round = rounds[roundIdx]
+    if (round.status !== "IN_PROGRESS") {
+      throw new Error("Study round is already completed.")
+    }
+
+    const itemIdx = round.items.findIndex((it) => it.id_sense === req.id_sense)
+    if (itemIdx === -1) {
+      throw new Error("Question not found in study round.")
+    }
+    const item = round.items[itemIdx]
+
+    if (!req.is_redemption) {
+      if (item.is_answered) {
+        throw new Error("Question has already been answered.")
+      }
+    } else {
+      if (!item.is_answered || item.answered_correctly || item.was_redeemed) {
+        throw new Error("Question is not eligible for redemption.")
+      }
+    }
+
+    const isCorrect =
+      normalizeSpanishAnswer(req.selected_option) ===
+      normalizeSpanishAnswer(item.correct_answer)
+
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const todayKey = nowIso.slice(0, 10)
+
+    const masteryAll = readMasteryStorage()
+    const userMastery = masteryAll[user.id_user] ?? []
+    const existingMasteryIdx = userMastery.findIndex((m) => m.id_sense === req.id_sense)
+    const prevMastery = existingMasteryIdx !== -1 ? clone(userMastery[existingMasteryIdx]) : null
+    const alreadyReviewedToday = userMastery.some(
+      (m) => m.last_reviewed_at.slice(0, 10) === todayKey,
+    )
+
+    const quality = deriveSM2Quality(isCorrect, req.used_hint, req.time_spent_ms)
+    const effectiveWasDue = req.is_redemption ? false : item.was_due
+    const { mastery: updatedMastery, xpAwarded } = applyPracticeSafeSM2(
+      prevMastery,
+      quality,
+      effectiveWasDue,
+      now,
+      user.id_user,
+      req.id_sense,
+    )
+
+    if (existingMasteryIdx !== -1) {
+      userMastery[existingMasteryIdx] = updatedMastery
+    } else {
+      userMastery.push(updatedMastery)
+    }
+    masteryAll[user.id_user] = userMastery
+    writeMasteryStorage(masteryAll)
+
+    if (!req.is_redemption) {
+      item.is_answered = true
+      item.answered_correctly = isCorrect
+      item.used_hint = req.used_hint
+      item.time_spent_ms = Math.max(0, req.time_spent_ms)
+      item.xp_awarded += xpAwarded
+
+      if (isCorrect) {
+        round.correct_first_try += 1
+        round.current_chain += 1
+        round.best_chain = Math.max(round.best_chain, round.current_chain)
+      } else {
+        round.current_chain = 0
+      }
+    } else if (isCorrect) {
+      item.was_redeemed = true
+      item.xp_awarded += xpAwarded
+      round.redeemed_count += 1
+    } else {
+      item.xp_awarded += xpAwarded
+    }
+
+    const ledgerAll = readXPLedgerStorage()
+    const userLedger = ledgerAll[user.id_user] ?? []
+    if (xpAwarded > 0) {
+      userLedger.unshift(
+        new XPTransactionItem({
+          id_transaction: crypto.randomUUID(),
+          amount_xp: xpAwarded,
+          reason: "QUIZ_CORRECT",
+          metadata_id: `round:${roundId}:sense:${req.id_sense}`,
+          created_at: nowIso,
+        }),
+      )
+    }
+
+    const nextStreak =
+      !alreadyReviewedToday || user.current_streak === 0
+        ? user.current_streak + 1
+        : user.current_streak
+    const nextLongestStreak = Math.max(user.longest_streak, nextStreak)
+
+    let totalXP = user.total_xp + xpAwarded
+    const newlyUnlockedBadges: AchievementStatus[] = []
+
+    const evalAnswerBadge = (slug: string, newProg: number, inc: number) => {
+      const { badge, bonusXP } = recordMockAchievementProgress(
+        user.id_user,
+        slug,
+        newProg,
+        inc,
+        nowIso,
+      )
+      if (badge) {
+        totalXP += bonusXP
+        userLedger.unshift(
+          new XPTransactionItem({
+            id_transaction: crypto.randomUUID(),
+            amount_xp: bonusXP,
+            reason: "ACHIEVEMENT_UNLOCKED",
+            metadata_id: badge.code,
+            created_at: nowIso,
+          }),
+        )
+        newlyUnlockedBadges.push(badge)
+      }
+    }
+
+    evalAnswerBadge("primeros_pasos", 1, 0)
+    if (!req.is_redemption && isCorrect) {
+      if (round.current_chain >= 5) {
+        evalAnswerBadge("answer_chain_5", 0, 1)
+      }
+      if (round.current_chain >= 10) {
+        evalAnswerBadge("answer_chain_10", 0, 1)
+      }
+    }
+    if (req.is_redemption && isCorrect) {
+      evalAnswerBadge("redemption_arc", 0, 1)
+    }
+    if (item.modality === "REGIONAL_EQUIVALENT" && isCorrect) {
+      evalAnswerBadge("dialect_bridge", 0, 1)
+    }
+    if (updatedMastery.progress_stage === MasteryStage.StageMastered) {
+      const masteredItems = userMastery.filter(
+        (m) => m.progress_stage === MasteryStage.StageMastered,
+      )
+      evalAnswerBadge("sense_mastered", masteredItems.length, 0)
+
+      const words = readWordsStorage()
+      const regionMasteredCounts = new Map<string, number>()
+      for (const m of masteredItems) {
+        for (const w of words) {
+          const s = w.senses.find((cand) => cand.id_sense === m.id_sense)
+          if (s) {
+            regionMasteredCounts.set(
+              s.region_code,
+              (regionMasteredCounts.get(s.region_code) ?? 0) + 1,
+            )
+            break
+          }
+        }
+      }
+      const topRegionCount = Math.max(0, ...Array.from(regionMasteredCounts.values()))
+      if (topRegionCount > 0) {
+        evalAnswerBadge("chilango_master", topRegionCount, 0)
+      }
+    }
+
+    ledgerAll[user.id_user] = userLedger
+    writeXPLedgerStorage(ledgerAll)
+
+    const newLevel = Math.floor(totalXP / 1000) + 1
+    const updatedUser = new UserProfile({
+      ...user,
+      total_xp: totalXP,
+      current_level: newLevel,
+      current_streak: nextStreak,
+      longest_streak: nextLongestStreak,
+      updated_at: nowIso,
+    })
+    syncUserGamification(updatedUser)
+
+    rounds[roundIdx] = round
+    writeStudyRoundsStorage(rounds)
+
+    const words = readWordsStorage()
+    const senseConceptsMap = readSenseConceptsStorage()
+    const hydratedCard =
+      buildStudyCardItem(req.id_sense, clone(updatedMastery), words, senseConceptsMap) ??
+      new StudyCardItem({
+        id_sense: req.id_sense,
+        current_mastery: clone(updatedMastery),
+      })
+
+    return new RoundAnswerResult({
+      id_sense: req.id_sense,
+      is_correct: isCorrect,
+      correct_answer: item.correct_answer,
+      explanation: item.explanation,
+      was_redemption: req.is_redemption,
+      previous_mastery: prevMastery,
+      updated_mastery: clone(updatedMastery),
+      xp_awarded: xpAwarded,
+      current_chain: round.current_chain,
+      best_chain: round.best_chain,
+      new_total_xp: totalXP,
+      new_level: newLevel,
+      current_streak: nextStreak,
+      card: hydratedCard,
+      newly_unlocked_badges: newlyUnlockedBadges,
+    })
+  }
+
+  async completeStudyRound(roundId: string): Promise<RoundSummaryPayload> {
+    await delay()
+    const user = requireActiveSession()
+    const rounds = readStudyRoundsStorage()
+    const roundIdx = rounds.findIndex(
+      (r) => r.id_round === roundId && r.id_user === user.id_user,
+    )
+    if (roundIdx === -1) {
+      throw new Error("Study round not found.")
+    }
+    const round = rounds[roundIdx]
+    if (round.status === "COMPLETED" && round.cached_summary) {
+      return clone(round.cached_summary)
+    }
+
+    const nowIso = new Date().toISOString()
+    const totalQuestions = round.total_questions
+    const correctFirstTry = round.correct_first_try
+    const accuracyPercent =
+      totalQuestions > 0
+        ? Math.round((correctFirstTry / totalQuestions) * 1000) / 10
+        : 0
+
+    let itemXPSum = 0
+    let timeSum = 0
+    let answeredCount = 0
+    for (const it of round.items) {
+      itemXPSum += it.xp_awarded
+      if (it.is_answered) {
+        timeSum += it.time_spent_ms
+        answeredCount += 1
+      }
+    }
+    const avgTimeMs = answeredCount > 0 ? Math.round(timeSum / answeredCount) : 0
+    const chainBonus = round.best_chain >= 5 ? round.best_chain * 5 : 0
+    const completionBonus = 25
+
+    const ledgerAll = readXPLedgerStorage()
+    const userLedger = ledgerAll[user.id_user] ?? []
+    if (chainBonus > 0) {
+      userLedger.unshift(
+        new XPTransactionItem({
+          id_transaction: crypto.randomUUID(),
+          amount_xp: chainBonus,
+          reason: "QUIZ_CORRECT",
+          metadata_id: `round_chain:${roundId}`,
+          created_at: nowIso,
+        }),
+      )
+    }
+    userLedger.unshift(
+      new XPTransactionItem({
+        id_transaction: crypto.randomUUID(),
+        amount_xp: completionBonus,
+        reason: "DECK_COMPLETED",
+        metadata_id: `round:${roundId}`,
+        created_at: nowIso,
+      }),
+    )
+
+    round.status = "COMPLETED"
+    round.completed_at = nowIso
+
+    let totalXP = user.total_xp + chainBonus + completionBonus
+    let achievementBonusXP = 0
+    const roundAchievements: AchievementStatus[] = []
+
+    const evalCompleteBadge = (slug: string, newProg: number, inc: number) => {
+      const { badge, bonusXP } = recordMockAchievementProgress(
+        user.id_user,
+        slug,
+        newProg,
+        inc,
+        nowIso,
+      )
+      if (badge) {
+        achievementBonusXP += bonusXP
+        totalXP += bonusXP
+        userLedger.unshift(
+          new XPTransactionItem({
+            id_transaction: crypto.randomUUID(),
+            amount_xp: bonusXP,
+            reason: "ACHIEVEMENT_UNLOCKED",
+            metadata_id: badge.code,
+            created_at: nowIso,
+          }),
+        )
+        roundAchievements.push(badge)
+      }
+    }
+
+    const completedRoundsCount = rounds.filter(
+      (r) => r.id_user === user.id_user && r.status === "COMPLETED",
+    ).length
+    const userMastery = readMasteryStorage()[user.id_user] ?? []
+    const words = readWordsStorage()
+
+    const distinctRegions = new Set<string>()
+    const regionMasteredCounts = new Map<string, number>()
+    let masteredCount = 0
+    for (const m of userMastery) {
+      if (m.progress_stage === MasteryStage.StageMastered) {
+        masteredCount += 1
+      }
+      for (const w of words) {
+        const s = w.senses.find((cand) => cand.id_sense === m.id_sense)
+        if (s) {
+          distinctRegions.add(s.region_code)
+          if (m.progress_stage === MasteryStage.StageMastered) {
+            regionMasteredCounts.set(
+              s.region_code,
+              (regionMasteredCounts.get(s.region_code) ?? 0) + 1,
+            )
+          }
+          break
+        }
+      }
+    }
+    const topRegionCount = Math.max(0, ...Array.from(regionMasteredCounts.values()))
+
+    evalCompleteBadge("primeros_pasos", 1, 0)
+    evalCompleteBadge("deck_finisher", completedRoundsCount, 0)
+    if (totalQuestions >= 5 && correctFirstTry === totalQuestions) {
+      evalCompleteBadge("clean_sweep", 0, 1)
+    }
+    evalCompleteBadge("daily_streak", user.current_streak, 0)
+    if (distinctRegions.size > 0) {
+      evalCompleteBadge("polyglot_explorer", distinctRegions.size, 0)
+    }
+    if (masteredCount > 0) {
+      evalCompleteBadge("sense_mastered", masteredCount, 0)
+    }
+    if (topRegionCount > 0) {
+      evalCompleteBadge("chilango_master", topRegionCount, 0)
+    }
+
+    ledgerAll[user.id_user] = userLedger
+    writeXPLedgerStorage(ledgerAll)
+
+    const newLevel = Math.floor(totalXP / 1000) + 1
+    const updatedUser = new UserProfile({
+      ...user,
+      total_xp: totalXP,
+      current_level: newLevel,
+      updated_at: nowIso,
+    })
+    syncUserGamification(updatedUser)
+
+    const xpBreakdown: RoundXPBreakdownItem[] = []
+    if (itemXPSum > 0) {
+      xpBreakdown.push(
+        new RoundXPBreakdownItem({
+          reason: "QUIZ_CORRECT",
+          label: "Answers & Redemptions",
+          amount_xp: itemXPSum,
+        }),
+      )
+    }
+    if (chainBonus > 0) {
+      xpBreakdown.push(
+        new RoundXPBreakdownItem({
+          reason: "QUIZ_CORRECT",
+          label: "Answer Chain Bonus",
+          amount_xp: chainBonus,
+        }),
+      )
+    }
+    xpBreakdown.push(
+      new RoundXPBreakdownItem({
+        reason: "DECK_COMPLETED",
+        label: "Round Completion Bonus",
+        amount_xp: completionBonus,
+      }),
+    )
+    if (achievementBonusXP > 0) {
+      xpBreakdown.push(
+        new RoundXPBreakdownItem({
+          reason: "ACHIEVEMENT_UNLOCKED",
+          label: "Achievement Milestones",
+          amount_xp: achievementBonusXP,
+        }),
+      )
+    }
+
+    const masteryBySense = new Map(userMastery.map((m) => [m.id_sense, m]))
+    const wordDeltas: RoundWordDelta[] = []
+    for (const it of round.items) {
+      let matchedWord = words[0]
+      let matchedSense: SenseDetail | undefined
+      for (const w of words) {
+        const s = w.senses.find((cand) => cand.id_sense === it.id_sense)
+        if (s) {
+          matchedWord = w
+          matchedSense = s
+          break
+        }
+      }
+      if (!matchedSense) continue
+      const um = masteryBySense.get(it.id_sense)
+      wordDeltas.push(
+        new RoundWordDelta({
+          id_sense: it.id_sense,
+          id_word: matchedWord.id_word,
+          lemma: matchedWord.lemma,
+          region_name: matchedSense.region_name,
+          short_definition: matchedSense.short_definition,
+          previous_stage: it.prev_stage,
+          previous_mastery_percent: it.prev_mastery_percentage,
+          updated_stage: um?.progress_stage ?? it.prev_stage,
+          updated_mastery_percent: um?.mastery_percentage ?? it.prev_mastery_percentage,
+          next_interval_days: um?.current_interval_days ?? 1,
+          first_try_correct: it.answered_correctly,
+          was_redeemed: it.was_redeemed,
+          xp_awarded: it.xp_awarded,
+        }),
+      )
+    }
+
+    const unlockedRecords = readUnlockedAchievementsStorage()[user.id_user] ?? []
+    const hydratedAll = hydrateAchievementsForUser(
+      unlockedRecords,
+      user.current_streak,
+      userMastery,
+    )
+    const closestMilestone = findClosestMilestone(hydratedAll)
+
+    const summary = new RoundSummaryPayload({
+      id_round: roundId,
+      deck_id: round.id_deck,
+      deck_title: round.deck_title,
+      mode: round.mode,
+      total_questions: totalQuestions,
+      correct_first_try: correctFirstTry,
+      redeemed_count: round.redeemed_count,
+      accuracy_percent: accuracyPercent,
+      best_chain: round.best_chain,
+      avg_time_ms: avgTimeMs,
+      current_streak: user.current_streak,
+      longest_streak: user.longest_streak,
+      total_xp_earned: itemXPSum + chainBonus + completionBonus + achievementBonusXP,
+      new_total_xp: totalXP,
+      new_level: newLevel,
+      xp_breakdown: xpBreakdown,
+      word_deltas: wordDeltas,
+      round_achievements: roundAchievements,
+      closest_milestone: closestMilestone,
+    })
+
+    round.cached_summary = summary
+    rounds[roundIdx] = round
+    writeStudyRoundsStorage(rounds)
+
+    return clone(summary)
   }
 }
 
