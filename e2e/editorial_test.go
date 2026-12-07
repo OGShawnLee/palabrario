@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -141,31 +142,39 @@ func TestE2E_AdminPublicEntryEditingAndConceptLinking(t *testing.T) {
 	waitForBodyText(t, ctx, "Examples", defaultTimeout)
 	waitForBodyText(t, ctx, "Media & Concepts", defaultTimeout)
 
-	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`(() => {
-			const dialog = document.querySelector('[role="dialog"]');
-			const tab = Array.from(dialog.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Examples"));
-			if (!tab) throw new Error("Examples tab not found");
-			tab.click();
-		})()`, nil),
-	); err != nil {
-		failWithSnapshot(t, ctx, fmt.Sprintf("switch to Examples tab failed: %v", err))
-	}
-
-	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`(() => {
-			const dialog = document.querySelector('[role="dialog"]');
-			const tab = Array.from(dialog.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Media & Concepts"));
-			if (!tab) throw new Error("Media & Concepts tab not found");
-			tab.click();
-		})()`, nil),
-	); err != nil {
-		failWithSnapshot(t, ctx, fmt.Sprintf("switch to Media & Concepts tab failed: %v", err))
-	}
-
+	clickDialogTab(t, ctx, "Examples")
+	clickDialogTab(t, ctx, "Media & Concepts")
 	waitForBodyText(t, ctx, "Linked concepts", defaultTimeout)
 
-	// Wait for available concepts to finish loading (+ Link button or empty-state text).
+	hasLinkBtn := waitForConceptsLoaded(t, ctx)
+	initialLinked := countLinkedConcepts(t, ctx)
+	linkOrCreateConcept(t, ctx, hasLinkBtn)
+	waitForLinkedConceptsCount(t, ctx, func(cur int) bool { return cur > initialLinked }, "expected EditSenseDialog to remain open and linked concept count to increase")
+
+	// Unlink the concept cleanly
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`[role="dialog"] button[aria-label="Unlink concept"]`, chromedp.ByQuery),
+	); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("unlink concept failed: %v", err))
+	}
+	waitForLinkedConceptsCount(t, ctx, func(cur int) bool { return cur == initialLinked }, "expected linked concept count to return to initial count after unlink")
+}
+
+func clickDialogTab(t *testing.T, ctx context.Context, label string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => {
+		const dialog = document.querySelector('[role="dialog"]');
+		const tab = Array.from(dialog.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes(%q));
+		if (!tab) throw new Error(%q + " tab not found");
+		tab.click();
+	})()`, label, label)
+	if err := chromedp.Run(ctx, chromedp.Evaluate(js, nil)); err != nil {
+		failWithSnapshot(t, ctx, fmt.Sprintf("switch to %s tab failed: %v", label, err))
+	}
+}
+
+func waitForConceptsLoaded(t *testing.T, ctx context.Context) bool {
+	t.Helper()
 	deadline := time.Now().Add(defaultTimeout)
 	var hasLinkBtn bool
 	for time.Now().Before(deadline) {
@@ -180,19 +189,26 @@ func TestE2E_AdminPublicEntryEditingAndConceptLinking(t *testing.T) {
 			})()`, &settled),
 		)
 		if settled {
-			break
+			return hasLinkBtn
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+	return hasLinkBtn
+}
 
-	// Count existing linked concepts so we can verify increment and restore cleanly.
-	var initialLinked int
+func countLinkedConcepts(t *testing.T, ctx context.Context) int {
+	t.Helper()
+	var count int
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`document.querySelectorAll('[role="dialog"] button[aria-label="Unlink concept"]').length`, &initialLinked),
+		chromedp.Evaluate(`document.querySelectorAll('[role="dialog"] button[aria-label="Unlink concept"]').length`, &count),
 	); err != nil {
 		failWithSnapshot(t, ctx, fmt.Sprintf("count initial linked concepts failed: %v", err))
 	}
+	return count
+}
 
+func linkOrCreateConcept(t *testing.T, ctx context.Context, hasLinkBtn bool) {
+	t.Helper()
 	if hasLinkBtn {
 		if err := chromedp.Run(ctx,
 			chromedp.Evaluate(`(() => {
@@ -203,46 +219,25 @@ func TestE2E_AdminPublicEntryEditingAndConceptLinking(t *testing.T) {
 		); err != nil {
 			failWithSnapshot(t, ctx, fmt.Sprintf("click + Link failed: %v", err))
 		}
-	} else {
-		clickButtonByText(t, ctx, "+ New concept")
-		conceptKey := fmt.Sprintf("e2e_concept_%d", time.Now().Unix()%100000)
-		setInputValue(t, ctx, `[role="dialog"] input[placeholder*="Concept key"]`, conceptKey)
-		clickButtonByText(t, ctx, "Create & Link")
+		return
 	}
+	clickButtonByText(t, ctx, "+ New concept")
+	conceptKey := fmt.Sprintf("e2e_concept_%d", time.Now().Unix()%100000)
+	setInputValue(t, ctx, `[role="dialog"] input[placeholder*="Concept key"]`, conceptKey)
+	clickButtonByText(t, ctx, "Create & Link")
+}
 
-	// Regression guard: EditSenseDialog must stay open and linked count must increase!
-	deadline = time.Now().Add(defaultTimeout)
-	linkedIncreased := false
+func waitForLinkedConceptsCount(t *testing.T, ctx context.Context, pred func(int) bool, failMsg string) {
+	t.Helper()
+	deadline := time.Now().Add(defaultTimeout)
 	for time.Now().Before(deadline) {
 		var curLinked int
 		if err := chromedp.Run(ctx,
 			chromedp.Evaluate(`document.querySelectorAll('[role="dialog"] button[aria-label="Unlink concept"]').length`, &curLinked),
-		); err == nil && curLinked > initialLinked {
-			linkedIncreased = true
-			break
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	if !linkedIncreased {
-		failWithSnapshot(t, ctx, "expected EditSenseDialog to remain open and linked concept count to increase")
-	}
-
-	// Unlink the concept cleanly
-	if err := chromedp.Run(ctx,
-		chromedp.Click(`[role="dialog"] button[aria-label="Unlink concept"]`, chromedp.ByQuery),
-	); err != nil {
-		failWithSnapshot(t, ctx, fmt.Sprintf("unlink concept failed: %v", err))
-	}
-
-	deadline = time.Now().Add(defaultTimeout)
-	for time.Now().Before(deadline) {
-		var curLinked int
-		if err := chromedp.Run(ctx,
-			chromedp.Evaluate(`document.querySelectorAll('[role="dialog"] button[aria-label="Unlink concept"]').length`, &curLinked),
-		); err == nil && curLinked == initialLinked {
+		); err == nil && pred(curLinked) {
 			return
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	failWithSnapshot(t, ctx, "expected linked concept count to return to initial count after unlink")
+	failWithSnapshot(t, ctx, failMsg)
 }

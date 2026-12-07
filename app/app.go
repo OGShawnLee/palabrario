@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,9 +34,10 @@ type persistedSession struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+const contentTypeJSON = "application/json"
+
 // App is the desktop Backend-For-Frontend service for Palabrario in Wails v3.
 type App struct {
-	ctx             context.Context
 	httpClient      *http.Client
 	coreURL         string
 	realtimeURL     string
@@ -85,15 +87,7 @@ func resolveBackendURLs(serverURL, coreURL, realtimeURL, imageURL string) (core,
 			image = server
 		}
 		if realtime == "" {
-			lower := strings.ToLower(server)
-			switch {
-			case strings.HasPrefix(lower, "https://"):
-				realtime = "wss://" + server[len("https://"):]
-			case strings.HasPrefix(lower, "http://"):
-				realtime = "ws://" + server[len("http://"):]
-			default:
-				realtime = server
-			}
+			realtime = toWebSocketBaseURL(server)
 		}
 		return core, realtime, image
 	}
@@ -108,6 +102,22 @@ func resolveBackendURLs(serverURL, coreURL, realtimeURL, imageURL string) (core,
 		image = "http://localhost:8002"
 	}
 	return core, realtime, image
+}
+
+func toWebSocketBaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	default:
+		return raw
+	}
+	return strings.TrimRight(u.String(), "/")
 }
 
 // NewApp instantiates the App service reading environment defaults and loading any persisted refresh token.
@@ -143,14 +153,9 @@ func newAppWithConfig(coreURL, realtimeURL, imageURL, sessionFilePath string) *A
 }
 
 // SetContext sets the context from Wails runtime.
-func (a *App) SetContext(ctx context.Context) {
-	a.ctx = ctx
-}
+func (a *App) SetContext(_ context.Context) {}
 
 func (a *App) context() context.Context {
-	if a.ctx != nil {
-		return a.ctx
-	}
 	return context.Background()
 }
 
@@ -340,8 +345,8 @@ func (a *App) doRefreshLocked(ctx context.Context) (*models.UserProfile, error) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create refresh request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", contentTypeJSON)
+	req.Header.Set("Accept", contentTypeJSON)
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
@@ -378,7 +383,7 @@ func (a *App) executeRequest(ctx context.Context, buildReq func() (*http.Request
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", contentTypeJSON)
 
 	token := a.getAccessToken()
 	tokenWasSent := false
@@ -398,26 +403,7 @@ func (a *App) executeRequest(ctx context.Context, buildReq func() (*http.Request
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		apiErr := parseAPIError(resp)
-
-		if resp.StatusCode == http.StatusUnauthorized {
-			if allowRetry && tokenWasSent && a.getRefreshToken() != "" {
-				if _, _, refreshErr := a.refreshSessionIfStale(ctx, token); refreshErr == nil {
-					return a.executeRequest(ctx, buildReq, target, false)
-				} else {
-					return refreshErr
-				}
-			}
-			if tokenWasSent {
-				a.clearSession()
-				a.emitAuthExpired(apiErr.Code, apiErr.Message)
-			}
-		} else if resp.StatusCode == http.StatusForbidden && apiErr.Code == "ACCOUNT_SUSPENDED" {
-			a.clearSession()
-			a.emitAuthExpired(apiErr.Code, apiErr.Message)
-		}
-
-		return apiErr
+		return a.handleHTTPError(ctx, resp, buildReq, target, allowRetry, token, tokenWasSent)
 	}
 
 	if resp.StatusCode == http.StatusNoContent || target == nil {
@@ -430,8 +416,41 @@ func (a *App) executeRequest(ctx context.Context, buildReq func() (*http.Request
 	return nil
 }
 
+func (a *App) handleHTTPError(
+	ctx context.Context,
+	resp *http.Response,
+	buildReq func() (*http.Request, error),
+	target any,
+	allowRetry bool,
+	token string,
+	tokenWasSent bool,
+) error {
+	apiErr := parseAPIError(resp)
+
+	if resp.StatusCode == http.StatusUnauthorized {
+		if allowRetry && tokenWasSent && a.getRefreshToken() != "" {
+			if _, _, refreshErr := a.refreshSessionIfStale(ctx, token); refreshErr != nil {
+				return refreshErr
+			}
+			return a.executeRequest(ctx, buildReq, target, false)
+		}
+		if tokenWasSent {
+			a.clearSession()
+			a.emitAuthExpired(apiErr.Code, apiErr.Message)
+		}
+		return apiErr
+	}
+
+	if resp.StatusCode == http.StatusForbidden && apiErr.Code == "ACCOUNT_SUSPENDED" {
+		a.clearSession()
+		a.emitAuthExpired(apiErr.Code, apiErr.Message)
+	}
+
+	return apiErr
+}
+
 // doRequest serializes JSON payloads and delegates execution to executeRequest.
-func (a *App) doRequest(ctx context.Context, method, targetURL string, body any, target any) error {
+func (a *App) doRequest(ctx context.Context, method, targetURL string, body, target any) error {
 	var data []byte
 	if body != nil {
 		var err error
@@ -451,7 +470,7 @@ func (a *App) doRequest(ctx context.Context, method, targetURL string, body any,
 			return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 		}
 		if data != nil {
-			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Content-Type", contentTypeJSON)
 		}
 		return req, nil
 	}, target, true)

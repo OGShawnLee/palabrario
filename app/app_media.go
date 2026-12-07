@@ -17,7 +17,7 @@ import (
 // =============================================================================
 
 // UploadImage uploads a multipart/form-data file to image-service (:8002).
-func (a *App) UploadImage(category string, filename string, fileBytes []byte) (*models.ImageUploadResponse, error) {
+func (a *App) UploadImage(category, filename string, fileBytes []byte) (*models.ImageUploadResponse, error) {
 	category = strings.TrimSpace(category)
 	switch category {
 	case "avatar", "credentials", "word", "sense":

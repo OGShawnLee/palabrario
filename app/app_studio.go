@@ -8,6 +8,11 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	collectionsPathPrefix = "/api/v1/collections/"
+	decksPathPrefix       = "/api/v1/decks/"
+)
+
 // =============================================================================
 // MÓDULO 6: Studio Personal, Repetición Espaciada SM-2 y Maestría (CU10–CU13)
 // =============================================================================
@@ -78,7 +83,7 @@ func (a *App) SearchCollections(q string, limit int) ([]models.CollectionSearchR
 // GetCollection obtiene colección por id.
 func (a *App) GetCollection(id int) (*models.Collection, error) {
 	var col models.Collection
-	targetURL := a.coreURL + "/api/v1/collections/" + strconv.Itoa(id)
+	targetURL := a.coreURL + collectionsPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodGet, targetURL, nil, &col); err != nil {
 		return nil, err
 	}
@@ -138,7 +143,7 @@ func (a *App) SearchDecks(q string, limit int) ([]models.DeckSearchResult, error
 // GetDeck obtiene baraja por id.
 func (a *App) GetDeck(id int) (*models.Deck, error) {
 	var deck models.Deck
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(id)
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodGet, targetURL, nil, &deck); err != nil {
 		return nil, err
 	}
@@ -148,13 +153,13 @@ func (a *App) GetDeck(id int) (*models.Deck, error) {
 
 // SaveDeck guarda baraja en Studio.
 func (a *App) SaveDeck(deckId int) error {
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(deckId) + "/save"
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(deckId) + "/save"
 	return a.doRequest(a.context(), http.MethodPost, targetURL, nil, nil)
 }
 
 // UnsaveDeck retira la baraja guardada del Studio.
 func (a *App) UnsaveDeck(deckId int) error {
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(deckId) + "/save"
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(deckId) + "/save"
 	return a.doRequest(a.context(), http.MethodDelete, targetURL, nil, nil)
 }
 
@@ -186,7 +191,7 @@ func (a *App) CreateDeck(req models.CreateDeckRequest) (*models.Deck, error) {
 // UpdateDeck actualiza título o visibilidad de una baraja.
 func (a *App) UpdateDeck(id int, req models.UpdateDeckRequest) (*models.Deck, error) {
 	var deck models.Deck
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(id)
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodPut, targetURL, req, &deck); err != nil {
 		return nil, err
 	}
@@ -196,13 +201,13 @@ func (a *App) UpdateDeck(id int, req models.UpdateDeckRequest) (*models.Deck, er
 
 // DeleteDeck elimina una baraja de autoría propia.
 func (a *App) DeleteDeck(id int) error {
-	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+"/api/v1/decks/"+strconv.Itoa(id), nil, nil)
+	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+decksPathPrefix+strconv.Itoa(id), nil, nil)
 }
 
 // AddDeckItem añade tarjeta a baraja.
 func (a *App) AddDeckItem(deckId int, req models.AddDeckItemRequest) (*models.DeckItem, error) {
 	var item models.DeckItem
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(deckId) + "/items"
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(deckId) + "/items"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, req, &item); err != nil {
 		return nil, err
 	}
@@ -210,8 +215,8 @@ func (a *App) AddDeckItem(deckId int, req models.AddDeckItemRequest) (*models.De
 }
 
 // RemoveDeckItem retira tarjeta de baraja.
-func (a *App) RemoveDeckItem(deckId int, senseId int) error {
-	targetURL := a.coreURL + "/api/v1/decks/" + strconv.Itoa(deckId) + "/items/" + strconv.Itoa(senseId)
+func (a *App) RemoveDeckItem(deckId, senseId int) error {
+	targetURL := a.coreURL + decksPathPrefix + strconv.Itoa(deckId) + "/items/" + strconv.Itoa(senseId)
 	return a.doRequest(a.context(), http.MethodDelete, targetURL, nil, nil)
 }
 
@@ -243,7 +248,7 @@ func (a *App) CreateCollection(req models.CreateCollectionRequest) (*models.Coll
 // UpdateCollection actualiza una colección temática.
 func (a *App) UpdateCollection(id int, req models.UpdateCollectionRequest) (*models.Collection, error) {
 	var col models.Collection
-	targetURL := a.coreURL + "/api/v1/collections/" + strconv.Itoa(id)
+	targetURL := a.coreURL + collectionsPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodPut, targetURL, req, &col); err != nil {
 		return nil, err
 	}
@@ -253,23 +258,23 @@ func (a *App) UpdateCollection(id int, req models.UpdateCollectionRequest) (*mod
 
 // DeleteCollection elimina una colección temática.
 func (a *App) DeleteCollection(id int) error {
-	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+"/api/v1/collections/"+strconv.Itoa(id), nil, nil)
+	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+collectionsPathPrefix+strconv.Itoa(id), nil, nil)
 }
 
 // SaveCollection guarda una colección comunitaria en el Studio personal.
 func (a *App) SaveCollection(id int) error {
-	targetURL := a.coreURL + "/api/v1/collections/" + strconv.Itoa(id) + "/save"
+	targetURL := a.coreURL + collectionsPathPrefix + strconv.Itoa(id) + "/save"
 	return a.doRequest(a.context(), http.MethodPost, targetURL, nil, nil)
 }
 
 // UnsaveCollection retira la colección guardada del Studio.
 func (a *App) UnsaveCollection(id int) error {
-	targetURL := a.coreURL + "/api/v1/collections/" + strconv.Itoa(id) + "/save"
+	targetURL := a.coreURL + collectionsPathPrefix + strconv.Itoa(id) + "/save"
 	return a.doRequest(a.context(), http.MethodDelete, targetURL, nil, nil)
 }
 
 // AddDeckToCollection añade una baraja a una colección temática.
-func (a *App) AddDeckToCollection(collectionID int, deckID int) (*models.Collection, error) {
+func (a *App) AddDeckToCollection(collectionID, deckID int) (*models.Collection, error) {
 	col, err := a.GetCollection(collectionID)
 	if err != nil {
 		return nil, err
@@ -298,7 +303,7 @@ func (a *App) AddDeckToCollection(collectionID int, deckID int) (*models.Collect
 }
 
 // RemoveDeckFromCollection remueve una baraja de una colección temática.
-func (a *App) RemoveDeckFromCollection(collectionID int, deckID int) (*models.Collection, error) {
+func (a *App) RemoveDeckFromCollection(collectionID, deckID int) (*models.Collection, error) {
 	col, err := a.GetCollection(collectionID)
 	if err != nil {
 		return nil, err
@@ -322,7 +327,7 @@ func (a *App) RemoveDeckFromCollection(collectionID int, deckID int) (*models.Co
 }
 
 // GetStudySession obtiene tarjetas programadas para repaso hoy.
-func (a *App) GetStudySession(deckId int, limit int) (*models.StudySessionPayload, error) {
+func (a *App) GetStudySession(deckId, limit int) (*models.StudySessionPayload, error) {
 	params := url.Values{}
 	if deckId > 0 {
 		params.Set("deck_id", strconv.Itoa(deckId))

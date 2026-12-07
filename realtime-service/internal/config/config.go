@@ -24,66 +24,95 @@ type Config struct {
 
 // Load reads, strictly validates, and structures the environment variables for realtime-service.
 func Load() (*Config, error) {
-	port := strings.TrimSpace(os.Getenv("PORT"))
-	if port == "" {
-		port = "8001"
-	}
-	if _, err := strconv.Atoi(port); err != nil {
-		return nil, fmt.Errorf("configuration format error: PORT %q is not a valid TCP port", port)
+	port, err := loadPort("8001")
+	if err != nil {
+		return nil, err
 	}
 
-	env := strings.TrimSpace(os.Getenv("ENVIRONMENT"))
-	if env == "" {
-		env = strings.TrimSpace(os.Getenv("NODE_ENV"))
-	}
-	if env == "" {
-		env = "development"
+	env := loadEnvironment()
+
+	jwtSecret, err := loadJWTSecret()
+	if err != nil {
+		return nil, err
 	}
 
-	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
-	if jwtSecret == "" {
-		return nil, fmt.Errorf("security configuration error: JWT_SECRET is required")
-	}
-	if len(jwtSecret) < 32 {
-		return nil, fmt.Errorf("security configuration error: JWT_SECRET must be at least 32 characters long (got %d)", len(jwtSecret))
+	coreServiceURL := envOrDefault("CORE_SERVICE_URL", "http://localhost:8000")
+
+	accessTTLMinutes, err := loadPositiveIntEnv("ACCESS_TOKEN_TTL_MINUTES", int(auth.DefaultAccessTokenTTL/time.Minute))
+	if err != nil {
+		return nil, err
 	}
 
-	coreServiceURL := strings.TrimSpace(os.Getenv("CORE_SERVICE_URL"))
-	if coreServiceURL == "" {
-		coreServiceURL = "http://localhost:8000"
+	expHours, err := loadPositiveIntEnv("JWT_EXPIRATION_HOURS", 72)
+	if err != nil {
+		return nil, err
 	}
 
-	accessTTL := auth.DefaultAccessTokenTTL
-	if ttlStr := strings.TrimSpace(os.Getenv("ACCESS_TOKEN_TTL_MINUTES")); ttlStr != "" {
-		val, err := strconv.Atoi(ttlStr)
-		if err != nil || val <= 0 {
-			return nil, fmt.Errorf("configuration format error: ACCESS_TOKEN_TTL_MINUTES %q must be a positive integer", ttlStr)
-		}
-		accessTTL = time.Duration(val) * time.Minute
+	allowedOrigins, err := loadAllowedOrigins(env)
+	if err != nil {
+		return nil, err
 	}
-
-	expHours := 72
-	if expStr := strings.TrimSpace(os.Getenv("JWT_EXPIRATION_HOURS")); expStr != "" {
-		val, err := strconv.Atoi(expStr)
-		if err != nil || val <= 0 {
-			return nil, fmt.Errorf("configuration format error: JWT_EXPIRATION_HOURS %q must be a positive integer", expStr)
-		}
-		expHours = val
-	}
-
-	corsRaw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
-	if corsRaw == "" && strings.EqualFold(env, "production") {
-		return nil, fmt.Errorf("security configuration error: CORS_ALLOWED_ORIGINS must be set in production")
-	}
-	allowedOrigins := auth.ParseCORSAllowedOrigins(corsRaw)
 
 	return &Config{
 		Port:               port,
 		Environment:        env,
 		JWTSecret:          jwtSecret,
-		AccessTokenTTL:     accessTTL,
+		AccessTokenTTL:     time.Duration(accessTTLMinutes) * time.Minute,
 		JWTExpirationHours: time.Duration(expHours) * time.Hour,
 		CoreServiceURL:     coreServiceURL,
 		AllowedOrigins:     allowedOrigins,
 	}, nil
+}
+
+func envOrDefault(key, fallback string) string {
+	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+		return val
+	}
+	return fallback
+}
+
+func loadPort(fallback string) (string, error) {
+	port := envOrDefault("PORT", fallback)
+	if _, err := strconv.Atoi(port); err != nil {
+		return "", fmt.Errorf("configuration format error: PORT %q is not a valid TCP port", port)
+	}
+	return port, nil
+}
+
+func loadEnvironment() string {
+	if env := strings.TrimSpace(os.Getenv("ENVIRONMENT")); env != "" {
+		return env
+	}
+	return envOrDefault("NODE_ENV", "development")
+}
+
+func loadJWTSecret() (string, error) {
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if jwtSecret == "" {
+		return "", fmt.Errorf("security configuration error: JWT_SECRET is required")
+	}
+	if len(jwtSecret) < 32 {
+		return "", fmt.Errorf("security configuration error: JWT_SECRET must be at least 32 characters long (got %d)", len(jwtSecret))
+	}
+	return jwtSecret, nil
+}
+
+func loadPositiveIntEnv(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	val, err := strconv.Atoi(raw)
+	if err != nil || val <= 0 {
+		return 0, fmt.Errorf("configuration format error: %s %q must be a positive integer", key, raw)
+	}
+	return val, nil
+}
+
+func loadAllowedOrigins(env string) ([]string, error) {
+	corsRaw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	if corsRaw == "" && strings.EqualFold(env, "production") {
+		return nil, fmt.Errorf("security configuration error: CORS_ALLOWED_ORIGINS must be set in production")
+	}
+	return auth.ParseCORSAllowedOrigins(corsRaw), nil
 }

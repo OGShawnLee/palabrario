@@ -47,74 +47,74 @@ func TestEffectiveServerURL(t *testing.T) {
 }
 
 func TestNewAppDefaultServerURLFallbackAndOverride(t *testing.T) {
-	isolateConfigDir := func(t *testing.T) {
-		t.Helper()
-		tmp := t.TempDir()
-		t.Setenv("APPDATA", tmp)
-		t.Setenv("XDG_CONFIG_HOME", tmp)
-		t.Setenv("HOME", tmp)
-		t.Setenv("PALABRARIO_CORE_URL", "")
-		t.Setenv("PALABRARIO_REALTIME_URL", "")
-		t.Setenv("PALABRARIO_IMAGE_URL", "")
+	tests := []struct {
+		name           string
+		envServerURL   string
+		buildDefault   string
+		wantCore       string
+		wantRealtime   string
+		wantImage      string
+	}{
+		{
+			name:         "falls back to defaultServerURL when PALABRARIO_SERVER_URL is empty",
+			envServerURL: "",
+			buildDefault: "https://palabrario.example.com",
+			wantCore:     "https://palabrario.example.com",
+			wantRealtime: "wss://palabrario.example.com",
+			wantImage:    "https://palabrario.example.com",
+		},
+		{
+			name:         "PALABRARIO_SERVER_URL overrides defaultServerURL",
+			envServerURL: "http://127.0.0.1:8080/",
+			buildDefault: "https://palabrario.example.com",
+			wantCore:     "http://127.0.0.1:8080",
+			wantRealtime: "ws://127.0.0.1:8080",
+			wantImage:    "http://127.0.0.1:8080",
+		},
+		{
+			name:         "falls back to localhost defaults when both are empty",
+			envServerURL: "",
+			buildDefault: "",
+			wantCore:     "http://localhost:8000",
+			wantRealtime: "ws://localhost:8001",
+			wantImage:    "http://localhost:8002",
+		},
 	}
 
-	t.Run("falls back to defaultServerURL when PALABRARIO_SERVER_URL is empty", func(t *testing.T) {
-		isolateConfigDir(t)
-		t.Setenv("PALABRARIO_SERVER_URL", "")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateNewAppEnv(t, tc.envServerURL, tc.buildDefault)
+			a := NewApp()
+			assertBackendURLs(t, a, tc.wantCore, tc.wantRealtime, tc.wantImage)
+		})
+	}
+}
 
-		prev := defaultServerURL
-		defaultServerURL = "https://palabrario.example.com"
-		t.Cleanup(func() { defaultServerURL = prev })
+func isolateNewAppEnv(t *testing.T, serverURL, buildDefault string) {
+	t.Helper()
+	tmp := t.TempDir()
+	t.Setenv("APPDATA", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("PALABRARIO_CORE_URL", "")
+	t.Setenv("PALABRARIO_REALTIME_URL", "")
+	t.Setenv("PALABRARIO_IMAGE_URL", "")
+	t.Setenv("PALABRARIO_SERVER_URL", serverURL)
 
-		a := NewApp()
-		if a.coreURL != "https://palabrario.example.com" {
-			t.Fatalf("coreURL = %q, want %q", a.coreURL, "https://palabrario.example.com")
-		}
-		if a.realtimeURL != "wss://palabrario.example.com" {
-			t.Fatalf("realtimeURL = %q, want %q", a.realtimeURL, "wss://palabrario.example.com")
-		}
-		if a.imageURL != "https://palabrario.example.com" {
-			t.Fatalf("imageURL = %q, want %q", a.imageURL, "https://palabrario.example.com")
-		}
-	})
+	prev := defaultServerURL
+	defaultServerURL = buildDefault
+	t.Cleanup(func() { defaultServerURL = prev })
+}
 
-	t.Run("PALABRARIO_SERVER_URL overrides defaultServerURL", func(t *testing.T) {
-		isolateConfigDir(t)
-		t.Setenv("PALABRARIO_SERVER_URL", "http://127.0.0.1:8080/")
-
-		prev := defaultServerURL
-		defaultServerURL = "https://palabrario.example.com"
-		t.Cleanup(func() { defaultServerURL = prev })
-
-		a := NewApp()
-		if a.coreURL != "http://127.0.0.1:8080" {
-			t.Fatalf("coreURL = %q, want %q", a.coreURL, "http://127.0.0.1:8080")
-		}
-		if a.realtimeURL != "ws://127.0.0.1:8080" {
-			t.Fatalf("realtimeURL = %q, want %q", a.realtimeURL, "ws://127.0.0.1:8080")
-		}
-		if a.imageURL != "http://127.0.0.1:8080" {
-			t.Fatalf("imageURL = %q, want %q", a.imageURL, "http://127.0.0.1:8080")
-		}
-	})
-
-	t.Run("falls back to localhost defaults when both are empty", func(t *testing.T) {
-		isolateConfigDir(t)
-		t.Setenv("PALABRARIO_SERVER_URL", "")
-
-		prev := defaultServerURL
-		defaultServerURL = ""
-		t.Cleanup(func() { defaultServerURL = prev })
-
-		a := NewApp()
-		if a.coreURL != "http://localhost:8000" {
-			t.Fatalf("coreURL = %q, want %q", a.coreURL, "http://localhost:8000")
-		}
-		if a.realtimeURL != "ws://localhost:8001" {
-			t.Fatalf("realtimeURL = %q, want %q", a.realtimeURL, "ws://localhost:8001")
-		}
-		if a.imageURL != "http://localhost:8002" {
-			t.Fatalf("imageURL = %q, want %q", a.imageURL, "http://localhost:8002")
-		}
-	})
+func assertBackendURLs(t *testing.T, a *App, wantCore, wantRealtime, wantImage string) {
+	t.Helper()
+	if a.coreURL != wantCore {
+		t.Fatalf("coreURL = %q, want %q", a.coreURL, wantCore)
+	}
+	if a.realtimeURL != wantRealtime {
+		t.Fatalf("realtimeURL = %q, want %q", a.realtimeURL, wantRealtime)
+	}
+	if a.imageURL != wantImage {
+		t.Fatalf("imageURL = %q, want %q", a.imageURL, wantImage)
+	}
 }

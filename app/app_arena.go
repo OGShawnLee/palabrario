@@ -105,102 +105,122 @@ func (a *App) ConnectArenaRoom(roomCode string) error {
 		return errors.New("Room code is required.")
 	}
 
-	token := a.getAccessToken()
-	if token == "" && a.getRefreshToken() != "" {
-		if _, _, err := a.refreshSessionIfStale(a.context(), ""); err != nil {
-			return err
-		}
-		token = a.getAccessToken()
-	}
-	if token == "" {
-		return errors.New("An active session is required to enter the Arena.")
+	token, err := a.ensureArenaAccessToken()
+	if err != nil {
+		return err
 	}
 
-	wsBase := a.realtimeURL
-	if strings.HasPrefix(wsBase, "http://") {
-		wsBase = "ws://" + strings.TrimPrefix(wsBase, "http://")
-	} else if strings.HasPrefix(wsBase, "https://") {
-		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
-	}
-
-	wsURL := fmt.Sprintf("%s/ws/arena/%s", wsBase, url.PathEscape(roomCode))
+	wsURL := fmt.Sprintf("%s/ws/arena/%s", toWebSocketBaseURL(a.realtimeURL), url.PathEscape(roomCode))
 
 	a.wsMu.Lock()
 	defer a.wsMu.Unlock()
 
-	if a.wsConn != nil {
-		if a.wsStop != nil {
-			close(a.wsStop)
-			a.wsStop = nil
-		}
-		_ = a.wsConn.Close()
-		a.wsConn = nil
-	}
+	a.closeActiveArenaWSLocked()
 
-	headers := http.Header{"Authorization": {"Bearer " + token}}
-	conn, resp, err := websocket.DefaultDialer.DialContext(a.context(), wsURL, headers)
-	if err != nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && a.getRefreshToken() != "" {
-		if resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-		if _, _, refreshErr := a.refreshSessionIfStale(a.context(), token); refreshErr == nil {
-			newToken := a.getAccessToken()
-			if newToken != "" {
-				headers = http.Header{"Authorization": {"Bearer " + newToken}}
-				conn, resp, err = websocket.DefaultDialer.DialContext(a.context(), wsURL, headers)
-			}
-		} else {
-			return refreshErr
-		}
-	}
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
+	conn, err := a.dialArenaWS(wsURL, token)
 	if err != nil {
-		if resp != nil {
-			switch resp.StatusCode {
-			case http.StatusUnauthorized:
-				a.clearSession()
-				a.emitAuthExpired("UNAUTHORIZED", "Your session has expired. Please sign in again.")
-			case http.StatusNotFound:
-				return errors.New("Room not found or no longer available.")
-			case http.StatusForbidden:
-				return errors.New("Origin or access rejected for this arena room.")
-			}
-		}
-		return fmt.Errorf("failed to connect to the arena room: %w", err)
+		return err
 	}
 
 	a.wsConn = conn
 	a.wsStop = make(chan struct{})
-
-	go func(ws *websocket.Conn, stop <-chan struct{}) {
-		defer func() {
-			_ = ws.Close()
-		}()
-
-		for {
-			var evt models.WSEvent
-			err := ws.ReadJSON(&evt)
-			if err != nil {
-				select {
-				case <-stop:
-					return
-				default:
-					if app := application.Get(); app != nil && app.Event != nil {
-						app.Event.Emit("arena:ws_closed", map[string]string{"error": err.Error()})
-					}
-					return
-				}
-			}
-
-			if app := application.Get(); app != nil && app.Event != nil {
-				app.Event.Emit("arena:ws_message", evt)
-			}
-		}
-	}(conn, a.wsStop)
+	go a.readArenaLoop(conn, a.wsStop)
 
 	return nil
+}
+
+func (a *App) ensureArenaAccessToken() (string, error) {
+	token := a.getAccessToken()
+	if token == "" && a.getRefreshToken() != "" {
+		if _, _, err := a.refreshSessionIfStale(a.context(), ""); err != nil {
+			return "", err
+		}
+		token = a.getAccessToken()
+	}
+	if token == "" {
+		return "", errors.New("An active session is required to enter the Arena.")
+	}
+	return token, nil
+}
+
+func (a *App) closeActiveArenaWSLocked() {
+	if a.wsStop != nil {
+		close(a.wsStop)
+		a.wsStop = nil
+	}
+	if a.wsConn != nil {
+		_ = a.wsConn.Close()
+		a.wsConn = nil
+	}
+}
+
+func (a *App) dialArenaWS(wsURL, token string) (*websocket.Conn, error) {
+	headers := http.Header{"Authorization": {"Bearer " + token}}
+	conn, resp, err := websocket.DefaultDialer.DialContext(a.context(), wsURL, headers)
+	if err != nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && a.getRefreshToken() != "" {
+		closeResponseBody(resp)
+		if _, _, refreshErr := a.refreshSessionIfStale(a.context(), token); refreshErr != nil {
+			return nil, refreshErr
+		}
+		if newToken := a.getAccessToken(); newToken != "" {
+			headers = http.Header{"Authorization": {"Bearer " + newToken}}
+			conn, resp, err = websocket.DefaultDialer.DialContext(a.context(), wsURL, headers)
+		}
+	}
+	closeResponseBody(resp)
+	if err == nil {
+		return conn, nil
+	}
+	return nil, a.mapArenaDialError(resp, err)
+}
+
+func closeResponseBody(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func (a *App) mapArenaDialError(resp *http.Response, err error) error {
+	if resp != nil {
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			a.clearSession()
+			a.emitAuthExpired("UNAUTHORIZED", "Your session has expired. Please sign in again.")
+		case http.StatusNotFound:
+			return errors.New("Room not found or no longer available.")
+		case http.StatusForbidden:
+			return errors.New("Origin or access rejected for this arena room.")
+		}
+	}
+	return fmt.Errorf("failed to connect to the arena room: %w", err)
+}
+
+func (a *App) readArenaLoop(ws *websocket.Conn, stop <-chan struct{}) {
+	defer func() {
+		_ = ws.Close()
+	}()
+
+	for {
+		var evt models.WSEvent
+		if err := ws.ReadJSON(&evt); err != nil {
+			a.handleArenaReadError(err, stop)
+			return
+		}
+		if app := application.Get(); app != nil && app.Event != nil {
+			app.Event.Emit("arena:ws_message", evt)
+		}
+	}
+}
+
+func (a *App) handleArenaReadError(err error, stop <-chan struct{}) {
+	select {
+	case <-stop:
+		return
+	default:
+		if app := application.Get(); app != nil && app.Event != nil {
+			app.Event.Emit("arena:ws_closed", map[string]string{"error": err.Error()})
+		}
+	}
 }
 
 // StartArenaMatch emits the event to start the match (Host).

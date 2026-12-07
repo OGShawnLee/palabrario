@@ -54,54 +54,13 @@ func TestConnectArenaRoom_404And403ErrorMapping(t *testing.T) {
 
 func TestConnectArenaRoom_401RefreshAndRetrySuccess(t *testing.T) {
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
-	upgrader := websocket.Upgrader{
-		CheckOrigin: func(r *http.Request) bool { return true },
-	}
-
 	var wsAttempts atomic.Int32
 	var refreshCalls atomic.Int32
 
-	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh" {
-			refreshCalls.Add(1)
-			writeJSON(t, w, http.StatusOK, models.AuthResponse{
-				Token:        "access-fresh",
-				RefreshToken: "refresh-fresh",
-				User:         testUserProfile(models.RoleLearner, "MX"),
-			})
-			return
-		}
-		t.Fatalf("unexpected core request: %s %s", r.Method, r.URL.Path)
-	}))
+	coreSrv := newArenaRefreshServer(t, &refreshCalls)
 	defer coreSrv.Close()
 
-	rtSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/ws/arena/MX8921" {
-			t.Fatalf("unexpected ws path: %s", r.URL.Path)
-		}
-		attempt := wsAttempts.Add(1)
-		authHeader := r.Header.Get("Authorization")
-		if attempt == 1 {
-			if authHeader != "Bearer access-stale" {
-				t.Fatalf("expected stale token on first attempt, got %q", authHeader)
-			}
-			writeJSON(t, w, http.StatusUnauthorized, map[string]string{"code": "INVALID_TOKEN", "error": "expired"})
-			return
-		}
-		if authHeader != "Bearer access-fresh" {
-			t.Fatalf("expected refreshed token on retry, got %q", authHeader)
-		}
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			t.Fatalf("upgrade failed: %v", err)
-		}
-		defer conn.Close()
-		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
-				return
-			}
-		}
-	}))
+	rtSrv := newArenaRetryWSServer(t, &wsAttempts)
 	defer rtSrv.Close()
 
 	app := newAppWithConfig(coreSrv.URL, rtSrv.URL, coreSrv.URL, sessionFile)
@@ -120,6 +79,59 @@ func TestConnectArenaRoom_401RefreshAndRetrySuccess(t *testing.T) {
 	}
 	if got := app.getAccessToken(); got != "access-fresh" {
 		t.Fatalf("expected updated access token, got %q", got)
+	}
+}
+
+func newArenaRefreshServer(t *testing.T, refreshCalls *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh" {
+			refreshCalls.Add(1)
+			writeJSON(t, w, http.StatusOK, models.AuthResponse{
+				Token:        "access-fresh",
+				RefreshToken: "refresh-fresh",
+				User:         testUserProfile(models.RoleLearner, "MX"),
+			})
+			return
+		}
+		t.Fatalf("unexpected core request: %s %s", r.Method, r.URL.Path)
+	}))
+}
+
+func newArenaRetryWSServer(t *testing.T, wsAttempts *atomic.Int32) *httptest.Server {
+	t.Helper()
+	upgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ws/arena/MX8921" {
+			t.Fatalf("unexpected ws path: %s", r.URL.Path)
+		}
+		if wsAttempts.Add(1) == 1 {
+			if got := r.Header.Get("Authorization"); got != "Bearer access-stale" {
+				t.Fatalf("expected stale token on first attempt, got %q", got)
+			}
+			writeJSON(t, w, http.StatusUnauthorized, map[string]string{"code": "INVALID_TOKEN", "error": "expired"})
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer access-fresh" {
+			t.Fatalf("expected refreshed token on retry, got %q", got)
+		}
+		serveWSDrainLoop(t, upgrader, w, r)
+	}))
+}
+
+func serveWSDrainLoop(t *testing.T, upgrader websocket.Upgrader, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		t.Fatalf("upgrade failed: %v", err)
+	}
+	defer conn.Close()
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
 	}
 }
 

@@ -310,9 +310,7 @@ func TestActiveRoom_Max8Participants(t *testing.T) {
 
 // 3. TestActiveRoom_ReconnectWithinWindow_And_HostSuccession
 func TestActiveRoom_ReconnectWithinWindow_And_HostSuccession(t *testing.T) {
-	jwtSecret := "test-jwt-secret-key-palabrario-minimum-32-chars"
-	tokenService := auth.NewTokenService(jwtSecret, 1*time.Hour)
-
+	tokenService := auth.NewTokenService("test-jwt-secret-key-palabrario-minimum-32-chars", 1*time.Hour)
 	mockMatchPkg := &models.MatchPackage{
 		IDMatch:      "match-succession",
 		RoomCode:     "MX7777",
@@ -333,17 +331,10 @@ func TestActiveRoom_ReconnectWithinWindow_And_HostSuccession(t *testing.T) {
 		},
 	}
 
-	mockCore := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/package") {
-			response.JSON(w, http.StatusOK, mockMatchPkg)
-			return
-		}
-		http.NotFound(w, r)
-	}))
+	mockCore := newPackageOnlyCoreServer(mockMatchPkg)
 	defer mockCore.Close()
 
-	coreClient := NewCoreClient(mockCore.URL, mockCore.Client(), tokenService)
-	hub := NewArenaHub(coreClient, tokenService)
+	hub := NewArenaHub(NewCoreClient(mockCore.URL, mockCore.Client(), tokenService), tokenService)
 	hub.ReconnectWindow = 250 * time.Millisecond
 	hub.CountdownDuration = 20 * time.Millisecond
 
@@ -351,94 +342,143 @@ func TestActiveRoom_ReconnectWithinWindow_And_HostSuccession(t *testing.T) {
 	defer server.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/arena/MX7777"
-
-	// Connect Host and confirm initial ROOM_STATE
-	tokenHost := generateTestUserToken(tokenService, "user-host", "HostUser", "MX")
-	wsHost, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + tokenHost}})
-	if err != nil {
-		t.Fatalf("error connecting host: %v", err)
-	}
+	wsHost, rHost := dialTestWSPlayer(t, wsURL, generateTestUserToken(tokenService, "user-host", "HostUser", "MX"))
 	defer wsHost.Close()
-	rHost := newWSReader(wsHost)
-	_ = readNextEvent(t, rHost, 2*time.Second)
 
-	// Connect Player 2 and confirm initial ROOM_STATE
-	tokenP2 := generateTestUserToken(tokenService, "user-p2", "Player2", "ES")
-	wsP2, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + tokenP2}})
-	if err != nil {
-		t.Fatalf("error connecting p2: %v", err)
-	}
-	rP2 := newWSReader(wsP2)
-	_ = readNextEvent(t, rP2, 2*time.Second)
+	wsP2, _ := dialTestWSPlayer(t, wsURL, generateTestUserToken(tokenService, "user-p2", "Player2", "ES"))
 
-	// Part A: Player 2 disconnects; wait deterministically on Host for IsReady=false broadcast,
-	// then reconnect immediately within the 250ms ReconnectWindow.
+	// Part A: Player 2 disconnects and reconnects within ReconnectWindow.
 	_ = wsP2.Close()
-	_ = waitForRoomStateCondition(t, rHost, func(state models.ArenaRoomState) bool {
-		for _, p := range state.Participants {
-			if p.IDUser == "user-p2" && !p.IsReady {
-				return true
-			}
-		}
-		return false
-	}, 2*time.Second)
+	waitForParticipantPredicate(t, rHost, "user-p2", func(p models.ArenaParticipant) bool { return !p.IsReady })
 
-	wsP2Reconnected, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + tokenP2}})
-	if err != nil {
-		t.Fatalf("error reconnecting p2: %v", err)
-	}
+	wsP2Reconnected, rP2Reconnected := dialTestWSPlayerWithoutInitialRead(t, wsURL, generateTestUserToken(tokenService, "user-p2", "Player2", "ES"))
 	defer wsP2Reconnected.Close()
-	rP2Reconnected := newWSReader(wsP2Reconnected)
 
-	reconnectState := waitForRoomStateCondition(t, rP2Reconnected, func(state models.ArenaRoomState) bool {
-		for _, p := range state.Participants {
-			if p.IDUser == "user-p2" && p.IsReady {
-				return true
-			}
-		}
-		return false
-	}, 2*time.Second)
-
+	reconnectState := waitForParticipantPredicate(t, rP2Reconnected, "user-p2", func(p models.ArenaParticipant) bool { return p.IsReady })
 	if len(reconnectState.Participants) < 2 {
 		t.Fatalf("expected at least 2 participants after reconnection, got %d", len(reconnectState.Participants))
 	}
 
-	// Part B: Host disconnects and ReconnectWindow (250ms) expires
+	// Part B: Host disconnects and ReconnectWindow expires -> Player 2 promoted to Host.
 	_ = wsHost.Close()
+	successionState := waitForParticipantPredicate(t, rP2Reconnected, "user-p2", func(p models.ArenaParticipant) bool { return p.IsHost })
+	if hasParticipant(successionState, "user-host") {
+		t.Fatalf("disconnected host should not remain in participants after ReconnectWindow expired")
+	}
 
-	// Wait for Player 2 to receive ROOM_STATE promotion with IsHost = true
-	successionState := waitForRoomStateCondition(t, rP2Reconnected, func(state models.ArenaRoomState) bool {
+	if err := wsP2Reconnected.WriteJSON(models.WSEvent{Type: "START_MATCH"}); err != nil {
+		t.Fatalf("error sending START_MATCH as new host: %v", err)
+	}
+	if evCountdown := waitForEventType(t, rP2Reconnected, "COUNTDOWN", 2*time.Second); evCountdown.Type != "COUNTDOWN" {
+		t.Fatalf("expected COUNTDOWN event after START_MATCH, got: %s", evCountdown.Type)
+	}
+}
+
+func newPackageOnlyCoreServer(pkg *models.MatchPackage) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/package") {
+			response.JSON(w, http.StatusOK, pkg)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+}
+
+func dialTestWSPlayer(t *testing.T, wsURL, token string) (*websocket.Conn, *wsReader) {
+	t.Helper()
+	ws, r := dialTestWSPlayerWithoutInitialRead(t, wsURL, token)
+	_ = readNextEvent(t, r, 2*time.Second)
+	return ws, r
+}
+
+func dialTestWSPlayerWithoutInitialRead(t *testing.T, wsURL, token string) (*websocket.Conn, *wsReader) {
+	t.Helper()
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + token}})
+	if err != nil {
+		t.Fatalf("error connecting ws player: %v", err)
+	}
+	return ws, newWSReader(ws)
+}
+
+func waitForParticipantPredicate(
+	t *testing.T,
+	reader *wsReader,
+	userID string,
+	pred func(models.ArenaParticipant) bool,
+) models.ArenaRoomState {
+	t.Helper()
+	return waitForRoomStateCondition(t, reader, func(state models.ArenaRoomState) bool {
 		for _, p := range state.Participants {
-			if p.IDUser == "user-p2" && p.IsHost {
+			if p.IDUser == userID && pred(p) {
 				return true
 			}
 		}
 		return false
 	}, 2*time.Second)
+}
 
-	for _, p := range successionState.Participants {
-		if p.IDUser == "user-host" {
-			t.Fatalf("disconnected host should not remain in participants after ReconnectWindow expired")
+func hasParticipant(state models.ArenaRoomState, userID string) bool {
+	for _, p := range state.Participants {
+		if p.IDUser == userID {
+			return true
 		}
 	}
-
-	// Player 2 as the new Host triggers START_MATCH
-	if err := wsP2Reconnected.WriteJSON(models.WSEvent{Type: "START_MATCH"}); err != nil {
-		t.Fatalf("error sending START_MATCH as new host: %v", err)
-	}
-
-	evCountdown := waitForEventType(t, rP2Reconnected, "COUNTDOWN", 2*time.Second)
-	if evCountdown.Type != "COUNTDOWN" {
-		t.Fatalf("expected COUNTDOWN event after START_MATCH, got: %s", evCountdown.Type)
-	}
+	return false
 }
 
 // 4. TestActiveRoom_FullMatchFlow_And_BatchFlushS2S
 func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
-	jwtSecret := "test-jwt-secret-key-palabrario-minimum-32-chars"
-	tokenService := auth.NewTokenService(jwtSecret, 1*time.Hour)
+	tokenService := auth.NewTokenService("test-jwt-secret-key-palabrario-minimum-32-chars", 1*time.Hour)
+	mockMatchPkg := sampleFullFlowMatchPackage()
 
-	mockMatchPkg := &models.MatchPackage{
+	var mu sync.Mutex
+	var capturedConsolidateReq *models.ConsolidateMatchRequest
+	var capturedS2SToken string
+
+	mockCore := newFullFlowCoreServer(tokenService, mockMatchPkg, &mu, &capturedConsolidateReq, &capturedS2SToken)
+	defer mockCore.Close()
+
+	hub := NewArenaHub(NewCoreClient(mockCore.URL, mockCore.Client(), tokenService), tokenService)
+	hub.CountdownDuration = 20 * time.Millisecond
+	hub.InterRoundPause = 30 * time.Millisecond
+	hub.ReconnectWindow = 250 * time.Millisecond
+
+	server := httptest.NewServer(newTestWSHandler(tokenService, hub))
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/arena/MX9999"
+	wsHost, rHost := dialTestWSPlayer(t, wsURL, generateTestUserToken(tokenService, "user-host", "HostPlayer", "MX"))
+	defer wsHost.Close()
+	wsP2, rP2 := dialTestWSPlayer(t, wsURL, generateTestUserToken(tokenService, "user-p2", "PlayerDos", "CO"))
+	defer wsP2.Close()
+
+	if err := wsHost.WriteJSON(models.WSEvent{Type: "START_MATCH"}); err != nil {
+		t.Fatalf("error sending START_MATCH: %v", err)
+	}
+	_ = waitForEventType(t, rHost, "COUNTDOWN", 2*time.Second)
+	_ = waitForEventType(t, rP2, "COUNTDOWN", 2*time.Second)
+
+	playVerifiedRound(t, wsHost, rHost, wsP2, rP2, 1, "Pajilla", "Vaso", true)
+	playVerifiedRound(t, wsHost, rHost, wsP2, rP2, 2, "Chaqueta", "Chaqueta", false)
+
+	podiumHost := waitForEventType(t, rHost, "PODIUM", 2*time.Second)
+	_ = waitForEventType(t, rP2, "PODIUM", 2*time.Second)
+	if podiumHost.Type != "PODIUM" {
+		t.Fatal("expected PODIUM event at end of match")
+	}
+
+	mu.Lock()
+	req, tok := capturedConsolidateReq, capturedS2SToken
+	mu.Unlock()
+	assertConsolidatedMatchPayload(t, req, tok, mockMatchPkg)
+
+	eventually(t, 2*time.Second, 10*time.Millisecond, func() bool {
+		return hub.ActiveRoomsCount() == 0
+	}, "expected 0 active rooms in RAM after PODIUM")
+}
+
+func sampleFullFlowMatchPackage() *models.MatchPackage {
+	return &models.MatchPackage{
 		IDMatch:      "match-flow-123",
 		RoomCode:     "MX9999",
 		HostUserID:   "user-host",
@@ -467,189 +507,131 @@ func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
 			},
 		},
 	}
+}
 
-	var mu sync.Mutex
-	var capturedConsolidateReq *models.ConsolidateMatchRequest
-	var capturedS2SToken string
-
-	mockCore := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newFullFlowCoreServer(
+	tokenService *auth.TokenService,
+	mockMatchPkg *models.MatchPackage,
+	mu *sync.Mutex,
+	capturedReq **models.ConsolidateMatchRequest,
+	capturedToken *string,
+) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/package") {
-			token, _, err := auth.ExtractBearerToken(r)
-			if err != nil {
-				http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
-				return
-			}
-			if _, err := tokenService.VerifyInternalToken(token); err != nil {
-				http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
+			if _, ok := verifyS2STokenHeader(w, r, tokenService); !ok {
 				return
 			}
 			response.JSON(w, http.StatusOK, mockMatchPkg)
 			return
 		}
-
 		if strings.HasSuffix(r.URL.Path, "/consolidate") {
-			token, _, err := auth.ExtractBearerToken(r)
-			if err != nil {
-				http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
-				return
-			}
-			claims, err := tokenService.VerifyInternalToken(token)
-			if err != nil {
-				http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
-				return
-			}
-			mu.Lock()
-			capturedS2SToken = token
-			if claims.ServiceName != "realtime-service" {
-				mu.Unlock()
-				http.Error(w, "Invalid service name", http.StatusBadRequest)
-				return
-			}
-			var req models.ConsolidateMatchRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				mu.Unlock()
-				http.Error(w, "Invalid body", http.StatusBadRequest)
-				return
-			}
-			capturedConsolidateReq = &req
-			mu.Unlock()
-
-			summary := models.MatchSummary{
-				IDMatch:      req.IDMatch,
-				RoomCode:     req.RoomCode,
-				IDDeck:       1,
-				DeckTitle:    "Baraja Flujo Completo",
-				Status:       models.MatchStatusFinished,
-				TotalRounds:  2,
-				RoundTimeSec: 2,
-				FinishedAt:   time.Now().UTC().Format(time.RFC3339),
-			}
-			response.JSON(w, http.StatusOK, summary)
+			handleMockConsolidate(w, r, tokenService, mu, capturedReq, capturedToken)
 			return
 		}
-
 		http.NotFound(w, r)
 	}))
-	defer mockCore.Close()
+}
 
-	coreClient := NewCoreClient(mockCore.URL, mockCore.Client(), tokenService)
-	hub := NewArenaHub(coreClient, tokenService)
-	hub.CountdownDuration = 20 * time.Millisecond
-	hub.InterRoundPause = 30 * time.Millisecond
-	hub.ReconnectWindow = 250 * time.Millisecond
-
-	server := httptest.NewServer(newTestWSHandler(tokenService, hub))
-	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/arena/MX9999"
-
-	tokenHost := generateTestUserToken(tokenService, "user-host", "HostPlayer", "MX")
-	wsHost, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + tokenHost}})
+func verifyS2STokenHeader(w http.ResponseWriter, r *http.Request, tokenService *auth.TokenService) (string, bool) {
+	token, _, err := auth.ExtractBearerToken(r)
 	if err != nil {
-		t.Fatalf("error connecting host: %v", err)
+		http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
+		return "", false
 	}
-	defer wsHost.Close()
-	rHost := newWSReader(wsHost)
-	_ = readNextEvent(t, rHost, 2*time.Second)
-
-	tokenP2 := generateTestUserToken(tokenService, "user-p2", "PlayerDos", "CO")
-	wsP2, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + tokenP2}})
+	claims, err := tokenService.VerifyInternalToken(token)
 	if err != nil {
-		t.Fatalf("error connecting p2: %v", err)
+		http.Error(w, "Unauthorized S2S", http.StatusUnauthorized)
+		return "", false
 	}
-	defer wsP2.Close()
-	rP2 := newWSReader(wsP2)
-	_ = readNextEvent(t, rP2, 2*time.Second)
+	return claims.ServiceName, true
+}
 
-	// Host starts match
-	if err := wsHost.WriteJSON(models.WSEvent{Type: "START_MATCH"}); err != nil {
-		t.Fatalf("error sending START_MATCH: %v", err)
+func handleMockConsolidate(
+	w http.ResponseWriter,
+	r *http.Request,
+	tokenService *auth.TokenService,
+	mu *sync.Mutex,
+	capturedReq **models.ConsolidateMatchRequest,
+	capturedToken *string,
+) {
+	token, _, _ := auth.ExtractBearerToken(r)
+	serviceName, ok := verifyS2STokenHeader(w, r, tokenService)
+	if !ok {
+		return
 	}
-
-	// Both receive COUNTDOWN
-	_ = waitForEventType(t, rHost, "COUNTDOWN", 2*time.Second)
-	_ = waitForEventType(t, rP2, "COUNTDOWN", 2*time.Second)
-
-	// Round 1: both receive QUESTION
-	q1Host := waitForEventType(t, rHost, "QUESTION", 2*time.Second)
-	_ = waitForEventType(t, rP2, "QUESTION", 2*time.Second)
-
-	// QUESTION must never leak correct_option
-	q1Bytes, _ := json.Marshal(q1Host.Payload)
-	if strings.Contains(string(q1Bytes), "correct_option") {
-		t.Fatalf("QUESTION event must not contain correct_option: %s", string(q1Bytes))
+	if serviceName != "realtime-service" {
+		http.Error(w, "Invalid service name", http.StatusBadRequest)
+		return
 	}
-
-	// Submit Round 1 answers
-	if err := wsHost.WriteJSON(models.WSEvent{
-		Type: "SUBMIT_ANSWER",
-		Payload: models.SubmitAnswerPayload{
-			RoundNumber:    1,
-			SelectedOption: "Pajilla",
-		},
-	}); err != nil {
-		t.Fatalf("host submit round 1 failed: %v", err)
-	}
-	if err := wsP2.WriteJSON(models.WSEvent{
-		Type: "SUBMIT_ANSWER",
-		Payload: models.SubmitAnswerPayload{
-			RoundNumber:    1,
-			SelectedOption: "Vaso",
-		},
-	}); err != nil {
-		t.Fatalf("p2 submit round 1 failed: %v", err)
+	var req models.ConsolidateMatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
 	}
 
-	// Round 1: both receive ROUND_RESULT
-	rr1Host := waitForEventType(t, rHost, "ROUND_RESULT", 2*time.Second)
-	_ = waitForEventType(t, rP2, "ROUND_RESULT", 2*time.Second)
-	rr1Bytes, _ := json.Marshal(rr1Host.Payload)
-	if !strings.Contains(string(rr1Bytes), "Pajilla") {
-		t.Fatalf("ROUND_RESULT must include correct option: %s", string(rr1Bytes))
-	}
-
-	// Round 2: both receive QUESTION
-	_ = waitForEventType(t, rHost, "QUESTION", 2*time.Second)
-	_ = waitForEventType(t, rP2, "QUESTION", 2*time.Second)
-
-	// Submit Round 2 answers
-	if err := wsHost.WriteJSON(models.WSEvent{
-		Type: "SUBMIT_ANSWER",
-		Payload: models.SubmitAnswerPayload{
-			RoundNumber:    2,
-			SelectedOption: "Chaqueta",
-		},
-	}); err != nil {
-		t.Fatalf("host submit round 2 failed: %v", err)
-	}
-	if err := wsP2.WriteJSON(models.WSEvent{
-		Type: "SUBMIT_ANSWER",
-		Payload: models.SubmitAnswerPayload{
-			RoundNumber:    2,
-			SelectedOption: "Chaqueta",
-		},
-	}); err != nil {
-		t.Fatalf("p2 submit round 2 failed: %v", err)
-	}
-
-	// Round 2: both receive ROUND_RESULT
-	_ = waitForEventType(t, rHost, "ROUND_RESULT", 2*time.Second)
-	_ = waitForEventType(t, rP2, "ROUND_RESULT", 2*time.Second)
-
-	// After InterRoundPause, both receive PODIUM
-	podiumHost := waitForEventType(t, rHost, "PODIUM", 2*time.Second)
-	_ = waitForEventType(t, rP2, "PODIUM", 2*time.Second)
-
-	if podiumHost.Type != "PODIUM" {
-		t.Fatal("expected PODIUM event at end of match")
-	}
-
-	// Verify captured S2S consolidation payload
 	mu.Lock()
-	req := capturedConsolidateReq
-	tok := capturedS2SToken
+	*capturedToken = token
+	*capturedReq = &req
 	mu.Unlock()
 
+	response.JSON(w, http.StatusOK, models.MatchSummary{
+		IDMatch:      req.IDMatch,
+		RoomCode:     req.RoomCode,
+		IDDeck:       1,
+		DeckTitle:    "Baraja Flujo Completo",
+		Status:       models.MatchStatusFinished,
+		TotalRounds:  2,
+		RoundTimeSec: 2,
+		FinishedAt:   time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func playVerifiedRound(
+	t *testing.T,
+	wsHost *websocket.Conn, rHost *wsReader,
+	wsP2 *websocket.Conn, rP2 *wsReader,
+	round int,
+	hostAnswer, p2Answer string,
+	checkLeakAndResult bool,
+) {
+	t.Helper()
+	qHost := waitForEventType(t, rHost, "QUESTION", 2*time.Second)
+	_ = waitForEventType(t, rP2, "QUESTION", 2*time.Second)
+	if checkLeakAndResult {
+		qBytes, _ := json.Marshal(qHost.Payload)
+		if strings.Contains(string(qBytes), "correct_option") {
+			t.Fatalf("QUESTION event must not contain correct_option: %s", string(qBytes))
+		}
+	}
+
+	submitTestAnswer(t, wsHost, "host", round, hostAnswer)
+	submitTestAnswer(t, wsP2, "p2", round, p2Answer)
+
+	rrHost := waitForEventType(t, rHost, "ROUND_RESULT", 2*time.Second)
+	_ = waitForEventType(t, rP2, "ROUND_RESULT", 2*time.Second)
+	if checkLeakAndResult {
+		rrBytes, _ := json.Marshal(rrHost.Payload)
+		if !strings.Contains(string(rrBytes), hostAnswer) {
+			t.Fatalf("ROUND_RESULT must include correct option: %s", string(rrBytes))
+		}
+	}
+}
+
+func submitTestAnswer(t *testing.T, ws *websocket.Conn, label string, round int, option string) {
+	t.Helper()
+	if err := ws.WriteJSON(models.WSEvent{
+		Type: "SUBMIT_ANSWER",
+		Payload: models.SubmitAnswerPayload{
+			RoundNumber:    round,
+			SelectedOption: option,
+		},
+	}); err != nil {
+		t.Fatalf("%s submit round %d failed: %v", label, round, err)
+	}
+}
+
+func assertConsolidatedMatchPayload(t *testing.T, req *models.ConsolidateMatchRequest, tok string, pkg *models.MatchPackage) {
+	t.Helper()
 	if req == nil {
 		t.Fatal("consolidation request was not received by mock core-service")
 	}
@@ -663,22 +645,30 @@ func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
 		t.Fatalf("expected 2 participants in consolidation, got %d", len(req.Participants))
 	}
 
-	var hostPart, p2Part *models.ParticipantFinalResult
-	for i := range req.Participants {
-		if req.Participants[i].IDUser == "user-host" {
-			hostPart = &req.Participants[i]
-		} else if req.Participants[i].IDUser == "user-p2" {
-			p2Part = &req.Participants[i]
-		}
-	}
+	hostPart := findConsolidatedParticipant(req.Participants, "user-host")
+	p2Part := findConsolidatedParticipant(req.Participants, "user-p2")
 	if hostPart == nil || p2Part == nil {
 		t.Fatal("participants missing from consolidation payload")
 	}
 
-	maxMatchMs := mockMatchPkg.TotalRounds * mockMatchPkg.RoundTimeSec * 1000
-	maxRoundMs := mockMatchPkg.RoundTimeSec * 1000
+	assertHostConsolidatedResult(t, hostPart, pkg)
+	assertP2ConsolidatedResult(t, p2Part)
+}
 
-	// Host answered 2/2 correctly within round window
+func findConsolidatedParticipant(participants []models.ParticipantFinalResult, userID string) *models.ParticipantFinalResult {
+	for i := range participants {
+		if participants[i].IDUser == userID {
+			return &participants[i]
+		}
+	}
+	return nil
+}
+
+func assertHostConsolidatedResult(t *testing.T, hostPart *models.ParticipantFinalResult, pkg *models.MatchPackage) {
+	t.Helper()
+	maxMatchMs := pkg.TotalRounds * pkg.RoundTimeSec * 1000
+	maxRoundMs := pkg.RoundTimeSec * 1000
+
 	if len(hostPart.CorrectSenseIDs) != 2 || len(hostPart.WrongSenseIDs) != 0 {
 		t.Errorf("host expected 2 correct and 0 wrong, got correct=%v wrong=%v", hostPart.CorrectSenseIDs, hostPart.WrongSenseIDs)
 	}
@@ -702,8 +692,10 @@ func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
 	if hostPart.FinalRank != 1 {
 		t.Errorf("host expected FinalRank 1, got %d", hostPart.FinalRank)
 	}
+}
 
-	// Player 2 answered 1/2 correctly
+func assertP2ConsolidatedResult(t *testing.T, p2Part *models.ParticipantFinalResult) {
+	t.Helper()
 	if len(p2Part.CorrectSenseIDs) != 1 || len(p2Part.WrongSenseIDs) != 1 {
 		t.Errorf("p2 expected 1 correct and 1 wrong, got correct=%v wrong=%v", p2Part.CorrectSenseIDs, p2Part.WrongSenseIDs)
 	}
@@ -716,9 +708,4 @@ func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
 	if p2Part.FinalRank != 2 {
 		t.Errorf("p2 expected FinalRank 2, got %d", p2Part.FinalRank)
 	}
-
-	// Room must be removed from ArenaHub shortly after PODIUM broadcast
-	eventually(t, 2*time.Second, 10*time.Millisecond, func() bool {
-		return hub.ActiveRoomsCount() == 0
-	}, "expected 0 active rooms in RAM after PODIUM")
 }

@@ -14,6 +14,16 @@ import (
 	"palabrario/pkg/response"
 )
 
+const (
+	errTooLargeSubstr  = "too large"
+	errFileTooLargeMsg = "el archivo supera el tamaño máximo permitido"
+)
+
+func isTooLargeError(err error) bool {
+	var maxBytesErr *http.MaxBytesError
+	return errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), errTooLargeSubstr)
+}
+
 // ImageHandler encapsula la lógica HTTP para la carga y gestión de imágenes.
 type ImageHandler struct {
 	processor     processor.ImageProcessor
@@ -46,9 +56,8 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 
 	if err := r.ParseMultipartForm(maxBytes); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), "too large") {
-			response.Error(w, http.StatusRequestEntityTooLarge, "el archivo supera el tamaño máximo permitido")
+		if isTooLargeError(err) {
+			response.Error(w, http.StatusRequestEntityTooLarge, errFileTooLargeMsg)
 			return
 		}
 		response.Error(w, http.StatusBadRequest, "error al procesar formulario multipart: "+err.Error())
@@ -65,9 +74,8 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), "too large") {
-			response.Error(w, http.StatusRequestEntityTooLarge, "el archivo supera el tamaño máximo permitido")
+		if isTooLargeError(err) {
+			response.Error(w, http.StatusRequestEntityTooLarge, errFileTooLargeMsg)
 			return
 		}
 		response.Error(w, http.StatusBadRequest, "campo 'file' no encontrado o inválido: "+err.Error())
@@ -76,15 +84,14 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	if header.Size > maxBytes {
-		response.Error(w, http.StatusRequestEntityTooLarge, "el archivo supera el tamaño máximo permitido")
+		response.Error(w, http.StatusRequestEntityTooLarge, errFileTooLargeMsg)
 		return
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), "too large") {
-			response.Error(w, http.StatusRequestEntityTooLarge, "el archivo supera el tamaño máximo permitido")
+		if isTooLargeError(err) {
+			response.Error(w, http.StatusRequestEntityTooLarge, errFileTooLargeMsg)
 			return
 		}
 		response.Error(w, http.StatusBadRequest, "error al leer los bytes del archivo: "+err.Error())
@@ -92,7 +99,7 @@ func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if int64(len(data)) > maxBytes {
-		response.Error(w, http.StatusRequestEntityTooLarge, "el archivo supera el tamaño máximo permitido")
+		response.Error(w, http.StatusRequestEntityTooLarge, errFileTooLargeMsg)
 		return
 	}
 	if len(data) == 0 {

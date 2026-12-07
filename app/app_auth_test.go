@@ -242,98 +242,122 @@ func TestSingleFlightAutoRefreshAcrossConcurrentRequestsAndUploadImage(t *testin
 	var protectedHits atomic.Int32
 	var uploadHits atomic.Int32
 
-	// Coordinate 4 concurrent calls so all hit the first 401 before refresh completes.
 	const workers = 4
 	var staleGate sync.WaitGroup
 	staleGate.Add(workers)
-	var gateOnce sync.Once
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
-			n := refreshCalls.Add(1)
-			var req models.RefreshTokenRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode refresh: %v", err)
-			}
-			if req.RefreshToken != "refresh-old" || n > 1 {
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "TOKEN_REVOKED",
-					"error": "Refresh token has already been revoked.",
-				})
-				return
-			}
-			writeJSON(t, w, http.StatusOK, models.AuthResponse{
-				Token:        "access-fresh",
-				RefreshToken: "refresh-new",
-				User:         testUserProfile(models.RoleLearner, "MX"),
-			})
-
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/regions":
-			protectedHits.Add(1)
-			authHeader := r.Header.Get("Authorization")
-			if authHeader == "Bearer access-expired" {
-				staleGate.Done()
-				staleGate.Wait()
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "TOKEN_EXPIRED",
-					"error": "Access token has expired.",
-				})
-				return
-			}
-			if authHeader != "Bearer access-fresh" {
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "INVALID_TOKEN",
-					"error": "Unexpected token: " + authHeader,
-				})
-				return
-			}
-			writeJSON(t, w, http.StatusOK, []models.Region{{Code: "MX", Name: "México"}})
-
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/images/upload":
-			uploadHits.Add(1)
-			authHeader := r.Header.Get("Authorization")
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				t.Fatalf("parse multipart upload: %v", err)
-			}
-			file, _, err := r.FormFile("file")
-			if err != nil {
-				t.Fatalf("missing uploaded file: %v", err)
-			}
-			content, _ := io.ReadAll(file)
-			_ = file.Close()
-			if string(content) != "webp-payload" {
-				t.Fatalf("expected multipart file payload preserved on retry, got %q", string(content))
-			}
-
-			if authHeader == "Bearer access-expired" {
-				staleGate.Done()
-				staleGate.Wait()
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "TOKEN_EXPIRED",
-					"error": "Access token has expired.",
-				})
-				return
-			}
-			if authHeader != "Bearer access-fresh" {
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "INVALID_TOKEN",
-					"error": "Unexpected token in upload: " + authHeader,
-				})
-				return
-			}
-			writeJSON(t, w, http.StatusCreated, models.ImageUploadResponse{URL: "/uploads/avatar/a.webp"})
-
-		default:
-			gateOnce.Do(func() {})
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
+	srv := newSingleFlightTestServer(t, &staleGate, &refreshCalls, &protectedHits, &uploadHits)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
 	app.setTokens("access-expired", "refresh-old")
 
+	runConcurrentRefreshWorkers(t, app, workers)
+
+	if refreshCalls.Load() != 1 {
+		t.Fatalf("expected single-flight refresh to run exactly once, got %d", refreshCalls.Load())
+	}
+	if protectedHits.Load() != 6 {
+		t.Fatalf("expected 3 ListRegions calls x 2 attempts = 6 hits, got %d", protectedHits.Load())
+	}
+	if uploadHits.Load() != 2 {
+		t.Fatalf("expected 1 UploadImage x 2 attempts = 2 hits, got %d", uploadHits.Load())
+	}
+	if app.getAccessToken() != "access-fresh" || app.getRefreshToken() != "refresh-new" {
+		t.Fatalf("expected rotated tokens saved, got access=%q refresh=%q", app.getAccessToken(), app.getRefreshToken())
+	}
+}
+
+func newSingleFlightTestServer(
+	t *testing.T,
+	staleGate *sync.WaitGroup,
+	refreshCalls, protectedHits, uploadHits *atomic.Int32,
+) *httptest.Server {
+	t.Helper()
+	var gateOnce sync.Once
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
+			handleSingleFlightRefresh(t, w, r, refreshCalls)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/regions":
+			protectedHits.Add(1)
+			handleSingleFlightProtected(t, w, r, staleGate, func() {
+				writeJSON(t, w, http.StatusOK, []models.Region{{Code: "MX", Name: "México"}})
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/images/upload":
+			uploadHits.Add(1)
+			assertUploadedWebpPayload(t, r)
+			handleSingleFlightProtected(t, w, r, staleGate, func() {
+				writeJSON(t, w, http.StatusCreated, models.ImageUploadResponse{URL: "/uploads/avatar/a.webp"})
+			})
+		default:
+			gateOnce.Do(func() {})
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+}
+
+func handleSingleFlightRefresh(t *testing.T, w http.ResponseWriter, r *http.Request, refreshCalls *atomic.Int32) {
+	t.Helper()
+	n := refreshCalls.Add(1)
+	var req models.RefreshTokenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Fatalf("decode refresh: %v", err)
+	}
+	if req.RefreshToken != "refresh-old" || n > 1 {
+		writeJSON(t, w, http.StatusUnauthorized, map[string]string{
+			"code":  "TOKEN_REVOKED",
+			"error": "Refresh token has already been revoked.",
+		})
+		return
+	}
+	writeJSON(t, w, http.StatusOK, models.AuthResponse{
+		Token:        "access-fresh",
+		RefreshToken: "refresh-new",
+		User:         testUserProfile(models.RoleLearner, "MX"),
+	})
+}
+
+func handleSingleFlightProtected(t *testing.T, w http.ResponseWriter, r *http.Request, staleGate *sync.WaitGroup, onFresh func()) {
+	t.Helper()
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "Bearer access-expired" {
+		staleGate.Done()
+		staleGate.Wait()
+		writeJSON(t, w, http.StatusUnauthorized, map[string]string{
+			"code":  "TOKEN_EXPIRED",
+			"error": "Access token has expired.",
+		})
+		return
+	}
+	if authHeader != "Bearer access-fresh" {
+		writeJSON(t, w, http.StatusUnauthorized, map[string]string{
+			"code":  "INVALID_TOKEN",
+			"error": "Unexpected token: " + authHeader,
+		})
+		return
+	}
+	onFresh()
+}
+
+func assertUploadedWebpPayload(t *testing.T, r *http.Request) {
+	t.Helper()
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		t.Fatalf("parse multipart upload: %v", err)
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		t.Fatalf("missing uploaded file: %v", err)
+	}
+	content, _ := io.ReadAll(file)
+	_ = file.Close()
+	if string(content) != "webp-payload" {
+		t.Fatalf("expected multipart file payload preserved on retry, got %q", string(content))
+	}
+}
+
+func runConcurrentRefreshWorkers(t *testing.T, app *App, workers int) {
+	t.Helper()
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
 	for i := 0; i < workers-1; i++ {
@@ -368,19 +392,6 @@ func TestSingleFlightAutoRefreshAcrossConcurrentRequestsAndUploadImage(t *testin
 	for err := range errs {
 		t.Fatalf("concurrent request failed: %v", err)
 	}
-
-	if refreshCalls.Load() != 1 {
-		t.Fatalf("expected single-flight refresh to run exactly once, got %d", refreshCalls.Load())
-	}
-	if protectedHits.Load() != 6 {
-		t.Fatalf("expected 3 ListRegions calls x 2 attempts = 6 hits, got %d", protectedHits.Load())
-	}
-	if uploadHits.Load() != 2 {
-		t.Fatalf("expected 1 UploadImage x 2 attempts = 2 hits, got %d", uploadHits.Load())
-	}
-	if app.getAccessToken() != "access-fresh" || app.getRefreshToken() != "refresh-new" {
-		t.Fatalf("expected rotated tokens saved, got access=%q refresh=%q", app.getAccessToken(), app.getRefreshToken())
-	}
 }
 
 func TestSuspendedAccountAndFailedRefreshEvictSession(t *testing.T) {
@@ -401,93 +412,60 @@ func TestSuspendedAccountAndFailedRefreshEvictSession(t *testing.T) {
 			CurrentPassword: "password123",
 			NewPassword:     "newpassword123",
 		})
-		var apiErr *APIError
-		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden || apiErr.Code != "ACCOUNT_SUSPENDED" {
-			t.Fatalf("expected 403 ACCOUNT_SUSPENDED APIError, got %T %v", err, err)
-		}
-		if app.getAccessToken() != "" || app.getRefreshToken() != "" {
-			t.Fatalf("expected tokens cleared on suspension")
-		}
-		if _, statErr := os.Stat(sessionFile); !errors.Is(statErr, os.ErrNotExist) {
-			t.Fatalf("expected session.json deleted on suspension, err=%v", statErr)
-		}
+		assertEvictedSessionError(t, app, sessionFile, err, http.StatusForbidden, "ACCOUNT_SUSPENDED")
 	})
 
 	t.Run("Failed 401 refresh clears RAM and deletes session.json", func(t *testing.T) {
 		sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/api/v1/regions":
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "TOKEN_EXPIRED",
-					"error": "Access token has expired.",
-				})
-			case "/api/v1/auth/refresh":
-				writeJSON(t, w, http.StatusUnauthorized, map[string]string{
-					"code":  "TOKEN_REVOKED",
-					"error": "Refresh token has already been revoked.",
-				})
-			default:
-				t.Fatalf("unexpected path: %s", r.URL.Path)
-			}
-		}))
+		srv := newFailedRefreshTestServer(t)
 		defer srv.Close()
 
 		app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
 		app.setTokens("access-1", "refresh-revoked")
 
 		_, err := app.ListRegions()
-		var apiErr *APIError
-		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized || apiErr.Code != "TOKEN_REVOKED" {
-			t.Fatalf("expected 401 TOKEN_REVOKED APIError, got %T %v", err, err)
-		}
-		if app.getAccessToken() != "" || app.getRefreshToken() != "" {
-			t.Fatalf("expected tokens cleared after failed refresh")
-		}
-		if _, statErr := os.Stat(sessionFile); !errors.Is(statErr, os.ErrNotExist) {
-			t.Fatalf("expected session.json deleted after failed refresh, err=%v", statErr)
-		}
+		assertEvictedSessionError(t, app, sessionFile, err, http.StatusUnauthorized, "TOKEN_REVOKED")
 	})
+}
+
+func newFailedRefreshTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/regions":
+			writeJSON(t, w, http.StatusUnauthorized, map[string]string{
+				"code":  "TOKEN_EXPIRED",
+				"error": "Access token has expired.",
+			})
+		case "/api/v1/auth/refresh":
+			writeJSON(t, w, http.StatusUnauthorized, map[string]string{
+				"code":  "TOKEN_REVOKED",
+				"error": "Refresh token has already been revoked.",
+			})
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+}
+
+func assertEvictedSessionError(t *testing.T, app *App, sessionFile string, err error, wantStatus int, wantCode string) {
+	t.Helper()
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != wantStatus || apiErr.Code != wantCode {
+		t.Fatalf("expected %d %s APIError, got %T %v", wantStatus, wantCode, err, err)
+	}
+	if app.getAccessToken() != "" || app.getRefreshToken() != "" {
+		t.Fatalf("expected tokens cleared")
+	}
+	if _, statErr := os.Stat(sessionFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected session.json deleted, err=%v", statErr)
+	}
 }
 
 func TestUpdateProfileAndRedeemTicketRotateAccessToken(t *testing.T) {
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
 
-	var refreshCount atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/users/me":
-			if r.Header.Get("Authorization") != "Bearer access-1" {
-				t.Fatalf("expected access-1 on UpdateProfile, got %q", r.Header.Get("Authorization"))
-			}
-			writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleLearner, "CO"))
-
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/tickets/redeem":
-			if r.Header.Get("Authorization") != "Bearer access-2" {
-				t.Fatalf("expected rotated access-2 on RedeemInvitationTicket, got %q", r.Header.Get("Authorization"))
-			}
-			writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleEditor, "CO"))
-
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
-			n := refreshCount.Add(1)
-			if n == 1 {
-				writeJSON(t, w, http.StatusOK, models.AuthResponse{
-					Token:        "access-2",
-					RefreshToken: "refresh-2",
-					User:         testUserProfile(models.RoleLearner, "CO"),
-				})
-				return
-			}
-			writeJSON(t, w, http.StatusOK, models.AuthResponse{
-				Token:        "access-3",
-				RefreshToken: "refresh-3",
-				User:         testUserProfile(models.RoleEditor, "CO"),
-			})
-
-		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
+	srv := newProfileAndTicketRotationServer(t)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
@@ -516,46 +494,57 @@ func TestUpdateProfileAndRedeemTicketRotateAccessToken(t *testing.T) {
 	}
 }
 
+func newProfileAndTicketRotationServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	var refreshCount atomic.Int32
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/users/me":
+			if r.Header.Get("Authorization") != "Bearer access-1" {
+				t.Fatalf("expected access-1 on UpdateProfile, got %q", r.Header.Get("Authorization"))
+			}
+			writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleLearner, "CO"))
+
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/tickets/redeem":
+			if r.Header.Get("Authorization") != "Bearer access-2" {
+				t.Fatalf("expected rotated access-2 on RedeemInvitationTicket, got %q", r.Header.Get("Authorization"))
+			}
+			writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleEditor, "CO"))
+
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
+			writeRotationAuthResponse(t, w, refreshCount.Add(1))
+
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+}
+
+func writeRotationAuthResponse(t *testing.T, w http.ResponseWriter, attempt int32) {
+	t.Helper()
+	if attempt == 1 {
+		writeJSON(t, w, http.StatusOK, models.AuthResponse{
+			Token:        "access-2",
+			RefreshToken: "refresh-2",
+			User:         testUserProfile(models.RoleLearner, "CO"),
+		})
+		return
+	}
+	writeJSON(t, w, http.StatusOK, models.AuthResponse{
+		Token:        "access-3",
+		RefreshToken: "refresh-3",
+		User:         testUserProfile(models.RoleEditor, "CO"),
+	})
+}
+
 func TestConnectArenaRoomUsesAuthorizationBearerHeader(t *testing.T) {
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
-
-	upgrader := websocket.Upgrader{
-		CheckOrigin: func(r *http.Request) bool { return true },
-	}
 
 	var gotAuth atomic.Value
 	var gotQueryToken atomic.Value
 	var gotPath atomic.Value
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh" {
-			writeJSON(t, w, http.StatusOK, models.AuthResponse{
-				Token:        "ws-access-token",
-				RefreshToken: "ws-refresh-rotated",
-				User:         testUserProfile(models.RoleLearner, "MX"),
-			})
-			return
-		}
-
-		if strings.HasPrefix(r.URL.Path, "/ws/arena/") {
-			gotAuth.Store(r.Header.Get("Authorization"))
-			gotQueryToken.Store(r.URL.Query().Get("token"))
-			gotPath.Store(r.URL.Path)
-
-			conn, err := upgrader.Upgrade(w, r, nil)
-			if err != nil {
-				t.Fatalf("ws upgrade failed: %v", err)
-			}
-			defer conn.Close()
-			for {
-				if _, _, err := conn.ReadMessage(); err != nil {
-					return
-				}
-			}
-		}
-
-		t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-	}))
+	srv := newArenaBearerAuthServer(t, &gotAuth, &gotQueryToken, &gotPath)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
@@ -577,6 +566,31 @@ func TestConnectArenaRoomUsesAuthorizationBearerHeader(t *testing.T) {
 	if p, _ := gotPath.Load().(string); p != "/ws/arena/ROOM42" {
 		t.Fatalf("expected /ws/arena/ROOM42, got %q", p)
 	}
+}
+
+func newArenaBearerAuthServer(t *testing.T, gotAuth, gotQueryToken, gotPath *atomic.Value) *httptest.Server {
+	t.Helper()
+	upgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh" {
+			writeJSON(t, w, http.StatusOK, models.AuthResponse{
+				Token:        "ws-access-token",
+				RefreshToken: "ws-refresh-rotated",
+				User:         testUserProfile(models.RoleLearner, "MX"),
+			})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/ws/arena/") {
+			gotAuth.Store(r.Header.Get("Authorization"))
+			gotQueryToken.Store(r.URL.Query().Get("token"))
+			gotPath.Store(r.URL.Path)
+			serveWSDrainLoop(t, upgrader, w, r)
+			return
+		}
+		t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+	}))
 }
 
 func TestFindMatchRoomUsesAPIErrorNotFoundAndNetworkErrorSanitized(t *testing.T) {

@@ -8,6 +8,12 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	wordsPathPrefix          = "/api/v1/words/"
+	sensesPathPrefix         = "/api/v1/senses/"
+	curationSensesPathPrefix = "/api/v1/curation/senses/"
+)
+
 // =============================================================================
 // MÓDULO 4: Diccionario, Regiones Dialectales y Conceptos Semánticos (CU05, CU06)
 // =============================================================================
@@ -38,7 +44,7 @@ func (a *App) GetWordOfTheDay(dialect string) (*models.WordDetail, error) {
 }
 
 // SearchWords ejecuta búsqueda difusa FTS de palabras.
-func (a *App) SearchWords(q string, dialect string, limit int) ([]models.WordSearchResult, error) {
+func (a *App) SearchWords(q, dialect string, limit int) ([]models.WordSearchResult, error) {
 	params := url.Values{}
 	params.Set("q", q)
 	if dialect != "" {
@@ -104,7 +110,7 @@ func (a *App) GetWordDetail(id int) (*models.WordDetail, error) {
 // GetWordByID obtiene una palabra por su ID numérico.
 func (a *App) GetWordByID(id int) (*models.WordDetail, error) {
 	var detail models.WordDetail
-	targetURL := a.coreURL + "/api/v1/words/" + strconv.Itoa(id)
+	targetURL := a.coreURL + wordsPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodGet, targetURL, nil, &detail); err != nil {
 		return nil, err
 	}
@@ -133,7 +139,7 @@ func (a *App) UpdateWordProposal(id int, req models.UpdateWordRequest) (*models.
 // UpdateWord actualiza metadatos de lema existente.
 func (a *App) UpdateWord(id int, req models.UpdateWordRequest) (*models.WordDetail, error) {
 	var detail models.WordDetail
-	targetURL := a.coreURL + "/api/v1/words/" + strconv.Itoa(id)
+	targetURL := a.coreURL + wordsPathPrefix + strconv.Itoa(id)
 	if err := a.doRequest(a.context(), http.MethodPut, targetURL, req, &detail); err != nil {
 		return nil, err
 	}
@@ -148,7 +154,7 @@ func (a *App) CreateSenseProposal(wordId int, req models.CreateSenseRequest) (*m
 // CreateSense registra una nueva acepción.
 func (a *App) CreateSense(wordId int, req models.CreateSenseRequest) (*models.SenseDetail, error) {
 	var sense models.SenseDetail
-	targetURL := a.coreURL + "/api/v1/words/" + strconv.Itoa(wordId) + "/senses"
+	targetURL := a.coreURL + wordsPathPrefix + strconv.Itoa(wordId) + "/senses"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, req, &sense); err != nil {
 		return nil, err
 	}
@@ -163,7 +169,7 @@ func (a *App) UpdateSenseProposal(senseId int, req models.UpdateSenseRequest) (*
 // UpdateSense actualiza la información de una acepción.
 func (a *App) UpdateSense(senseId int, req models.UpdateSenseRequest) (*models.SenseDetail, error) {
 	var sense models.SenseDetail
-	targetURL := a.coreURL + "/api/v1/senses/" + strconv.Itoa(senseId)
+	targetURL := a.coreURL + sensesPathPrefix + strconv.Itoa(senseId)
 	if err := a.doRequest(a.context(), http.MethodPut, targetURL, req, &sense); err != nil {
 		return nil, err
 	}
@@ -172,7 +178,7 @@ func (a *App) UpdateSense(senseId int, req models.UpdateSenseRequest) (*models.S
 
 // DeleteSense elimina una acepción si se cuenta con privilegios editoriales.
 func (a *App) DeleteSense(senseId int) error {
-	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+"/api/v1/senses/"+strconv.Itoa(senseId), nil, nil)
+	return a.doRequest(a.context(), http.MethodDelete, a.coreURL+sensesPathPrefix+strconv.Itoa(senseId), nil, nil)
 }
 
 // AddSenseExample añade un ejemplo de uso a una acepción.
@@ -183,7 +189,7 @@ func (a *App) AddSenseExample(senseId int, req models.CreateExampleInput) (*mode
 // CreateExample registra un ejemplo en una acepción.
 func (a *App) CreateExample(senseId int, req models.CreateExampleInput) (*models.Example, error) {
 	var ex models.Example
-	targetURL := a.coreURL + "/api/v1/senses/" + strconv.Itoa(senseId) + "/examples"
+	targetURL := a.coreURL + sensesPathPrefix + strconv.Itoa(senseId) + "/examples"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, req, &ex); err != nil {
 		return nil, err
 	}
@@ -241,14 +247,14 @@ func (a *App) CreateConcept(req models.CreateConceptRequest) (*models.SemanticCo
 }
 
 // LinkSenseToConcept vincula un sentido a un concepto (heteronimia).
-func (a *App) LinkSenseToConcept(senseId int, conceptId int) error {
-	targetURL := a.coreURL + "/api/v1/senses/" + strconv.Itoa(senseId) + "/concepts/" + strconv.Itoa(conceptId)
+func (a *App) LinkSenseToConcept(senseId, conceptId int) error {
+	targetURL := a.coreURL + sensesPathPrefix + strconv.Itoa(senseId) + "/concepts/" + strconv.Itoa(conceptId)
 	return a.doRequest(a.context(), http.MethodPost, targetURL, nil, nil)
 }
 
 // UnlinkSenseFromConcept desvincula un sentido de un concepto.
-func (a *App) UnlinkSenseFromConcept(senseId int, conceptId int) error {
-	targetURL := a.coreURL + "/api/v1/senses/" + strconv.Itoa(senseId) + "/concepts/" + strconv.Itoa(conceptId)
+func (a *App) UnlinkSenseFromConcept(senseId, conceptId int) error {
+	targetURL := a.coreURL + sensesPathPrefix + strconv.Itoa(senseId) + "/concepts/" + strconv.Itoa(conceptId)
 	return a.doRequest(a.context(), http.MethodDelete, targetURL, nil, nil)
 }
 
@@ -301,7 +307,7 @@ func (a *App) ListMyProposals(state string) ([]models.SenseQuorumItem, error) {
 // GetProposalDetail obtiene el estado de votación y detalle de una propuesta.
 func (a *App) GetProposalDetail(senseId int) (*models.SenseQuorumDetail, error) {
 	var detail models.SenseQuorumDetail
-	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId)
+	targetURL := a.coreURL + curationSensesPathPrefix + strconv.Itoa(senseId)
 	if err := a.doRequest(a.context(), http.MethodGet, targetURL, nil, &detail); err != nil {
 		return nil, err
 	}
@@ -311,7 +317,7 @@ func (a *App) GetProposalDetail(senseId int) (*models.SenseQuorumDetail, error) 
 // SubmitProposal envía un borrador privado (DRAFT) a la cola de revisión (PROPOSED).
 func (a *App) SubmitProposal(senseId int) (*models.SenseQuorumDetail, error) {
 	var detail models.SenseQuorumDetail
-	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/submit"
+	targetURL := a.coreURL + curationSensesPathPrefix + strconv.Itoa(senseId) + "/submit"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, nil, &detail); err != nil {
 		return nil, err
 	}
@@ -321,7 +327,7 @@ func (a *App) SubmitProposal(senseId int) (*models.SenseQuorumDetail, error) {
 // WithdrawProposal retira una propuesta en revisión (PROPOSED) de regreso a borrador (DRAFT).
 func (a *App) WithdrawProposal(senseId int) (*models.SenseQuorumDetail, error) {
 	var detail models.SenseQuorumDetail
-	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/withdraw"
+	targetURL := a.coreURL + curationSensesPathPrefix + strconv.Itoa(senseId) + "/withdraw"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, nil, &detail); err != nil {
 		return nil, err
 	}
@@ -336,7 +342,7 @@ func (a *App) SubmitProposalReview(senseId int, req models.SubmitVoteRequest) (*
 // SubmitVote emite voto en el quórum.
 func (a *App) SubmitVote(senseId int, req models.SubmitVoteRequest) (*models.SenseQuorumDetail, error) {
 	var detail models.SenseQuorumDetail
-	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/vote"
+	targetURL := a.coreURL + curationSensesPathPrefix + strconv.Itoa(senseId) + "/vote"
 	if err := a.doRequest(a.context(), http.MethodPost, targetURL, req, &detail); err != nil {
 		return nil, err
 	}
@@ -351,7 +357,7 @@ func (a *App) AdminForceResolveProposal(senseId int, req models.AdminOverrideSta
 // AdminOverrideState resolución administrativa directa.
 func (a *App) AdminOverrideState(senseId int, req models.AdminOverrideStateRequest) (*models.SenseDetail, error) {
 	var sense models.SenseDetail
-	targetURL := a.coreURL + "/api/v1/curation/senses/" + strconv.Itoa(senseId) + "/state"
+	targetURL := a.coreURL + curationSensesPathPrefix + strconv.Itoa(senseId) + "/state"
 	if err := a.doRequest(a.context(), http.MethodPut, targetURL, req, &sense); err != nil {
 		return nil, err
 	}

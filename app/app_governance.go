@@ -102,7 +102,7 @@ func (a *App) RevokeInvitationTicket(id string) error {
 }
 
 // ListUsers busca y lista usuarios con paginación.
-func (a *App) ListUsers(q string, role string, limit int, offset int) ([]models.UserProfile, error) {
+func (a *App) ListUsers(q, role string, limit, offset int) ([]models.UserProfile, error) {
 	params := url.Values{}
 	if q != "" {
 		params.Set("q", q)

@@ -19,14 +19,8 @@ func TestHeuristicSkinEntropyValidator(t *testing.T) {
 	})
 
 	t.Run("solid peach/cream background is safe because entropy is low", func(t *testing.T) {
-		// Píxeles de tono piel pero totalmente uniformes (entropía = 0)
-		img := image.NewRGBA(image.Rect(0, 0, 50, 50))
 		r, g, b := color.YCbCrToRGB(150, 105, 150)
-		for y := 0; y < 50; y++ {
-			for x := 0; x < 50; x++ {
-				img.Set(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
-			}
-		}
+		img := newSolidRGBA(50, 50, color.RGBA{R: r, G: g, B: b, A: 255})
 
 		safe, reason, err := v.Validate(ctx, img)
 		if err != nil {
@@ -38,13 +32,7 @@ func TestHeuristicSkinEntropyValidator(t *testing.T) {
 	})
 
 	t.Run("landscape / non-skin image is safe", func(t *testing.T) {
-		// Imagen azul / verde (cielo / campo)
-		img := image.NewRGBA(image.Rect(0, 0, 50, 50))
-		for y := 0; y < 50; y++ {
-			for x := 0; x < 50; x++ {
-				img.Set(x, y, color.RGBA{R: 20, G: 120, B: 200, A: 255})
-			}
-		}
+		img := newSolidRGBA(50, 50, color.RGBA{R: 20, G: 120, B: 200, A: 255})
 
 		safe, _, err := v.Validate(ctx, img)
 		if err != nil {
@@ -56,15 +44,7 @@ func TestHeuristicSkinEntropyValidator(t *testing.T) {
 	})
 
 	t.Run("synthetic image with high skin ratio and high entropy is rejected as NSFW", func(t *testing.T) {
-		img := image.NewRGBA(image.Rect(0, 0, 64, 64))
-		luminances := []uint8{50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200}
-		for y := 0; y < 64; y++ {
-			lum := luminances[y%len(luminances)]
-			r, g, b := color.YCbCrToRGB(lum, 105, 150)
-			for x := 0; x < 64; x++ {
-				img.Set(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
-			}
-		}
+		img := newHighEntropySkinRGBA(64, 64)
 
 		safe, reason, err := v.Validate(ctx, img)
 		if err != nil {
@@ -77,4 +57,27 @@ func TestHeuristicSkinEntropyValidator(t *testing.T) {
 			t.Errorf("motivo inesperado: %s", reason)
 		}
 	})
+}
+
+func newSolidRGBA(w, h int, c color.RGBA) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, c)
+		}
+	}
+	return img
+}
+
+func newHighEntropySkinRGBA(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	luminances := []uint8{50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200}
+	for y := 0; y < h; y++ {
+		lum := luminances[y%len(luminances)]
+		r, g, b := color.YCbCrToRGB(lum, 105, 150)
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
+		}
+	}
+	return img
 }

@@ -130,8 +130,7 @@ func newActiveRoom(
 	hub *ArenaHub,
 	coreClient *CoreClient,
 	pkg *models.MatchPackage,
-	roundTimeSec int,
-	totalRounds int,
+	roundTimeSec, totalRounds int,
 ) *ActiveRoom {
 	return &ActiveRoom{
 		roomCode:          roomCode,
@@ -314,158 +313,169 @@ func (r *ActiveRoom) handleLeave(req *leaveRequest) {
 func (r *ActiveRoom) handleTimer(msg roomTimerMsg) {
 	switch msg.kind {
 	case timerReconnectExpired:
-		p, exists := r.participants[msg.userID]
-		if !exists || p.Connected {
-			return
-		}
-
-		if r.Status == models.MatchStatusWaiting {
-			delete(r.participants, msg.userID)
-
-			connectedCount := 0
-			for _, remaining := range r.participants {
-				if remaining.Connected {
-					connectedCount++
-				}
-			}
-
-			// Si no queda ningún participante conectado, cerrar la sala
-			if connectedCount == 0 {
-				r.hub.RemoveRoom(r.roomCode)
-				r.stop()
-				return
-			}
-
-			// Sucesión Automática del Host si el eliminado era el Host
-			if msg.userID == r.HostUserID {
-				var oldest *roomParticipant
-				for _, cand := range r.participants {
-					if cand.Connected {
-						if oldest == nil || cand.JoinedAt.Before(oldest.JoinedAt) {
-							oldest = cand
-						}
-					}
-				}
-				if oldest != nil {
-					r.HostUserID = oldest.IDUser
-					for _, part := range r.participants {
-						part.IsHost = (part.IDUser == r.HostUserID)
-					}
-				}
-			}
-
-			r.recalculateRanks()
-			r.broadcastRoomState()
-
-		} else if r.Status == models.MatchStatusInProgress {
-			// Si todos los jugadores que quedan conectados ya respondieron, cerrar anticipadamente
-			if r.allConnectedAnswered() && !r.roundFinished {
-				r.finishCurrentRound()
-			}
-		}
-
+		r.handleReconnectExpired(msg.userID)
 	case timerCountdownFinished:
 		if r.Status == models.MatchStatusInProgress {
 			r.startRound(1)
 		}
-
 	case timerRoundExpired:
 		if r.Status == models.MatchStatusInProgress && r.CurrentRound == msg.round && !r.roundFinished {
 			r.finishCurrentRound()
 		}
-
 	case timerStartNextRound:
 		if r.Status == models.MatchStatusInProgress && msg.round <= r.TotalRounds {
 			r.startRound(msg.round)
 		}
-
 	case timerFinishMatch:
 		r.finishMatch()
+	}
+}
+
+func (r *ActiveRoom) handleReconnectExpired(userID string) {
+	p, exists := r.participants[userID]
+	if !exists || p.Connected {
+		return
+	}
+	if r.Status == models.MatchStatusWaiting {
+		r.removeWaitingParticipant(userID)
+		return
+	}
+	if r.Status == models.MatchStatusInProgress && r.allConnectedAnswered() && !r.roundFinished {
+		r.finishCurrentRound()
+	}
+}
+
+func (r *ActiveRoom) removeWaitingParticipant(userID string) {
+	delete(r.participants, userID)
+
+	if r.countConnectedParticipants() == 0 {
+		r.hub.RemoveRoom(r.roomCode)
+		r.stop()
+		return
+	}
+
+	if userID == r.HostUserID {
+		r.promoteOldestConnectedHost()
+	}
+
+	r.recalculateRanks()
+	r.broadcastRoomState()
+}
+
+func (r *ActiveRoom) countConnectedParticipants() int {
+	connectedCount := 0
+	for _, remaining := range r.participants {
+		if remaining.Connected {
+			connectedCount++
+		}
+	}
+	return connectedCount
+}
+
+func (r *ActiveRoom) promoteOldestConnectedHost() {
+	var oldest *roomParticipant
+	for _, cand := range r.participants {
+		if cand.Connected && (oldest == nil || cand.JoinedAt.Before(oldest.JoinedAt)) {
+			oldest = cand
+		}
+	}
+	if oldest == nil {
+		return
+	}
+	r.HostUserID = oldest.IDUser
+	for _, part := range r.participants {
+		part.IsHost = (part.IDUser == r.HostUserID)
 	}
 }
 
 func (r *ActiveRoom) handleAction(act *actionMessage) {
 	switch act.event.Type {
 	case "START_MATCH":
-		if act.userID != r.HostUserID || r.Status != models.MatchStatusWaiting {
-			return
-		}
-
-		r.Status = models.MatchStatusInProgress
-		r.broadcastRoomState()
-
-		countdownSecs := int(r.CountdownDuration.Seconds())
-		if countdownSecs <= 0 {
-			countdownSecs = 3
-		}
-
-		r.broadcast(models.WSEvent{
-			Type:    "COUNTDOWN",
-			Payload: map[string]int{"seconds": countdownSecs},
-		})
-
-		time.AfterFunc(r.CountdownDuration, func() {
-			select {
-			case r.timerCh <- roomTimerMsg{kind: timerCountdownFinished, round: 1}:
-			case <-r.stopCh:
-			}
-		})
-
+		r.handleStartMatchAction(act.userID)
 	case "SUBMIT_ANSWER":
-		if r.Status != models.MatchStatusInProgress || r.currentQuestion == nil || r.roundFinished {
-			return
-		}
-
-		var payload models.SubmitAnswerPayload
-		payloadBytes, err := json.Marshal(act.event.Payload)
-		if err != nil {
-			return
-		}
-		if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-			return
-		}
-
-		if payload.RoundNumber != r.CurrentRound {
-			return
-		}
-
-		if r.roundAnswered[act.userID] {
-			return // Ya respondió en esta ronda
-		}
-
-		r.roundAnswered[act.userID] = true
-		elapsedMs := time.Since(r.roundStartedAt).Milliseconds()
-
-		p, exists := r.participants[act.userID]
-		if !exists {
-			return
-		}
-
-		isCorrect := (strings.TrimSpace(payload.SelectedOption) == strings.TrimSpace(r.currentQuestion.CorrectOption))
-		pts := CalculateRoundPoints(isCorrect, elapsedMs, r.RoundTimeSec)
-
-		p.Score += pts
-		p.TotalTimeSpentMs += int(elapsedMs)
-		if isCorrect {
-			p.CorrectSenseIDs = append(p.CorrectSenseIDs, r.currentQuestion.IDSense)
-		} else {
-			p.WrongSenseIDs = append(p.WrongSenseIDs, r.currentQuestion.IDSense)
-		}
-
-		p.RoundAttempts = append(p.RoundAttempts, models.ParticipantRoundAttempt{
-			RoundNumber:    r.CurrentRound,
-			IDSense:        r.currentQuestion.IDSense,
-			IDQuestion:     r.currentQuestion.IDQuestion,
-			SelectedOption: payload.SelectedOption,
-			IsCorrect:      isCorrect,
-			TimeSpentMs:    int(elapsedMs),
-			PointsEarned:   pts,
-		})
-
-		if r.allConnectedAnswered() {
-			r.finishCurrentRound()
-		}
+		r.handleSubmitAnswerAction(act)
 	}
+}
+
+func (r *ActiveRoom) handleStartMatchAction(userID string) {
+	if userID != r.HostUserID || r.Status != models.MatchStatusWaiting {
+		return
+	}
+
+	r.Status = models.MatchStatusInProgress
+	r.broadcastRoomState()
+
+	countdownSecs := int(r.CountdownDuration.Seconds())
+	if countdownSecs <= 0 {
+		countdownSecs = 3
+	}
+
+	r.broadcast(models.WSEvent{
+		Type:    "COUNTDOWN",
+		Payload: map[string]int{"seconds": countdownSecs},
+	})
+
+	time.AfterFunc(r.CountdownDuration, func() {
+		select {
+		case r.timerCh <- roomTimerMsg{kind: timerCountdownFinished, round: 1}:
+		case <-r.stopCh:
+		}
+	})
+}
+
+func (r *ActiveRoom) handleSubmitAnswerAction(act *actionMessage) {
+	if r.Status != models.MatchStatusInProgress || r.currentQuestion == nil || r.roundFinished {
+		return
+	}
+
+	payload, ok := decodeSubmitAnswerPayload(act.event.Payload)
+	if !ok || payload.RoundNumber != r.CurrentRound || r.roundAnswered[act.userID] {
+		return
+	}
+
+	p, exists := r.participants[act.userID]
+	if !exists {
+		return
+	}
+
+	r.roundAnswered[act.userID] = true
+	elapsedMs := time.Since(r.roundStartedAt).Milliseconds()
+	isCorrect := strings.TrimSpace(payload.SelectedOption) == strings.TrimSpace(r.currentQuestion.CorrectOption)
+	pts := CalculateRoundPoints(isCorrect, elapsedMs, r.RoundTimeSec)
+
+	p.Score += pts
+	p.TotalTimeSpentMs += int(elapsedMs)
+	if isCorrect {
+		p.CorrectSenseIDs = append(p.CorrectSenseIDs, r.currentQuestion.IDSense)
+	} else {
+		p.WrongSenseIDs = append(p.WrongSenseIDs, r.currentQuestion.IDSense)
+	}
+
+	p.RoundAttempts = append(p.RoundAttempts, models.ParticipantRoundAttempt{
+		RoundNumber:    r.CurrentRound,
+		IDSense:        r.currentQuestion.IDSense,
+		IDQuestion:     r.currentQuestion.IDQuestion,
+		SelectedOption: payload.SelectedOption,
+		IsCorrect:      isCorrect,
+		TimeSpentMs:    int(elapsedMs),
+		PointsEarned:   pts,
+	})
+
+	if r.allConnectedAnswered() {
+		r.finishCurrentRound()
+	}
+}
+
+func decodeSubmitAnswerPayload(raw any) (models.SubmitAnswerPayload, bool) {
+	var payload models.SubmitAnswerPayload
+	payloadBytes, err := json.Marshal(raw)
+	if err != nil {
+		return payload, false
+	}
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return payload, false
+	}
+	return payload, true
 }
 
 func (r *ActiveRoom) allConnectedAnswered() bool {

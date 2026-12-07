@@ -88,16 +88,18 @@ func (rt *Router) Setup() http.Handler {
 	r.Use(chimiddleware.Logger)
 	r.Use(chimiddleware.Recoverer)
 
+	const headerContentType = "Content-Type"
+
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowedHeaders:   []string{"Accept", "Authorization", headerContentType},
 		AllowCredentials: false,
 		MaxAge:           300,
 	}))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(headerContentType, "application/json")
 		resp := HealthResponse{
 			Status:    "ok",
 			Service:   "image-service",
@@ -107,7 +109,7 @@ func (rt *Router) Setup() http.Handler {
 	})
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(headerContentType, "application/json")
 		_, _ = w.Write([]byte(`{"message":"Bienvenido a Palabrario Image Service (Golang)"}`))
 	})
 

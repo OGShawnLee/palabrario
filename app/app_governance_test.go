@@ -19,40 +19,7 @@ func TestRedeemInvitationTicketRotatesSessionAndReturnsPromotedProfile(t *testin
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
 	var refreshCalls atomic.Int32
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/tickets/redeem":
-			if got := r.Header.Get("Authorization"); got != "Bearer access-learner" {
-				t.Fatalf("expected Authorization 'Bearer access-learner', got %q", got)
-			}
-			var req models.RedeemTicketRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode redeem request: %v", err)
-			}
-			if req.Code != "PAL-UNAM-2026" {
-				t.Fatalf("expected code PAL-UNAM-2026, got %q", req.Code)
-			}
-			writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleEditor, "MX"))
-
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
-			refreshCalls.Add(1)
-			var req models.RefreshTokenRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode refresh request: %v", err)
-			}
-			if req.RefreshToken != "refresh-learner" {
-				t.Fatalf("expected refresh-learner, got %q", req.RefreshToken)
-			}
-			writeJSON(t, w, http.StatusOK, models.AuthResponse{
-				Token:        "access-editor-rotated",
-				RefreshToken: "refresh-editor-rotated",
-				User:         testUserProfile(models.RoleEditor, "MX"),
-			})
-
-		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
+	srv := newRedeemTicketServer(t, &refreshCalls)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
@@ -76,62 +43,58 @@ func TestRedeemInvitationTicketRotatesSessionAndReturnsPromotedProfile(t *testin
 	}
 }
 
+func newRedeemTicketServer(t *testing.T, refreshCalls *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/tickets/redeem":
+			handleRedeemTicketRequest(t, w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/refresh":
+			refreshCalls.Add(1)
+			handleRedeemRefreshRequest(t, w, r)
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+}
+
+func handleRedeemTicketRequest(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	if got := r.Header.Get("Authorization"); got != "Bearer access-learner" {
+		t.Fatalf("expected Authorization 'Bearer access-learner', got %q", got)
+	}
+	var req models.RedeemTicketRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Fatalf("decode redeem request: %v", err)
+	}
+	if req.Code != "PAL-UNAM-2026" {
+		t.Fatalf("expected code PAL-UNAM-2026, got %q", req.Code)
+	}
+	writeJSON(t, w, http.StatusOK, testUserProfile(models.RoleEditor, "MX"))
+}
+
+func handleRedeemRefreshRequest(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	var req models.RefreshTokenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Fatalf("decode refresh request: %v", err)
+	}
+	if req.RefreshToken != "refresh-learner" {
+		t.Fatalf("expected refresh-learner, got %q", req.RefreshToken)
+	}
+	writeJSON(t, w, http.StatusOK, models.AuthResponse{
+		Token:        "access-editor-rotated",
+		RefreshToken: "refresh-editor-rotated",
+		User:         testUserProfile(models.RoleEditor, "MX"),
+	})
+}
+
 func TestCreateAndResolveEditorRequestAndRN02DuplicateConflict(t *testing.T) {
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
 	now := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
 	var postCount atomic.Int32
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/editor-requests":
-			n := postCount.Add(1)
-			if n == 1 {
-				writeJSON(t, w, http.StatusCreated, models.EditorRequest{
-					IDRequest:       "req-001",
-					IDUser:          "user-123",
-					UserName:        "ana_dialect",
-					UserFullName:    "Ana Dialect",
-					UserEmail:       "ana@palabrario.org",
-					InstitutionName: "UNAM",
-					Justification:   "Docente de lexicografía hispánica.",
-					Status:          models.RequestPending,
-					CreatedAt:       now,
-				})
-				return
-			}
-			writeJSON(t, w, http.StatusConflict, map[string]string{
-				"code":  "CONFLICT",
-				"error": "You already have a pending promotion request.",
-			})
-
-		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/governance/editor-requests/req-001/resolve":
-			var req models.ResolveEditorRequestDTO
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode resolve request: %v", err)
-			}
-			if req.Status != models.RequestApproved {
-				t.Fatalf("expected APPROVED status, got %q", req.Status)
-			}
-			resolvedAt := now.Add(time.Hour)
-			writeJSON(t, w, http.StatusOK, models.EditorRequest{
-				IDRequest:       "req-001",
-				IDUser:          "user-123",
-				UserName:        "ana_dialect",
-				UserFullName:    "Ana Dialect",
-				UserEmail:       "ana@palabrario.org",
-				InstitutionName: "UNAM",
-				Justification:   "Docente de lexicografía hispánica.",
-				Status:          models.RequestApproved,
-				ReviewedBy:      utils.ToPtr("admin-001"),
-				ReviewNotes:     req.ReviewNotes,
-				CreatedAt:       now,
-				ResolvedAt:      &resolvedAt,
-			})
-
-		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
+	srv := newEditorRequestTestServer(t, now, &postCount)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
@@ -167,6 +130,68 @@ func TestCreateAndResolveEditorRequestAndRN02DuplicateConflict(t *testing.T) {
 	if resolved.Status != models.RequestApproved || resolved.ReviewedBy == nil || *resolved.ReviewedBy != "admin-001" {
 		t.Fatalf("unexpected resolved EditorRequest: %+v", resolved)
 	}
+}
+
+func newEditorRequestTestServer(t *testing.T, now time.Time, postCount *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/governance/editor-requests":
+			handleEditorRequestPost(t, w, now, postCount)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/governance/editor-requests/req-001/resolve":
+			handleEditorRequestResolve(t, w, r, now)
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+}
+
+func handleEditorRequestPost(t *testing.T, w http.ResponseWriter, now time.Time, postCount *atomic.Int32) {
+	t.Helper()
+	if postCount.Add(1) == 1 {
+		writeJSON(t, w, http.StatusCreated, models.EditorRequest{
+			IDRequest:       "req-001",
+			IDUser:          "user-123",
+			UserName:        "ana_dialect",
+			UserFullName:    "Ana Dialect",
+			UserEmail:       "ana@palabrario.org",
+			InstitutionName: "UNAM",
+			Justification:   "Docente de lexicografía hispánica.",
+			Status:          models.RequestPending,
+			CreatedAt:       now,
+		})
+		return
+	}
+	writeJSON(t, w, http.StatusConflict, map[string]string{
+		"code":  "CONFLICT",
+		"error": "You already have a pending promotion request.",
+	})
+}
+
+func handleEditorRequestResolve(t *testing.T, w http.ResponseWriter, r *http.Request, now time.Time) {
+	t.Helper()
+	var req models.ResolveEditorRequestDTO
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Fatalf("decode resolve request: %v", err)
+	}
+	if req.Status != models.RequestApproved {
+		t.Fatalf("expected APPROVED status, got %q", req.Status)
+	}
+	resolvedAt := now.Add(time.Hour)
+	writeJSON(t, w, http.StatusOK, models.EditorRequest{
+		IDRequest:       "req-001",
+		IDUser:          "user-123",
+		UserName:        "ana_dialect",
+		UserFullName:    "Ana Dialect",
+		UserEmail:       "ana@palabrario.org",
+		InstitutionName: "UNAM",
+		Justification:   "Docente de lexicografía hispánica.",
+		Status:          models.RequestApproved,
+		ReviewedBy:      utils.ToPtr("admin-001"),
+		ReviewNotes:     req.ReviewNotes,
+		CreatedAt:       now,
+		ResolvedAt:      &resolvedAt,
+	})
 }
 
 func TestUpdateUserRoleOrStatusPreserves409LastAdminProtected(t *testing.T) {

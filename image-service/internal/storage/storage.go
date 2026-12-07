@@ -13,7 +13,7 @@ import (
 
 // StorageProvider abstrae el almacenamiento de artefactos de imagen.
 type StorageProvider interface {
-	Save(ctx context.Context, category string, ext string, data []byte) (publicURL string, err error)
+	Save(ctx context.Context, category, ext string, data []byte) (publicURL string, err error)
 	Delete(ctx context.Context, publicURL string) error
 }
 
@@ -37,7 +37,7 @@ func NewLocalDiskStorage(uploadDir, publicBaseURL string) *LocalDiskStorage {
 	}
 }
 
-func (s *LocalDiskStorage) Save(ctx context.Context, category string, ext string, data []byte) (string, error) {
+func (s *LocalDiskStorage) Save(ctx context.Context, category, ext string, data []byte) (string, error) {
 	categoryDir := filepath.Join(s.uploadDir, category)
 	if err := os.MkdirAll(categoryDir, 0755); err != nil {
 		return "", fmt.Errorf("error creando directorio de almacenamiento para categoría %s: %w", category, err)

@@ -15,6 +15,8 @@ import (
 	"palabrario/pkg/models"
 )
 
+const contentTypeJSON = "application/json"
+
 // CoreClient interactúa mediante HTTP con core-service utilizando autenticación S2S.
 type CoreClient struct {
 	baseURL      string
@@ -48,7 +50,7 @@ func (c *CoreClient) FetchMatchPackage(ctx context.Context, roomCode string) (*m
 	}
 
 	req.Header.Set("Authorization", "Bearer "+s2sToken)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", contentTypeJSON)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -88,8 +90,8 @@ func (c *CoreClient) ConsolidateMatch(ctx context.Context, req models.Consolidat
 	}
 
 	httpReq.Header.Set("Authorization", "Bearer "+s2sToken)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Content-Type", contentTypeJSON)
+	httpReq.Header.Set("Accept", contentTypeJSON)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

@@ -29,90 +29,19 @@ func (v *HeuristicSkinEntropyValidator) Validate(ctx context.Context, img image.
 	}
 
 	bounds := img.Bounds()
-	w := bounds.Dx()
-	h := bounds.Dy()
+	w, h := bounds.Dx(), bounds.Dy()
 	if w <= 0 || h <= 0 {
 		return false, "dimensiones de imagen inválidas", errors.New("dimensiones de imagen vacías o inválidas")
 	}
 
-	// Cuadrícula de muestreo de hasta 128x128
-	sampleW := w
-	if sampleW > 128 {
-		sampleW = 128
-	}
-	sampleH := h
-	if sampleH > 128 {
-		sampleH = 128
-	}
-
+	sampleW, sampleH := min(w, 128), min(h, 128)
 	totalPixels := sampleW * sampleH
 	if totalPixels == 0 {
 		return true, "", nil
 	}
 
-	skinPixels := 0
-	var hist [32]int
-
-	for iy := 0; iy < sampleH; iy++ {
-		yCoord := bounds.Min.Y + (iy * h / sampleH)
-		for ix := 0; ix < sampleW; ix++ {
-			xCoord := bounds.Min.X + (ix * w / sampleW)
-
-			r16, g16, b16, _ := img.At(xCoord, yCoord).RGBA()
-			r := uint8(r16 >> 8)
-			g := uint8(g16 >> 8)
-			b := uint8(b16 >> 8)
-
-			y, cb, cr := color.RGBToYCbCr(r, g, b)
-
-			// Histograma de 32 bins sobre luminancia Y (0..255 dividido entre 8)
-			bin := int(y) / 8
-			if bin > 31 {
-				bin = 31
-			}
-			hist[bin]++
-
-			// a) Espacio YCbCr: tono dérmico
-			ycbcrSkin := y > 40 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173
-
-			// b) Espacio HSV/RGB adicional
-			maxVal := r
-			if g > maxVal {
-				maxVal = g
-			}
-			if b > maxVal {
-				maxVal = b
-			}
-			minVal := r
-			if g < minVal {
-				minVal = g
-			}
-			if b < minVal {
-				minVal = b
-			}
-
-			diffRG := int(r) - int(g)
-			if diffRG < 0 {
-				diffRG = -diffRG
-			}
-
-			rgbSkin := r > 95 && g > 40 && b > 20 && (int(maxVal)-int(minVal)) > 15 && diffRG > 15 && r > g && r > b
-
-			if ycbcrSkin && rgbSkin {
-				skinPixels++
-			}
-		}
-	}
-
-	// Entropía de Shannon de la luminancia Y
-	var entropy float64
-	for _, count := range hist {
-		if count > 0 {
-			p := float64(count) / float64(totalPixels)
-			entropy -= p * math.Log2(p)
-		}
-	}
-
+	skinPixels, hist := sampleSkinAndLuminance(img, bounds, w, h, sampleW, sampleH)
+	entropy := shannonEntropy(hist, totalPixels)
 	skinRatio := float64(skinPixels) / float64(totalPixels)
 
 	// Regla de descarte NSFW
@@ -121,4 +50,52 @@ func (v *HeuristicSkinEntropyValidator) Validate(ctx context.Context, img image.
 	}
 
 	return true, "", nil
+}
+
+func sampleSkinAndLuminance(img image.Image, bounds image.Rectangle, w, h, sampleW, sampleH int) (int, [32]int) {
+	skinPixels := 0
+	var hist [32]int
+
+	for iy := 0; iy < sampleH; iy++ {
+		yCoord := bounds.Min.Y + (iy * h / sampleH)
+		for ix := 0; ix < sampleW; ix++ {
+			xCoord := bounds.Min.X + (ix * w / sampleW)
+			r16, g16, b16, _ := img.At(xCoord, yCoord).RGBA()
+			r, g, b := uint8(r16>>8), uint8(g16>>8), uint8(b16>>8)
+
+			y, cb, cr := color.RGBToYCbCr(r, g, b)
+			bin := min(int(y)/8, 31)
+			hist[bin]++
+
+			if isSkinTone(r, g, b, y, cb, cr) {
+				skinPixels++
+			}
+		}
+	}
+	return skinPixels, hist
+}
+
+func isSkinTone(r, g, b, y, cb, cr uint8) bool {
+	ycbcrSkin := y > 40 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173
+	if !ycbcrSkin {
+		return false
+	}
+	maxVal := max(r, g, b)
+	minVal := min(r, g, b)
+	diffRG := int(r) - int(g)
+	if diffRG < 0 {
+		diffRG = -diffRG
+	}
+	return r > 95 && g > 40 && b > 20 && (int(maxVal)-int(minVal)) > 15 && diffRG > 15 && r > g && r > b
+}
+
+func shannonEntropy(hist [32]int, totalPixels int) float64 {
+	var entropy float64
+	for _, count := range hist {
+		if count > 0 {
+			p := float64(count) / float64(totalPixels)
+			entropy -= p * math.Log2(p)
+		}
+	}
+	return entropy
 }

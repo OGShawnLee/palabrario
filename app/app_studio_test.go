@@ -15,61 +15,8 @@ import (
 func TestListMasteryItemsDecodesStudyCardItemsWithMasteryAndExamples(t *testing.T) {
 	sessionFile := filepath.Join(t.TempDir(), "palabrario", "session.json")
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
-	nextReview := now.Add(21 * 24 * time.Hour)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/studio/mastery/items" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		if got := r.Header.Get("Authorization"); got != "Bearer access-studio" {
-			t.Fatalf("expected Authorization header 'Bearer access-studio', got %q", got)
-		}
-
-		stage := r.URL.Query().Get("stage")
-		switch stage {
-		case "MASTERED":
-			writeJSON(t, w, http.StatusOK, []models.StudyCardItem{
-				{
-					IDSense:         201,
-					IDWord:          101,
-					Lemma:           "Guagua",
-					PartOfSpeech:    "sustantivo femenino",
-					RegionCode:      "CU",
-					RegionName:      "Cuba",
-					FlagEmoji:       "",
-					ShortDefinition: "Autobús de transporte público",
-					Definition:      "Ómnibus de servicio urbano o interurbano destinado al transporte masivo de pasajeros.",
-					CulturalNote:    utils.ToPtr("En Cuba, tomar la guagua forma parte de la vida cotidiana."),
-					Examples: []models.Example{
-						{
-							IDExample: 301,
-							IDSense:   201,
-							Sentence:  "Ayer la guagua pasó llena y tuve que caminar.",
-							Source:    utils.ToPtr("Habla urbana · Cuba"),
-						},
-					},
-					CurrentMastery: &models.UserMastery{
-						IDUser:              "user-123",
-						IDSense:             201,
-						ProgressStage:       models.StageMastered,
-						MasteryPercentage:   100,
-						ConsecutiveCorrect:  5,
-						TimesReviewed:       6,
-						EasinessFactor:      2.6,
-						CurrentIntervalDays: 21,
-						NextReviewAt:        nextReview,
-						LastReviewedAt:      now,
-					},
-				},
-			})
-		case "REVIEWING":
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("null"))
-		default:
-			t.Fatalf("unexpected stage query: %q", stage)
-		}
-	}))
+	srv := newMasteryItemsTestServer(t, now)
 	defer srv.Close()
 
 	app := newAppWithConfig(srv.URL, srv.URL, srv.URL, sessionFile)
@@ -82,8 +29,78 @@ func TestListMasteryItemsDecodesStudyCardItemsWithMasteryAndExamples(t *testing.
 	if len(items) != 1 {
 		t.Fatalf("expected 1 StudyCardItem, got %d", len(items))
 	}
+	assertMasteredStudyCard(t, items[0])
 
-	card := items[0]
+	emptyItems, err := app.ListMasteryItems("REVIEWING")
+	if err != nil {
+		t.Fatalf("ListMasteryItems(REVIEWING) failed: %v", err)
+	}
+	if emptyItems == nil || len(emptyItems) != 0 {
+		t.Fatalf("expected non-nil empty []models.StudyCardItem, got %#v", emptyItems)
+	}
+}
+
+func newMasteryItemsTestServer(t *testing.T, now time.Time) *httptest.Server {
+	t.Helper()
+	nextReview := now.Add(21 * 24 * time.Hour)
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/studio/mastery/items" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer access-studio" {
+			t.Fatalf("expected Authorization header 'Bearer access-studio', got %q", got)
+		}
+
+		switch stage := r.URL.Query().Get("stage"); stage {
+		case "MASTERED":
+			writeJSON(t, w, http.StatusOK, []models.StudyCardItem{sampleMasteredStudyCard(now, nextReview)})
+		case "REVIEWING":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("null"))
+		default:
+			t.Fatalf("unexpected stage query: %q", stage)
+		}
+	}))
+}
+
+func sampleMasteredStudyCard(now, nextReview time.Time) models.StudyCardItem {
+	return models.StudyCardItem{
+		IDSense:         201,
+		IDWord:          101,
+		Lemma:           "Guagua",
+		PartOfSpeech:    "sustantivo femenino",
+		RegionCode:      "CU",
+		RegionName:      "Cuba",
+		FlagEmoji:       "",
+		ShortDefinition: "Autobús de transporte público",
+		Definition:      "Ómnibus de servicio urbano o interurbano destinado al transporte masivo de pasajeros.",
+		CulturalNote:    utils.ToPtr("En Cuba, tomar la guagua forma parte de la vida cotidiana."),
+		Examples: []models.Example{
+			{
+				IDExample: 301,
+				IDSense:   201,
+				Sentence:  "Ayer la guagua pasó llena y tuve que caminar.",
+				Source:    utils.ToPtr("Habla urbana · Cuba"),
+			},
+		},
+		CurrentMastery: &models.UserMastery{
+			IDUser:              "user-123",
+			IDSense:             201,
+			ProgressStage:       models.StageMastered,
+			MasteryPercentage:   100,
+			ConsecutiveCorrect:  5,
+			TimesReviewed:       6,
+			EasinessFactor:      2.6,
+			CurrentIntervalDays: 21,
+			NextReviewAt:        nextReview,
+			LastReviewedAt:      now,
+		},
+	}
+}
+
+func assertMasteredStudyCard(t *testing.T, card models.StudyCardItem) {
+	t.Helper()
 	if card.IDSense != 201 || card.IDWord != 101 || card.Lemma != "Guagua" || card.RegionName != "Cuba" {
 		t.Fatalf("unexpected StudyCardItem identity fields: %+v", card)
 	}
@@ -101,14 +118,6 @@ func TestListMasteryItemsDecodesStudyCardItemsWithMasteryAndExamples(t *testing.
 		card.CurrentMastery.ConsecutiveCorrect != 5 ||
 		card.CurrentMastery.CurrentIntervalDays != 21 {
 		t.Fatalf("unexpected CurrentMastery fields: %+v", card.CurrentMastery)
-	}
-
-	emptyItems, err := app.ListMasteryItems("REVIEWING")
-	if err != nil {
-		t.Fatalf("ListMasteryItems(REVIEWING) failed: %v", err)
-	}
-	if emptyItems == nil || len(emptyItems) != 0 {
-		t.Fatalf("expected non-nil empty []models.StudyCardItem, got %#v", emptyItems)
 	}
 }
 

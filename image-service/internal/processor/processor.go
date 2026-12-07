@@ -13,6 +13,12 @@ import (
 	"golang.org/x/image/webp"
 )
 
+const (
+	mimeJPEG = "image/jpeg"
+	mimePNG  = "image/png"
+	mimeWEBP = "image/webp"
+)
+
 var (
 	// ErrUnsupportedMimeType se retorna cuando los magic bytes no corresponden a formatos permitidos.
 	ErrUnsupportedMimeType = errors.New("tipo de archivo no soportado; se admiten únicamente image/jpeg, image/png o image/webp")
@@ -54,66 +60,17 @@ func (p *StandardProcessor) ProcessWithCategory(data []byte, category string) (*
 		return nil, ErrEmptyData
 	}
 
-	headerLen := len(data)
-	if headerLen > 512 {
-		headerLen = 512
-	}
-
+	headerLen := min(len(data), 512)
 	detectedMime := http.DetectContentType(data[:headerLen])
-	if detectedMime != "image/jpeg" && detectedMime != "image/png" && detectedMime != "image/webp" {
-		return nil, fmt.Errorf("%w: recibido %s", ErrUnsupportedMimeType, detectedMime)
-	}
-
-	var img image.Image
-	var err error
-
-	switch detectedMime {
-	case "image/jpeg":
-		img, err = jpeg.Decode(bytes.NewReader(data))
-	case "image/png":
-		img, err = png.Decode(bytes.NewReader(data))
-	case "image/webp":
-		img, err = webp.Decode(bytes.NewReader(data))
-	default:
-		return nil, ErrUnsupportedMimeType
-	}
-
+	img, err := decodeSupportedImage(data, detectedMime)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrDecodeFailed, err)
+		return nil, err
 	}
 
-	var resizedImg image.Image
-	if category == "word" || category == "sense" {
-		resizedImg = normalizeSixteenByNine(img, 800, 450)
-	} else {
-		// Redimensionado restrictivo según categoría (RNF-SEG-04):
-		// - avatar: máx 400x400
-		// - credentials y general: máx 800x800
-		maxDim := 800
-		if category == "avatar" {
-			maxDim = 400
-		}
-		resizedImg = resizeIfNeeded(img, maxDim)
-	}
-
-	// Re-codificación desde el bitmap puro para destrucción total de metadatos EXIF/GPS/IPTC (RNF-SEG-04)
-	var buf bytes.Buffer
-	var ext string
-	var outMime string
-
-	if detectedMime == "image/png" {
-		ext = "png"
-		outMime = "image/png"
-		if err := png.Encode(&buf, resizedImg); err != nil {
-			return nil, fmt.Errorf("error al codificar PNG: %w", err)
-		}
-	} else {
-		// JPEG y WebP se normalizan a JPEG con calidad 85
-		ext = "jpg"
-		outMime = "image/jpeg"
-		if err := jpeg.Encode(&buf, resizedImg, &jpeg.Options{Quality: 85}); err != nil {
-			return nil, fmt.Errorf("error al codificar JPEG: %w", err)
-		}
+	resizedImg := resizeForCategory(img, category)
+	buf, ext, outMime, err := encodeSanitizedImage(resizedImg, detectedMime)
+	if err != nil {
+		return nil, err
 	}
 
 	return &ProcessedImage{
@@ -122,6 +79,56 @@ func (p *StandardProcessor) ProcessWithCategory(data []byte, category string) (*
 		Extension: ext,
 		MIMEType:  outMime,
 	}, nil
+}
+
+func decodeSupportedImage(data []byte, detectedMime string) (image.Image, error) {
+	var img image.Image
+	var err error
+
+	switch detectedMime {
+	case mimeJPEG:
+		img, err = jpeg.Decode(bytes.NewReader(data))
+	case mimePNG:
+		img, err = png.Decode(bytes.NewReader(data))
+	case mimeWEBP:
+		img, err = webp.Decode(bytes.NewReader(data))
+	default:
+		return nil, fmt.Errorf("%w: recibido %s", ErrUnsupportedMimeType, detectedMime)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrDecodeFailed, err)
+	}
+	return img, nil
+}
+
+func resizeForCategory(img image.Image, category string) image.Image {
+	if category == "word" || category == "sense" {
+		return normalizeSixteenByNine(img, 800, 450)
+	}
+	// Redimensionado restrictivo según categoría (RNF-SEG-04):
+	// - avatar: máx 400x400
+	// - credentials y general: máx 800x800
+	maxDim := 800
+	if category == "avatar" {
+		maxDim = 400
+	}
+	return resizeIfNeeded(img, maxDim)
+}
+
+func encodeSanitizedImage(img image.Image, detectedMime string) (*bytes.Buffer, string, string, error) {
+	var buf bytes.Buffer
+	if detectedMime == mimePNG {
+		if err := png.Encode(&buf, img); err != nil {
+			return nil, "", "", fmt.Errorf("error al codificar PNG: %w", err)
+		}
+		return &buf, "png", mimePNG, nil
+	}
+	// JPEG y WebP se normalizan a JPEG con calidad 85
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, "", "", fmt.Errorf("error al codificar JPEG: %w", err)
+	}
+	return &buf, "jpg", mimeJPEG, nil
 }
 
 // resizeIfNeeded escala proporcionalmente la imagen si excede maxDim en ancho o alto usando Go puro.
