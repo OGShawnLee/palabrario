@@ -137,7 +137,7 @@ func (s *TokenService) VerifyToken(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
-func (s *TokenService) GenerateInternalToken(serviceName string, matchScope string) (string, error) {
+func (s *TokenService) GenerateInternalToken(serviceName, matchScope string) (string, error) {
 	now := time.Now().UTC()
 
 	claims := InternalServiceClaims{

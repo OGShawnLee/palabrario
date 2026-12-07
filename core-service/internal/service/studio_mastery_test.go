@@ -149,25 +149,7 @@ func TestStudioService_RN04_ResourcePrivacy(t *testing.T) {
 	}
 
 	// Silas consulta sus barajas de Studio y debe ver la guardada con is_saved_from_community = true
-	silasStudio, err := studioSvc.ListStudioDecks(ctx, silasID)
-	if err != nil {
-		t.Fatalf("error listando barajas de Silas: %v", err)
-	}
-	found := false
-	for _, sd := range silasStudio {
-		if sd.IDDeck == privateDeck.IDDeck {
-			found = true
-			if !sd.IsSavedFromComm {
-				t.Errorf("se esperaba is_saved_from_community = true, obtenido false")
-			}
-			if sd.OwnerUserName != "gael_learner" {
-				t.Errorf("se esperaba owner 'gael_learner', obtenido '%s'", sd.OwnerUserName)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("la baraja guardada no apareció en el Studio de Silas")
-	}
+	assertSavedDeckInStudio(t, ctx, studioSvc, silasID, privateDeck.IDDeck, "gael_learner")
 }
 
 func TestStudioService_RN05_OfficialFlagSecurity(t *testing.T) {
@@ -235,88 +217,41 @@ func TestMasteryService_CalculateSM2_MathematicalPrecision(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. Primera revisión con dificultad 4 (Fácil):
-	// q = 5, EF inicial = 2.5
-	// Consecutive = 1 -> Interval = 1
-	// EF' = 2.5 + (0.1 - 0) = 2.6
-	// Stage = LEARNING, Mastery% = 40.0, XP = 20
 	m1, xp1 := service.CalculateSM2(nil, 4, now)
-	if m1.ConsecutiveCorrect != 1 {
-		t.Errorf("se esperaba consecutive 1, obtenido %d", m1.ConsecutiveCorrect)
-	}
-	if m1.CurrentIntervalDays != 1 {
-		t.Errorf("se esperaba intervalo 1, obtenido %d", m1.CurrentIntervalDays)
-	}
-	if !almostEqual(m1.EasinessFactor, 2.6) {
-		t.Errorf("se esperaba EF 2.6, obtenido %f", m1.EasinessFactor)
-	}
-	if m1.ProgressStage != models.StageLearning {
-		t.Errorf("se esperaba stage LEARNING, obtenido %s", m1.ProgressStage)
-	}
-	if xp1 != 20 {
-		t.Errorf("se esperaba XP 20 para calificación Fácil (4), obtenido %d", xp1)
-	}
+	assertSM2Step(t, m1, xp1, 1, 1, 2.6, models.StageLearning, 40.0, 20)
 
 	// 2. Segunda revisión consecutiva con dificultad 3 (Bueno):
-	// q = 4, Consecutive = 2 -> Interval = 6
-	// EF' = 2.6 + (0.1 - 1*(0.08 + 0.02)) = 2.6 + 0.0 = 2.6
-	// Stage = LEARNING (consecutive < 3), XP = 15
 	m2, xp2 := service.CalculateSM2(&m1, 3, now)
-	if m2.ConsecutiveCorrect != 2 {
-		t.Errorf("se esperaba consecutive 2, obtenido %d", m2.ConsecutiveCorrect)
-	}
-	if m2.CurrentIntervalDays != 6 {
-		t.Errorf("se esperaba intervalo 6, obtenido %d", m2.CurrentIntervalDays)
-	}
-	if !almostEqual(m2.EasinessFactor, 2.6) {
-		t.Errorf("se esperaba EF 2.6, obtenido %f", m2.EasinessFactor)
-	}
-	if m2.ProgressStage != models.StageLearning {
-		t.Errorf("se esperaba stage LEARNING, obtenido %s", m2.ProgressStage)
-	}
-	if xp2 != 15 {
-		t.Errorf("se esperaba XP 15 para calificación Bueno (3), obtenido %d", xp2)
-	}
+	assertSM2Step(t, m2, xp2, 2, 6, 2.6, models.StageLearning, 40.0, 15)
 
 	// 3. Tercera revisión consecutiva con dificultad 4 (Fácil):
-	// q = 5, Consecutive = 3 -> Interval = ceil(6 * 2.6) = ceil(15.6) = 16
-	// EF' = 2.6 + 0.1 = 2.7
-	// Stage = REVIEWING (consecutive >= 3 && interval >= 6), Mastery% = 75.0, XP = 20
 	m3, xp3 := service.CalculateSM2(&m2, 4, now)
-	if m3.ConsecutiveCorrect != 3 {
-		t.Errorf("se esperaba consecutive 3, obtenido %d", m3.ConsecutiveCorrect)
-	}
-	if m3.CurrentIntervalDays != 16 {
-		t.Errorf("se esperaba intervalo 16, obtenido %d", m3.CurrentIntervalDays)
-	}
-	if m3.ProgressStage != models.StageReviewing {
-		t.Errorf("se esperaba stage REVIEWING, obtenido %s", m3.ProgressStage)
-	}
-	if m3.MasteryPercentage != 75.0 {
-		t.Errorf("se esperaba 75%% mastery, obtenido %f", m3.MasteryPercentage)
-	}
-	if xp3 != 20 {
-		t.Errorf("se esperaba XP 20, obtenido %d", xp3)
-	}
+	assertSM2Step(t, m3, xp3, 3, 16, 2.7, models.StageReviewing, 75.0, 20)
 
 	// 4. Cuarta revisión: Fallo (calificación 1):
-	// q = 1 -> Consecutive reinicia a 0, Interval reinicia a 1
-	// EF' = max(1.3, 2.7 - 0.20) = 2.5
-	// Stage = LEARNING, Mastery% = 20.0, XP consolación = 5
 	m4, xp4 := service.CalculateSM2(&m3, 1, now)
-	if m4.ConsecutiveCorrect != 0 {
-		t.Errorf("se esperaba consecutive 0 tras fallo, obtenido %d", m4.ConsecutiveCorrect)
+	assertSM2Step(t, m4, xp4, 0, 1, 2.5, models.StageLearning, 20.0, 5)
+}
+
+func assertSM2Step(t *testing.T, m models.UserMastery, xp, wantConsec, wantInterval int, wantEF float32, wantStage models.MasteryStage, wantPct float32, wantXP int) {
+	t.Helper()
+	if m.ConsecutiveCorrect != wantConsec {
+		t.Errorf("se esperaba consecutive %d, obtenido %d", wantConsec, m.ConsecutiveCorrect)
 	}
-	if m4.CurrentIntervalDays != 1 {
-		t.Errorf("se esperaba intervalo 1 tras fallo, obtenido %d", m4.CurrentIntervalDays)
+	if m.CurrentIntervalDays != wantInterval {
+		t.Errorf("se esperaba intervalo %d, obtenido %d", wantInterval, m.CurrentIntervalDays)
 	}
-	if m4.ProgressStage != models.StageLearning {
-		t.Errorf("se esperaba stage LEARNING tras fallo, obtenido %s", m4.ProgressStage)
+	if !almostEqual(m.EasinessFactor, wantEF) {
+		t.Errorf("se esperaba EF %f, obtenido %f", wantEF, m.EasinessFactor)
 	}
-	if !almostEqual(m4.EasinessFactor, 2.5) {
-		t.Errorf("se esperaba EF 2.5 tras fallo, obtenido %f", m4.EasinessFactor)
+	if m.ProgressStage != wantStage {
+		t.Errorf("se esperaba stage %s, obtenido %s", wantStage, m.ProgressStage)
 	}
-	if xp4 != 5 {
-		t.Errorf("se esperaba XP consolación 5 tras fallo, obtenido %d", xp4)
+	if m.MasteryPercentage != wantPct {
+		t.Errorf("se esperaba mastery %.1f%%, obtenido %.1f%%", wantPct, m.MasteryPercentage)
+	}
+	if xp != wantXP {
+		t.Errorf("se esperaba XP %d, obtenido %d", wantXP, xp)
 	}
 }
 
@@ -420,7 +355,7 @@ func TestStudioService_SearchDecks_PostgresFTS(t *testing.T) {
 
 	adminID := "b1111111-0000-0000-0000-000000000001" // ADMIN
 
-	// Deck 1 ya existe en la semilla: 'Mexicanismos Indispensables' con descripción 'Vocabulario esencial y modismos de México que todo viajero o estudiante debe dominar.'
+	// Deck 1 ya existe en la semilla: 'Mexicanismos Indispensables' con descripción 'Vocabulario esencial y modismos de México que cualquier viajero o estudiante debe dominar.'
 	// 1. Búsqueda por prefijo exacto sin acento
 	results, err := studioSvc.SearchDecks(ctx, "mex", 10)
 	if err != nil {
@@ -591,106 +526,133 @@ func TestStudioService_DynamicRegionDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDeckDetail(1) failed: %v", err)
 	}
-	if !reflect.DeepEqual(seededDeck.RegionNames, []string{"México"}) {
-		t.Errorf("expected seeded deck RegionNames [México], got %#v", seededDeck.RegionNames)
-	}
+	assertRegionNamesEqual(t, "seeded deck", seededDeck.RegionNames, []string{"México"})
 
 	// 2. Empty deck guarantees non-nil []string{} across Create, Update, Get, ListPublic, ListStudio.
+	emptyDeck := verifyEmptyDeckRegions(t, ctx, studioSvc, gaelID)
+
+	// 3. Populated multi-region deck (>3 regions) verifies count DESC, name ASC, LIMIT 3.
+	expectedMulti := []string{"México", "Chile", "Cuba"}
+	multiDeck, secondaryDeck := verifyMultiRegionDecks(t, ctx, studioSvc, adminID, expectedMulti)
+	verifyDeckListingsRegions(t, ctx, studioSvc, adminID, multiDeck.IDDeck, emptyDeck.IDDeck, expectedMulti)
+
+	// 4. Empty & populated collections.
+	emptyCol := verifyEmptyCollectionRegions(t, ctx, studioSvc, gaelID)
+	expectedColRegions := []string{"Chile", "España", "México"}
+	popCol := verifyPopulatedCollectionRegions(t, ctx, studioSvc, adminID, multiDeck.IDDeck, secondaryDeck.IDDeck, expectedMulti, expectedColRegions)
+	verifyCollectionListingsRegions(t, ctx, studioSvc, adminID, popCol.IDCollection, emptyCol.IDCollection, expectedColRegions)
+}
+
+func assertSavedDeckInStudio(t *testing.T, ctx context.Context, studioSvc service.StudioService, userID string, deckID int, expectedOwner string) {
+	t.Helper()
+	studioDecks, err := studioSvc.ListStudioDecks(ctx, userID)
+	if err != nil {
+		t.Fatalf("error listando barajas de Studio: %v", err)
+	}
+	for _, sd := range studioDecks {
+		if sd.IDDeck == deckID {
+			if !sd.IsSavedFromComm {
+				t.Errorf("se esperaba is_saved_from_community = true, obtenido false")
+			}
+			if sd.OwnerUserName != expectedOwner {
+				t.Errorf("se esperaba owner %q, obtenido %q", expectedOwner, sd.OwnerUserName)
+			}
+			return
+		}
+	}
+	t.Errorf("la baraja guardada no apareció en el Studio")
+}
+
+func assertRegionNamesEqual(t *testing.T, label string, got, want []string) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s RegionNames = %#v, want %v", label, got, want)
+	}
+}
+
+func assertEmptyRegionNames(t *testing.T, label string, got []string) {
+	t.Helper()
+	if got == nil || len(got) != 0 {
+		t.Errorf("expected non-nil empty RegionNames on %s, got %#v", label, got)
+	}
+}
+
+func verifyEmptyDeckRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, gaelID string) *models.Deck {
+	t.Helper()
 	emptyDeck, err := studioSvc.CreateDeck(ctx, gaelID, models.RoleLearner, models.CreateDeckRequest{
-		Title:    "Baraja Vacía Sin Regiones",
-		IsPublic: true,
+		Title: "Baraja Vacía Sin Regiones", IsPublic: true,
 	})
 	if err != nil {
 		t.Fatalf("CreateDeck empty failed: %v", err)
 	}
-	if emptyDeck.RegionNames == nil || len(emptyDeck.RegionNames) != 0 {
-		t.Errorf("expected non-nil empty RegionNames on CreateDeck, got %#v", emptyDeck.RegionNames)
-	}
+	assertEmptyRegionNames(t, "CreateDeck", emptyDeck.RegionNames)
 
-	updatedEmptyDeck, err := studioSvc.UpdateDeck(ctx, gaelID, models.RoleLearner, emptyDeck.IDDeck, models.UpdateDeckRequest{
-		Title:    "Baraja Vacía Actualizada",
-		IsPublic: true,
+	updated, err := studioSvc.UpdateDeck(ctx, gaelID, models.RoleLearner, emptyDeck.IDDeck, models.UpdateDeckRequest{
+		Title: "Baraja Vacía Actualizada", IsPublic: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateDeck empty failed: %v", err)
 	}
-	if updatedEmptyDeck.RegionNames == nil || len(updatedEmptyDeck.RegionNames) != 0 {
-		t.Errorf("expected non-nil empty RegionNames on UpdateDeck, got %#v", updatedEmptyDeck.RegionNames)
-	}
+	assertEmptyRegionNames(t, "UpdateDeck", updated.RegionNames)
 
-	emptyDeckDetail, err := studioSvc.GetDeckDetail(ctx, &gaelID, utils.ToPtr(models.RoleLearner), emptyDeck.IDDeck)
+	detail, err := studioSvc.GetDeckDetail(ctx, &gaelID, utils.ToPtr(models.RoleLearner), emptyDeck.IDDeck)
 	if err != nil {
 		t.Fatalf("GetDeckDetail empty failed: %v", err)
 	}
-	if emptyDeckDetail.RegionNames == nil || len(emptyDeckDetail.RegionNames) != 0 {
-		t.Errorf("expected non-nil empty RegionNames on GetDeckDetail, got %#v", emptyDeckDetail.RegionNames)
-	}
+	assertEmptyRegionNames(t, "GetDeckDetail", detail.RegionNames)
+	return emptyDeck
+}
 
-	// 3. Populated multi-region deck (>3 regions) verifies count DESC, name ASC, LIMIT 3:
-	// Senses: 101(MX), 102(MX), 103(CU), 104(CL), 106(ES) => MX:2, CL:1, CU:1, ES:1 -> top 3: [México, Chile, Cuba]
-	expectedMulti := []string{"México", "Chile", "Cuba"}
-	multiDeck, err := studioSvc.CreateDeck(ctx, adminID, models.RoleAdmin, models.CreateDeckRequest{
-		Title:    "Baraja Multirregional",
-		IsPublic: true,
-		SenseIDs: []int{101, 102, 103, 104, 106},
+func verifyMultiRegionDecks(t *testing.T, ctx context.Context, studioSvc service.StudioService, adminID string, expectedMulti []string) (multiDeck, secondaryDeck *models.Deck) {
+	t.Helper()
+	var err error
+	multiDeck, err = studioSvc.CreateDeck(ctx, adminID, models.RoleAdmin, models.CreateDeckRequest{
+		Title: "Baraja Multirregional", IsPublic: true, SenseIDs: []int{101, 102, 103, 104, 106},
 	})
 	if err != nil {
 		t.Fatalf("CreateDeck multi failed: %v", err)
 	}
-	if !reflect.DeepEqual(multiDeck.RegionNames, expectedMulti) {
-		t.Errorf("expected CreateDeck RegionNames %v, got %#v", expectedMulti, multiDeck.RegionNames)
-	}
+	assertRegionNamesEqual(t, "CreateDeck multi", multiDeck.RegionNames, expectedMulti)
 
-	updatedMultiDeck, err := studioSvc.UpdateDeck(ctx, adminID, models.RoleAdmin, multiDeck.IDDeck, models.UpdateDeckRequest{
-		Title:    "Baraja Multirregional Editada",
-		IsPublic: true,
+	updated, err := studioSvc.UpdateDeck(ctx, adminID, models.RoleAdmin, multiDeck.IDDeck, models.UpdateDeckRequest{
+		Title: "Baraja Multirregional Editada", IsPublic: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateDeck multi failed: %v", err)
 	}
-	if !reflect.DeepEqual(updatedMultiDeck.RegionNames, expectedMulti) {
-		t.Errorf("expected UpdateDeck RegionNames %v, got %#v", expectedMulti, updatedMultiDeck.RegionNames)
-	}
+	assertRegionNamesEqual(t, "UpdateDeck multi", updated.RegionNames, expectedMulti)
 
-	// Secondary deck: 104(CL), 106(ES) => [Chile, España]
-	secondaryDeck, err := studioSvc.CreateDeck(ctx, adminID, models.RoleAdmin, models.CreateDeckRequest{
-		Title:    "Baraja Chile y España",
-		IsPublic: true,
-		SenseIDs: []int{104, 106},
+	secondaryDeck, err = studioSvc.CreateDeck(ctx, adminID, models.RoleAdmin, models.CreateDeckRequest{
+		Title: "Baraja Chile y España", IsPublic: true, SenseIDs: []int{104, 106},
 	})
 	if err != nil {
 		t.Fatalf("CreateDeck secondary failed: %v", err)
 	}
-	if !reflect.DeepEqual(secondaryDeck.RegionNames, []string{"Chile", "España"}) {
-		t.Errorf("expected CreateDeck secondary RegionNames [Chile España], got %#v", secondaryDeck.RegionNames)
-	}
+	assertRegionNamesEqual(t, "CreateDeck secondary", secondaryDeck.RegionNames, []string{"Chile", "España"})
 
-	multiDetail, err := studioSvc.GetDeckDetail(ctx, &adminID, utils.ToPtr(models.RoleAdmin), multiDeck.IDDeck)
+	detail, err := studioSvc.GetDeckDetail(ctx, &adminID, utils.ToPtr(models.RoleAdmin), multiDeck.IDDeck)
 	if err != nil {
 		t.Fatalf("GetDeckDetail multi failed: %v", err)
 	}
-	if !reflect.DeepEqual(multiDetail.RegionNames, expectedMulti) {
-		t.Errorf("expected GetDeckDetail RegionNames %v, got %#v", expectedMulti, multiDetail.RegionNames)
-	}
+	assertRegionNamesEqual(t, "GetDeckDetail multi", detail.RegionNames, expectedMulti)
+	return multiDeck, secondaryDeck
+}
 
+func verifyDeckListingsRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, adminID string, multiID, emptyID int, expectedMulti []string) {
+	t.Helper()
 	publicDecks, err := studioSvc.ListPublicDecks(ctx, nil, nil)
 	if err != nil {
 		t.Fatalf("ListPublicDecks failed: %v", err)
 	}
-	foundMultiPublic := false
-	foundEmptyPublic := false
+	foundMultiPublic, foundEmptyPublic := false, false
 	for _, d := range publicDecks {
-		if d.IDDeck == multiDeck.IDDeck {
+		if d.IDDeck == multiID {
 			foundMultiPublic = true
-			if !reflect.DeepEqual(d.RegionNames, expectedMulti) {
-				t.Errorf("ListPublicDecks multi RegionNames = %#v, want %v", d.RegionNames, expectedMulti)
-			}
+			assertRegionNamesEqual(t, "ListPublicDecks multi", d.RegionNames, expectedMulti)
 		}
-		if d.IDDeck == emptyDeck.IDDeck {
+		if d.IDDeck == emptyID {
 			foundEmptyPublic = true
-			if d.RegionNames == nil || len(d.RegionNames) != 0 {
-				t.Errorf("ListPublicDecks empty RegionNames = %#v, want []string{}", d.RegionNames)
-			}
+			assertEmptyRegionNames(t, "ListPublicDecks empty", d.RegionNames)
 		}
 	}
 	if !foundMultiPublic || !foundEmptyPublic {
@@ -701,105 +663,81 @@ func TestStudioService_DynamicRegionDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListStudioDecks failed: %v", err)
 	}
-	foundMultiStudio := false
 	for _, sd := range studioDecks {
-		if sd.IDDeck == multiDeck.IDDeck {
-			foundMultiStudio = true
-			if !reflect.DeepEqual(sd.RegionNames, expectedMulti) {
-				t.Errorf("ListStudioDecks multi RegionNames = %#v, want %v", sd.RegionNames, expectedMulti)
-			}
+		if sd.IDDeck == multiID {
+			assertRegionNamesEqual(t, "ListStudioDecks multi", sd.RegionNames, expectedMulti)
+			return
 		}
 	}
-	if !foundMultiStudio {
-		t.Fatalf("expected multiDeck in ListStudioDecks for admin")
-	}
+	t.Fatalf("expected multiDeck in ListStudioDecks for admin")
+}
 
-	// 4. Empty collection guarantees non-nil []string{} across Create, Update, Get, ListPublic, ListStudio.
+func verifyEmptyCollectionRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, gaelID string) *models.Collection {
+	t.Helper()
 	emptyCol, err := studioSvc.CreateCollection(ctx, gaelID, models.RoleLearner, models.CreateCollectionRequest{
-		Title:    "Colección Vacía",
-		IsPublic: true,
+		Title: "Colección Vacía", IsPublic: true,
 	})
 	if err != nil {
 		t.Fatalf("CreateCollection empty failed: %v", err)
 	}
-	if emptyCol.RegionNames == nil || len(emptyCol.RegionNames) != 0 {
-		t.Errorf("expected non-nil empty RegionNames on CreateCollection, got %#v", emptyCol.RegionNames)
-	}
+	assertEmptyRegionNames(t, "CreateCollection", emptyCol.RegionNames)
 
-	updatedEmptyCol, err := studioSvc.UpdateCollection(ctx, gaelID, models.RoleLearner, emptyCol.IDCollection, models.UpdateCollectionRequest{
-		Title:    "Colección Vacía Editada",
-		IsPublic: true,
+	updated, err := studioSvc.UpdateCollection(ctx, gaelID, models.RoleLearner, emptyCol.IDCollection, models.UpdateCollectionRequest{
+		Title: "Colección Vacía Editada", IsPublic: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateCollection empty failed: %v", err)
 	}
-	if updatedEmptyCol.RegionNames == nil || len(updatedEmptyCol.RegionNames) != 0 {
-		t.Errorf("expected non-nil empty RegionNames on UpdateCollection, got %#v", updatedEmptyCol.RegionNames)
-	}
+	assertEmptyRegionNames(t, "UpdateCollection", updated.RegionNames)
+	return emptyCol
+}
 
-	// 5. Populated collection aggregating multiDeck (MX:2, CL:1, CU:1, ES:1) + secondaryDeck (CL:1, ES:1)
-	// Aggregated counts: Chile:2, España:2, México:2, Cuba:1 -> alphabetical tiebreak LIMIT 3: [Chile, España, México]
-	expectedColRegions := []string{"Chile", "España", "México"}
+func verifyPopulatedCollectionRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, adminID string, multiDeckID, secondaryDeckID int, expectedMulti, expectedColRegions []string) *models.Collection {
+	t.Helper()
 	popCol, err := studioSvc.CreateCollection(ctx, adminID, models.RoleAdmin, models.CreateCollectionRequest{
-		Title:      "Ruta Dialectal Variada",
-		IsPublic:   true,
-		IsOfficial: true,
-		DeckIDs:    []int{multiDeck.IDDeck, secondaryDeck.IDDeck},
+		Title: "Ruta Dialectal Variada", IsPublic: true, IsOfficial: true, DeckIDs: []int{multiDeckID, secondaryDeckID},
 	})
 	if err != nil {
 		t.Fatalf("CreateCollection populated failed: %v", err)
 	}
-	if !reflect.DeepEqual(popCol.RegionNames, expectedColRegions) {
-		t.Errorf("CreateCollection RegionNames = %#v, want %v", popCol.RegionNames, expectedColRegions)
-	}
+	assertRegionNamesEqual(t, "CreateCollection", popCol.RegionNames, expectedColRegions)
 
-	updatedPopCol, err := studioSvc.UpdateCollection(ctx, adminID, models.RoleAdmin, popCol.IDCollection, models.UpdateCollectionRequest{
-		Title:      "Ruta Dialectal Variada Editada",
-		IsPublic:   true,
-		IsOfficial: true,
+	updated, err := studioSvc.UpdateCollection(ctx, adminID, models.RoleAdmin, popCol.IDCollection, models.UpdateCollectionRequest{
+		Title: "Ruta Dialectal Variada Editada", IsPublic: true, IsOfficial: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateCollection populated failed: %v", err)
 	}
-	if !reflect.DeepEqual(updatedPopCol.RegionNames, expectedColRegions) {
-		t.Errorf("UpdateCollection RegionNames = %#v, want %v", updatedPopCol.RegionNames, expectedColRegions)
-	}
+	assertRegionNamesEqual(t, "UpdateCollection", updated.RegionNames, expectedColRegions)
 
 	colDetail, err := studioSvc.GetCollectionDetail(ctx, &adminID, utils.ToPtr(models.RoleAdmin), popCol.IDCollection)
 	if err != nil {
 		t.Fatalf("GetCollectionDetail populated failed: %v", err)
 	}
-	if !reflect.DeepEqual(colDetail.RegionNames, expectedColRegions) {
-		t.Errorf("GetCollectionDetail RegionNames = %#v, want %v", colDetail.RegionNames, expectedColRegions)
-	}
+	assertRegionNamesEqual(t, "GetCollectionDetail", colDetail.RegionNames, expectedColRegions)
 	if len(colDetail.Decks) != 2 {
 		t.Fatalf("expected 2 nested decks, got %d", len(colDetail.Decks))
 	}
-	if !reflect.DeepEqual(colDetail.Decks[0].RegionNames, expectedMulti) {
-		t.Errorf("nested deck[0] RegionNames = %#v, want %v", colDetail.Decks[0].RegionNames, expectedMulti)
-	}
-	if !reflect.DeepEqual(colDetail.Decks[1].RegionNames, []string{"Chile", "España"}) {
-		t.Errorf("nested deck[1] RegionNames = %#v, want [Chile España]", colDetail.Decks[1].RegionNames)
-	}
+	assertRegionNamesEqual(t, "nested deck[0]", colDetail.Decks[0].RegionNames, expectedMulti)
+	assertRegionNamesEqual(t, "nested deck[1]", colDetail.Decks[1].RegionNames, []string{"Chile", "España"})
+	return popCol
+}
 
+func verifyCollectionListingsRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, adminID string, popColID, emptyColID int, expectedColRegions []string) {
+	t.Helper()
 	publicCols, err := studioSvc.ListPublicCollections(ctx, nil)
 	if err != nil {
 		t.Fatalf("ListPublicCollections failed: %v", err)
 	}
-	foundPopPublic := false
-	foundEmptyColPublic := false
+	foundPopPublic, foundEmptyColPublic := false, false
 	for _, c := range publicCols {
-		if c.IDCollection == popCol.IDCollection {
+		if c.IDCollection == popColID {
 			foundPopPublic = true
-			if !reflect.DeepEqual(c.RegionNames, expectedColRegions) {
-				t.Errorf("ListPublicCollections pop RegionNames = %#v, want %v", c.RegionNames, expectedColRegions)
-			}
+			assertRegionNamesEqual(t, "ListPublicCollections pop", c.RegionNames, expectedColRegions)
 		}
-		if c.IDCollection == emptyCol.IDCollection {
+		if c.IDCollection == emptyColID {
 			foundEmptyColPublic = true
-			if c.RegionNames == nil || len(c.RegionNames) != 0 {
-				t.Errorf("ListPublicCollections empty RegionNames = %#v, want []string{}", c.RegionNames)
-			}
+			assertEmptyRegionNames(t, "ListPublicCollections empty", c.RegionNames)
 		}
 	}
 	if !foundPopPublic || !foundEmptyColPublic {
@@ -810,17 +748,12 @@ func TestStudioService_DynamicRegionDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListStudioCollections failed: %v", err)
 	}
-	foundPopStudio := false
 	for _, c := range studioCols {
-		if c.IDCollection == popCol.IDCollection {
-			foundPopStudio = true
-			if !reflect.DeepEqual(c.RegionNames, expectedColRegions) {
-				t.Errorf("ListStudioCollections pop RegionNames = %#v, want %v", c.RegionNames, expectedColRegions)
-			}
+		if c.IDCollection == popColID {
+			assertRegionNamesEqual(t, "ListStudioCollections pop", c.RegionNames, expectedColRegions)
+			return
 		}
 	}
-	if !foundPopStudio {
-		t.Fatalf("expected popCol in ListStudioCollections for admin")
-	}
+	t.Fatalf("expected popCol in ListStudioCollections for admin")
 }
 

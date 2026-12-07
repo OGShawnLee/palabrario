@@ -52,7 +52,7 @@ func (h *DictionaryHandler) Search(w http.ResponseWriter, r *http.Request) {
 
 // GetByID maneja GET /api/v1/words/{id}
 func (h *DictionaryHandler) GetByID(w http.ResponseWriter, r *http.Request) {
-	wordID, ok := parsePositiveIntParam(w, r, "id", "El identificador de palabra debe ser un número entero positivo")
+	wordID, ok := parsePositiveIntParam(w, r, "id", errMsgInvalidWordID)
 	if !ok {
 		return
 	}
@@ -132,13 +132,13 @@ func (h *DictionaryHandler) ExploreWords(w http.ResponseWriter, r *http.Request)
 func (h *DictionaryHandler) CreateWord(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
 	var req models.CreateWordProposalRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -156,18 +156,18 @@ func (h *DictionaryHandler) CreateWord(w http.ResponseWriter, r *http.Request) {
 func (h *DictionaryHandler) UpdateWord(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	wordID, valid := parsePositiveIntParam(w, r, "id", "El identificador de palabra debe ser un número entero positivo")
+	wordID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidWordID)
 	if !valid {
 		return
 	}
 
 	var req models.UpdateWordRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -185,18 +185,18 @@ func (h *DictionaryHandler) UpdateWord(w http.ResponseWriter, r *http.Request) {
 func (h *DictionaryHandler) CreateSense(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	wordID, valid := parsePositiveIntParam(w, r, "id", "El identificador de palabra debe ser un número entero positivo")
+	wordID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidWordID)
 	if !valid {
 		return
 	}
 
 	var req models.CreateSenseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -214,18 +214,18 @@ func (h *DictionaryHandler) CreateSense(w http.ResponseWriter, r *http.Request) 
 func (h *DictionaryHandler) UpdateSense(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
 
 	var req models.UpdateSenseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -243,11 +243,11 @@ func (h *DictionaryHandler) UpdateSense(w http.ResponseWriter, r *http.Request) 
 func (h *DictionaryHandler) DeleteSense(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
@@ -265,18 +265,18 @@ func (h *DictionaryHandler) DeleteSense(w http.ResponseWriter, r *http.Request) 
 func (h *DictionaryHandler) CreateExample(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
 
 	var req models.CreateExampleInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -294,7 +294,7 @@ func (h *DictionaryHandler) CreateExample(w http.ResponseWriter, r *http.Request
 func (h *DictionaryHandler) UpdateExample(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -305,7 +305,7 @@ func (h *DictionaryHandler) UpdateExample(w http.ResponseWriter, r *http.Request
 
 	var req models.CreateExampleInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -323,7 +323,7 @@ func (h *DictionaryHandler) UpdateExample(w http.ResponseWriter, r *http.Request
 func (h *DictionaryHandler) DeleteExample(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -357,7 +357,7 @@ func (h *DictionaryHandler) ListConcepts(w http.ResponseWriter, r *http.Request)
 func (h *DictionaryHandler) CreateConcept(w http.ResponseWriter, r *http.Request) {
 	var req models.CreateConceptRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -375,7 +375,7 @@ func (h *DictionaryHandler) CreateConcept(w http.ResponseWriter, r *http.Request
 func (h *DictionaryHandler) LinkConcept(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -401,7 +401,7 @@ func (h *DictionaryHandler) LinkConcept(w http.ResponseWriter, r *http.Request) 
 func (h *DictionaryHandler) UnlinkConcept(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 

@@ -42,6 +42,13 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 		{IDSense: 201, Lemma: "Pibe", RegionName: "Argentina", ShortDefinition: "Chico o joven"},
 	}
 
+	assertNewStageQuestions(t, deckPool, globalPool)
+	assertLearningStageQuestions(t, deckPool, globalPool)
+	assertReviewingAndMasteredQuestions(t, deckPool, globalPool)
+}
+
+func assertNewStageQuestions(t *testing.T, deckPool, globalPool []service.DistractorCandidate) {
+	t.Helper()
 	t.Run("NEW_WORD_TO_IMAGE_when_visual_pool_sufficient", func(t *testing.T) {
 		card := models.StudyCardItem{
 			IDSense:         101,
@@ -58,14 +65,8 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			"/uploads/sense/cuate.webp",
 		}
 		q := service.BuildStudyQuestion(card, deckPool, globalPool, nil, visualPool)
-		if q.Modality != "WORD_TO_IMAGE" {
-			t.Fatalf("expected WORD_TO_IMAGE, got %s", q.Modality)
-		}
-		if q.CorrectAnswer != "/uploads/sense/guagua.webp" {
-			t.Fatalf("unexpected correct answer: %s", q.CorrectAnswer)
-		}
-		if len(q.Options) != 4 {
-			t.Fatalf("expected 4 options, got %d", len(q.Options))
+		if q.Modality != "WORD_TO_IMAGE" || q.CorrectAnswer != "/uploads/sense/guagua.webp" || len(q.Options) != 4 {
+			t.Fatalf("unexpected WORD_TO_IMAGE question: %+v", q)
 		}
 		assertUniqueOptionsContain(t, q.Options, q.CorrectAnswer)
 	})
@@ -82,16 +83,16 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			{IDSense: 199, Lemma: "Guagua", RegionName: "Chile", ShortDefinition: "Bebé o niño pequeño"},
 		}
 		q := service.BuildStudyQuestion(card, deckPool, globalPool, traps, nil)
-		if q.Modality != "WORD_TO_DEFINITION" {
-			t.Fatalf("expected WORD_TO_DEFINITION, got %s", q.Modality)
-		}
-		if len(q.Options) != 4 {
-			t.Fatalf("expected 4 options, got %d", len(q.Options))
+		if q.Modality != "WORD_TO_DEFINITION" || len(q.Options) != 4 {
+			t.Fatalf("unexpected WORD_TO_DEFINITION question: %+v", q)
 		}
 		assertUniqueOptionsContain(t, q.Options, "Autobús urbano")
 		assertUniqueOptionsContain(t, q.Options, "Bebé o niño pequeño")
 	})
+}
 
+func assertLearningStageQuestions(t *testing.T, deckPool, globalPool []service.DistractorCandidate) {
+	t.Helper()
 	t.Run("LEARNING_SENTENCE_COMPLETION_masks_accented_lemma", func(t *testing.T) {
 		card := models.StudyCardItem{
 			IDSense:         105,
@@ -105,14 +106,8 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			},
 		}
 		q := service.BuildStudyQuestion(card, deckPool, globalPool, nil, nil)
-		if q.Modality != "SENTENCE_COMPLETION" {
-			t.Fatalf("expected SENTENCE_COMPLETION, got %s", q.Modality)
-		}
-		if !strings.Contains(q.Prompt, "_____") {
-			t.Fatalf("expected masked blank in prompt, got %q", q.Prompt)
-		}
-		if q.CorrectAnswer != "Cañón" {
-			t.Fatalf("expected Cañón, got %q", q.CorrectAnswer)
+		if q.Modality != "SENTENCE_COMPLETION" || !strings.Contains(q.Prompt, "_____") || q.CorrectAnswer != "Cañón" {
+			t.Fatalf("unexpected SENTENCE_COMPLETION question: %+v", q)
 		}
 		assertUniqueOptionsContain(t, q.Options, "Cañón")
 	})
@@ -131,7 +126,10 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			t.Fatalf("expected DEFINITION_TO_WORD with AcceptsTypedInput=false, got %s (%v)", q.Modality, q.AcceptsTypedInput)
 		}
 	})
+}
 
+func assertReviewingAndMasteredQuestions(t *testing.T, deckPool, globalPool []service.DistractorCandidate) {
+	t.Helper()
 	t.Run("REVIEWING_REGIONAL_EQUIVALENT", func(t *testing.T) {
 		card := models.StudyCardItem{
 			IDSense:         101,
@@ -145,11 +143,8 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			},
 		}
 		q := service.BuildStudyQuestion(card, deckPool, globalPool, nil, nil)
-		if q.Modality != "REGIONAL_EQUIVALENT" {
-			t.Fatalf("expected REGIONAL_EQUIVALENT, got %s", q.Modality)
-		}
-		if q.CorrectAnswer != "Camión" {
-			t.Fatalf("expected Camión, got %s", q.CorrectAnswer)
+		if q.Modality != "REGIONAL_EQUIVALENT" || q.CorrectAnswer != "Camión" {
+			t.Fatalf("unexpected REGIONAL_EQUIVALENT question: %+v", q)
 		}
 		if !strings.Contains(q.Prompt, "México") || !strings.Contains(q.Prompt, "Guagua") {
 			t.Fatalf("unexpected regional prompt: %s", q.Prompt)
@@ -167,11 +162,8 @@ func TestBuildStudyQuestion_AllStagesAndFallbacks(t *testing.T) {
 			CurrentMastery:  &models.UserMastery{ProgressStage: models.StageMastered},
 		}
 		q := service.BuildStudyQuestion(card, deckPool, globalPool, nil, nil)
-		if q.Modality != "DEFINITION_TO_WORD" || !q.AcceptsTypedInput {
-			t.Fatalf("expected DEFINITION_TO_WORD with AcceptsTypedInput=true, got %s (%v)", q.Modality, q.AcceptsTypedInput)
-		}
-		if len(q.Options) != 4 {
-			t.Fatalf("expected 4 fallback options for mobile toggle, got %d", len(q.Options))
+		if q.Modality != "DEFINITION_TO_WORD" || !q.AcceptsTypedInput || len(q.Options) != 4 {
+			t.Fatalf("unexpected MASTERED question: %+v", q)
 		}
 		assertUniqueOptionsContain(t, q.Options, "Chamba")
 	})
@@ -240,6 +232,13 @@ func TestApplyPracticeSafeSM2(t *testing.T) {
 		LastReviewedAt:      now.AddDate(0, 0, -2),
 	}
 
+	assertPracticeCorrectNoIntervalInflation(t, prev, now, future)
+	assertPracticeMissTriggersLapse(t, prev, now)
+	assertDueCorrectAdvancesSM2(t, prev, now)
+}
+
+func assertPracticeCorrectNoIntervalInflation(t *testing.T, prev *models.UserMastery, now, future time.Time) {
+	t.Helper()
 	t.Run("practice_correct_does_not_inflate_interval", func(t *testing.T) {
 		updated, xp := service.ApplyPracticeSafeSM2(prev, 4, false, now)
 		if xp != 10 {
@@ -252,7 +251,10 @@ func TestApplyPracticeSafeSM2(t *testing.T) {
 			t.Fatalf("unexpected stage or times_reviewed: %+v", updated)
 		}
 	})
+}
 
+func assertPracticeMissTriggersLapse(t *testing.T, prev *models.UserMastery, now time.Time) {
+	t.Helper()
 	t.Run("practice_miss_triggers_SM2_lapse", func(t *testing.T) {
 		updated, xp := service.ApplyPracticeSafeSM2(prev, 1, false, now)
 		if xp != 5 {
@@ -262,7 +264,10 @@ func TestApplyPracticeSafeSM2(t *testing.T) {
 			t.Fatalf("expected SM-2 lapse, got %+v", updated)
 		}
 	})
+}
 
+func assertDueCorrectAdvancesSM2(t *testing.T, prev *models.UserMastery, now time.Time) {
+	t.Helper()
 	t.Run("due_correct_advances_SM2", func(t *testing.T) {
 		updated, xp := service.ApplyPracticeSafeSM2(prev, 4, true, now)
 		if xp != 20 {

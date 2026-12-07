@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -19,7 +20,13 @@ import (
 	"palabrario/pkg/models"
 )
 
-const defaultRefreshTokenTTL = 168 * time.Hour
+const (
+	defaultRefreshTokenTTL = 168 * time.Hour
+	errInvalidEmailFormat  = "Please enter a valid email address."
+	errAccountSuspended    = "This account has been suspended by an administrator."
+	errSessionInvalid      = "User session is no longer valid."
+	errInvalidUserID       = "Invalid user identifier."
+)
 
 var (
 	usernameRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{2,49}$`)
@@ -69,15 +76,15 @@ func NewIdentityService(databaseInstance *database.DB, tokenService *auth.TokenS
 
 func validateEmail(email string) error {
 	if email == "" || len(email) > 255 || strings.ContainsAny(email, " \t\r\n") {
-		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", "Please enter a valid email address.")
+		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", errInvalidEmailFormat)
 	}
 	addr, err := mail.ParseAddress(email)
 	if err != nil || addr.Address != email {
-		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", "Please enter a valid email address.")
+		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", errInvalidEmailFormat)
 	}
 	local, domain, ok := strings.Cut(email, "@")
 	if !ok || local == "" || domain == "" || !strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
-		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", "Please enter a valid email address.")
+		return NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", errInvalidEmailFormat)
 	}
 	return nil
 }
@@ -227,7 +234,7 @@ func (s *identityService) SignIn(ctx context.Context, req models.SignInRequest) 
 	}
 
 	if !row.IsActive {
-		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", "This account has been suspended by an administrator.")
+		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", errAccountSuspended)
 	}
 
 	rawRefresh, refreshHash, err := auth.GenerateRefreshToken()
@@ -287,38 +294,24 @@ func (s *identityService) RefreshToken(ctx context.Context, refreshToken string)
 
 	qtx := s.queries.WithTx(tx)
 
-	stored, err := qtx.GetRefreshTokenForUpdate(ctx, tokenHash)
+	stored, err := validateRefreshTokenRecord(ctx, qtx, tokenHash)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_REVOKED", "Refresh token is invalid or has been revoked.")
-		}
-		return nil, fmt.Errorf("failed to look up refresh token: %w", err)
-	}
-
-	if stored.RevokedAt.Valid {
-		return nil, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_REVOKED", "Refresh token has already been revoked.")
-	}
-
-	if !stored.ExpiresAt.Valid || !stored.ExpiresAt.Time.After(time.Now().UTC()) {
-		return nil, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_EXPIRED", "Refresh token has expired. Please sign in again.")
+		return nil, err
 	}
 
 	profileRow, err := qtx.GetUserProfileByID(ctx, stored.IDAccount)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", "User session is no longer valid.")
+			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", errSessionInvalid)
 		}
 		return nil, fmt.Errorf("failed to load user profile: %w", err)
 	}
 
 	if !profileRow.IsActive {
-		if err := qtx.RevokeAllRefreshTokensForAccount(ctx, stored.IDAccount); err != nil {
-			return nil, fmt.Errorf("failed to revoke refresh tokens for suspended account: %w", err)
+		if err := s.revokeSuspendedAccountTokens(ctx, tx, qtx, stored.IDAccount); err != nil {
+			return nil, err
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("failed to commit revocation for suspended account: %w", err)
-		}
-		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", "This account has been suspended by an administrator.")
+		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", errAccountSuspended)
 	}
 
 	if err := qtx.RevokeRefreshTokenByID(ctx, stored.IDToken); err != nil {
@@ -384,7 +377,7 @@ func (s *identityService) SignOut(ctx context.Context, refreshToken string) erro
 }
 
 func (s *identityService) GetMe(ctx context.Context, userID string) (*models.UserProfile, error) {
-	parsedUUID, err := ParseDomainUUID(userID, "Invalid user identifier.")
+	parsedUUID, err := ParseDomainUUID(userID, errInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -392,13 +385,13 @@ func (s *identityService) GetMe(ctx context.Context, userID string) (*models.Use
 	row, err := s.queries.GetUserProfileByID(ctx, parsedUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", "User session is no longer valid.")
+			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", errSessionInvalid)
 		}
 		return nil, MapDBError(err, "Failed to load user profile.")
 	}
 
 	if !row.IsActive {
-		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", "This account has been suspended by an administrator.")
+		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", errAccountSuspended)
 	}
 
 	return &models.UserProfile{
@@ -419,7 +412,7 @@ func (s *identityService) GetMe(ctx context.Context, userID string) (*models.Use
 }
 
 func (s *identityService) UpdateProfile(ctx context.Context, userID string, req models.UpdateProfileRequest) (*models.UserProfile, error) {
-	parsedUUID, err := ParseDomainUUID(userID, "Invalid user identifier.")
+	parsedUUID, err := ParseDomainUUID(userID, errInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -444,12 +437,12 @@ func (s *identityService) UpdateProfile(ctx context.Context, userID string, req 
 	state, err := s.queries.GetAuthAccountStateByID(ctx, parsedUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", "User session is no longer valid.")
+			return nil, NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", errSessionInvalid)
 		}
 		return nil, MapDBError(err, "Failed to verify account status.")
 	}
 	if !state.IsActive {
-		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", "This account has been suspended by an administrator.")
+		return nil, NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", errAccountSuspended)
 	}
 
 	row, err := s.queries.UpdateUserProfile(ctx, db.UpdateUserProfileParams{
@@ -480,7 +473,7 @@ func (s *identityService) UpdateProfile(ctx context.Context, userID string, req 
 }
 
 func (s *identityService) ChangePassword(ctx context.Context, userID string, req models.ChangePasswordRequest) error {
-	parsedUUID, err := ParseDomainUUID(userID, "Invalid user identifier.")
+	parsedUUID, err := ParseDomainUUID(userID, errInvalidUserID)
 	if err != nil {
 		return err
 	}
@@ -495,13 +488,13 @@ func (s *identityService) ChangePassword(ctx context.Context, userID string, req
 	account, err := s.queries.GetAccountByID(ctx, parsedUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", "User session is no longer valid.")
+			return NewDomainErrorWithCode(ErrUnauthorized, "UNAUTHORIZED", errSessionInvalid)
 		}
 		return MapDBError(err, "Failed to look up account.")
 	}
 
 	if !account.IsActive {
-		return NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", "This account has been suspended by an administrator.")
+		return NewDomainErrorWithCode(ErrForbidden, "ACCOUNT_SUSPENDED", errAccountSuspended)
 	}
 
 	if !auth.CheckPassword(req.CurrentPassword, account.PasswordHash) {
@@ -554,74 +547,23 @@ func (s *identityService) GetPublicProfileByUsername(ctx context.Context, viewer
 		return nil, MapDBError(err, "User not found.")
 	}
 
-	isOwner := false
-	if viewerID != nil && strings.TrimSpace(*viewerID) != "" {
-		if strings.EqualFold(userRow.IDUser.String(), strings.TrimSpace(*viewerID)) {
-			isOwner = true
-		}
-	}
+	isOwner := viewerID != nil && strings.EqualFold(userRow.IDUser.String(), strings.TrimSpace(*viewerID))
 
-	// 1. Achievements
-	achRows, err := s.queries.ListUserAchievements(ctx, userRow.IDUser)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("failed to load user achievements: %w", err)
-	}
-	unlockedBadges := make([]models.AchievementStatus, 0, len(achRows))
-	for _, a := range achRows {
-		unlockedBadges = append(unlockedBadges, mapListUserAchievementRow(a))
-	}
-
-	// 2. Public decks
-	deckRows, err := s.queries.ListUserPublicDecks(ctx, userRow.IDUser)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("failed to load user public decks: %w", err)
-	}
-	publicDecks := make([]models.Deck, 0, len(deckRows))
-	for _, d := range deckRows {
-		publicDecks = append(publicDecks, models.Deck{
-			IDDeck:      int(d.IDDeck),
-			IDUser:      d.IDUser.String(),
-			Title:       d.Title,
-			Description: TextToPtr(d.Description),
-			IsPublic:    d.IsPublic,
-			IsOfficial:  d.IsOfficial,
-			ItemCount:   int(d.ItemCount),
-			CreatedAt:   d.CreatedAt.Time,
-			UpdatedAt:   d.UpdatedAt.Time,
-		})
-	}
-
-	// 3. Public collections
-	colRows, err := s.queries.ListUserPublicCollections(ctx, userRow.IDUser)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("failed to load user public collections: %w", err)
-	}
-	publicCollections := make([]models.Collection, 0, len(colRows))
-	for _, c := range colRows {
-		publicCollections = append(publicCollections, models.Collection{
-			IDCollection: int(c.IDCollection),
-			IDUser:       c.IDUser.String(),
-			Title:        c.Title,
-			Description:  TextToPtr(c.Description),
-			IsPublic:     c.IsPublic,
-			IsFeatured:   c.IsFeatured,
-			IsOfficial:   c.IsOfficial,
-			CreatedAt:    c.CreatedAt.Time,
-			UpdatedAt:    c.UpdatedAt.Time,
-		})
-	}
-
-	// 4. Arena stats
-	matchesWon := 0
-	podiumCount := 0
-	stats, err := s.queries.GetUserArenaStats(ctx, UUIDToPgtype(userRow.IDUser))
+	unlockedBadges, err := s.loadUserAchievements(ctx, userRow.IDUser)
 	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("failed to load user arena stats: %w", err)
-		}
-	} else {
-		matchesWon = int(stats.MatchesWon)
-		podiumCount = int(stats.PodiumCount)
+		return nil, err
+	}
+	publicDecks, err := s.loadUserPublicDecks(ctx, userRow.IDUser)
+	if err != nil {
+		return nil, err
+	}
+	publicCollections, err := s.loadUserPublicCollections(ctx, userRow.IDUser)
+	if err != nil {
+		return nil, err
+	}
+	matchesWon, podiumCount, err := s.loadUserArenaWinStats(ctx, userRow.IDUser)
+	if err != nil {
+		return nil, err
 	}
 
 	publicProfile := &models.PublicUserProfile{
@@ -644,25 +586,124 @@ func (s *identityService) GetPublicProfileByUsername(ctx context.Context, viewer
 		CreatedAt:         userRow.CreatedAt.Time,
 	}
 
-	// Owner-only private fields (RN01)
 	if isOwner {
-		email := userRow.Email
-		publicProfile.Email = &email
-
-		privCount, err := s.queries.CountUserPrivateDecks(ctx, userRow.IDUser)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("failed to count private decks: %w", err)
+		if err := s.populateOwnerPrivateCounts(ctx, userRow.IDUser, userRow.Email, publicProfile); err != nil {
+			return nil, err
 		}
-		privInt := int(privCount)
-		publicProfile.PrivateDecksCount = &privInt
-
-		dueCount, err := s.queries.CountDueStudySessionCardsAll(ctx, userRow.IDUser)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("failed to count due review cards: %w", err)
-		}
-		dueInt := int(dueCount)
-		publicProfile.DueReviewsToday = &dueInt
 	}
 
 	return publicProfile, nil
+}
+
+func validateRefreshTokenRecord(ctx context.Context, qtx *db.Queries, tokenHash string) (db.RefreshToken, error) {
+	stored, err := qtx.GetRefreshTokenForUpdate(ctx, tokenHash)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.RefreshToken{}, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_REVOKED", "Refresh token is invalid or has been revoked.")
+		}
+		return db.RefreshToken{}, fmt.Errorf("failed to look up refresh token: %w", err)
+	}
+	if stored.RevokedAt.Valid {
+		return db.RefreshToken{}, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_REVOKED", "Refresh token has already been revoked.")
+	}
+	if !stored.ExpiresAt.Valid || !stored.ExpiresAt.Time.After(time.Now().UTC()) {
+		return db.RefreshToken{}, NewDomainErrorWithCode(ErrUnauthorized, "TOKEN_EXPIRED", "Refresh token has expired. Please sign in again.")
+	}
+	return stored, nil
+}
+
+func (s *identityService) revokeSuspendedAccountTokens(ctx context.Context, tx pgx.Tx, qtx *db.Queries, accountID uuid.UUID) error {
+	if err := qtx.RevokeAllRefreshTokensForAccount(ctx, accountID); err != nil {
+		return fmt.Errorf("failed to revoke refresh tokens for suspended account: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit revocation for suspended account: %w", err)
+	}
+	return nil
+}
+
+func (s *identityService) loadUserAchievements(ctx context.Context, userID uuid.UUID) ([]models.AchievementStatus, error) {
+	achRows, err := s.queries.ListUserAchievements(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to load user achievements: %w", err)
+	}
+	unlockedBadges := make([]models.AchievementStatus, 0, len(achRows))
+	for _, a := range achRows {
+		unlockedBadges = append(unlockedBadges, mapListUserAchievementRow(a))
+	}
+	return unlockedBadges, nil
+}
+
+func (s *identityService) loadUserPublicDecks(ctx context.Context, userID uuid.UUID) ([]models.Deck, error) {
+	deckRows, err := s.queries.ListUserPublicDecks(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to load user public decks: %w", err)
+	}
+	publicDecks := make([]models.Deck, 0, len(deckRows))
+	for _, d := range deckRows {
+		publicDecks = append(publicDecks, models.Deck{
+			IDDeck:      int(d.IDDeck),
+			IDUser:      d.IDUser.String(),
+			Title:       d.Title,
+			Description: TextToPtr(d.Description),
+			IsPublic:    d.IsPublic,
+			IsOfficial:  d.IsOfficial,
+			ItemCount:   int(d.ItemCount),
+			CreatedAt:   d.CreatedAt.Time,
+			UpdatedAt:   d.UpdatedAt.Time,
+		})
+	}
+	return publicDecks, nil
+}
+
+func (s *identityService) loadUserPublicCollections(ctx context.Context, userID uuid.UUID) ([]models.Collection, error) {
+	colRows, err := s.queries.ListUserPublicCollections(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to load user public collections: %w", err)
+	}
+	publicCollections := make([]models.Collection, 0, len(colRows))
+	for _, c := range colRows {
+		publicCollections = append(publicCollections, models.Collection{
+			IDCollection: int(c.IDCollection),
+			IDUser:       c.IDUser.String(),
+			Title:        c.Title,
+			Description:  TextToPtr(c.Description),
+			IsPublic:     c.IsPublic,
+			IsFeatured:   c.IsFeatured,
+			IsOfficial:   c.IsOfficial,
+			CreatedAt:    c.CreatedAt.Time,
+			UpdatedAt:    c.UpdatedAt.Time,
+		})
+	}
+	return publicCollections, nil
+}
+
+func (s *identityService) loadUserArenaWinStats(ctx context.Context, userID uuid.UUID) (matchesWon, podiumCount int, err error) {
+	stats, err := s.queries.GetUserArenaStats(ctx, UUIDToPgtype(userID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, 0, nil
+		}
+		return 0, 0, fmt.Errorf("failed to load user arena stats: %w", err)
+	}
+	return int(stats.MatchesWon), int(stats.PodiumCount), nil
+}
+
+func (s *identityService) populateOwnerPrivateCounts(ctx context.Context, userID uuid.UUID, email string, publicProfile *models.PublicUserProfile) error {
+	publicProfile.Email = &email
+
+	privCount, err := s.queries.CountUserPrivateDecks(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("failed to count private decks: %w", err)
+	}
+	privInt := int(privCount)
+	publicProfile.PrivateDecksCount = &privInt
+
+	dueCount, err := s.queries.CountDueStudySessionCardsAll(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("failed to count due review cards: %w", err)
+	}
+	dueInt := int(dueCount)
+	publicProfile.DueReviewsToday = &dueInt
+	return nil
 }

@@ -15,10 +15,15 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	errDictInvalidUserID = "Identificador de usuario no válido"
+	errDictSenseNotFound = "Acepción no encontrada"
+)
+
 // DictionaryService define el contrato SOA del Módulo 3 (Léxico y Búsqueda Dialectal — CU05, CU06)
 // según la sección 2.3 de .context/INTERFACES.md.
 type DictionaryService interface {
-	SearchDropdown(ctx context.Context, query string, userDialect string, limit int) ([]models.WordSearchResult, error)
+	SearchDropdown(ctx context.Context, query, userDialect string, limit int) ([]models.WordSearchResult, error)
 	GetWordDetail(ctx context.Context, wordID int) (*models.WordDetail, error)
 	ListRegions(ctx context.Context) ([]models.Region, error)
 	GetWordOfTheDay(ctx context.Context, dialect string) (*models.WordDetail, error)
@@ -33,8 +38,8 @@ type DictionaryService interface {
 	DeleteExample(ctx context.Context, actorID string, actorRole models.AccountRole, exampleID int) error
 	ListSemanticConcepts(ctx context.Context, search string) ([]models.SemanticConcept, error)
 	CreateSemanticConcept(ctx context.Context, req models.CreateConceptRequest) (*models.SemanticConcept, error)
-	LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error
-	UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error
+	LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID, conceptID int) error
+	UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID, conceptID int) error
 }
 
 type dictionaryService struct {
@@ -50,7 +55,7 @@ func NewDictionaryService(databaseInstance *database.DB) DictionaryService {
 	}
 }
 
-func NewDictionaryServiceWithMediaCleanup(databaseInstance *database.DB, imageServiceURL string, jwtSecret string) DictionaryService {
+func NewDictionaryServiceWithMediaCleanup(databaseInstance *database.DB, imageServiceURL, jwtSecret string) DictionaryService {
 	return &dictionaryService{
 		db:           databaseInstance,
 		queries:      db.New(databaseInstance.Pool),
@@ -81,7 +86,7 @@ func NormalizeLemma(s string) string {
 	return b.String()
 }
 
-func (s *dictionaryService) SearchDropdown(ctx context.Context, query string, userDialect string, limit int) ([]models.WordSearchResult, error) {
+func (s *dictionaryService) SearchDropdown(ctx context.Context, query, userDialect string, limit int) ([]models.WordSearchResult, error) {
 	if userDialect == "" {
 		userDialect = "MX"
 	}
@@ -132,77 +137,17 @@ func (s *dictionaryService) GetWordDetail(ctx context.Context, wordID int) (*mod
 		return nil, fmt.Errorf("error consultando acepciones: %w", err)
 	}
 
-	// 3. Obtener ejemplos de uso
-	examplesRows, err := s.queries.GetExamplesByWordID(ctx, int32(wordID))
+	// 3. Obtener ejemplos de uso y conceptos semánticos
+	examplesMap, err := s.loadWordExamplesMap(ctx, int32(wordID))
 	if err != nil {
-		return nil, fmt.Errorf("error consultando ejemplos: %w", err)
+		return nil, err
 	}
-
-	// Indexar ejemplos por id_sense
-	examplesMap := make(map[int32][]models.Example)
-	for _, ex := range examplesRows {
-		examplesMap[ex.IDSense] = append(examplesMap[ex.IDSense], models.Example{
-			IDExample: int(ex.IDExample),
-			IDSense:   int(ex.IDSense),
-			Sentence:  ex.Sentence,
-			Source:    TextToPtr(ex.Source),
-		})
-	}
-
-	// Indexar conceptos semánticos por id_sense
-	conceptRows, err := s.queries.GetConceptMappingsByWordID(ctx, int32(wordID))
+	conceptsMap, err := s.loadWordConceptsMap(ctx, int32(wordID))
 	if err != nil {
-		return nil, fmt.Errorf("error consultando conceptos semánticos: %w", err)
-	}
-	conceptsMap := make(map[int32][]int)
-	for _, cm := range conceptRows {
-		conceptsMap[cm.IDSense] = append(conceptsMap[cm.IDSense], int(cm.IDConcept))
+		return nil, err
 	}
 
-	// Construir acepciones con sus respectivos ejemplos
-	senses := make([]models.SenseDetail, len(sensesRows))
-	for i, sr := range sensesRows {
-		countryCode := ""
-		if sr.CountryCode.Valid {
-			countryCode = sr.CountryCode.String
-		}
-
-		cefrStr := ""
-		if sr.CefrLevel.Valid {
-			cefrStr = string(sr.CefrLevel.CefrLevel)
-		}
-
-		freqStr := ""
-		if sr.UsageFrequency.Valid {
-			freqStr = string(sr.UsageFrequency.UsageFrequency)
-		}
-
-		senses[i] = models.SenseDetail{
-			IDSense:         int(sr.IDSense),
-			IDWord:          int(sr.IDWord),
-			RegionCode:      sr.RegionCode,
-			RegionName:      sr.RegionName,
-			CountryCode:     countryCode,
-			FlagEmoji:       sr.FlagEmoji,
-			ShortDefinition: sr.ShortDefinition,
-			Definition:      sr.Definition,
-			IsPrimary:       sr.IsPrimary,
-			IsTabooOrVulgar: sr.IsTabooOrVulgar,
-			CulturalNote:    TextToPtr(sr.CulturalNote),
-			ImageURL:        TextToPtr(sr.ImageUrl),
-			CEFRLevel:       cefrStr,
-			UsageFrequency:  freqStr,
-			State:           string(sr.State),
-			Examples:        examplesMap[sr.IDSense],
-			ConceptIDs:      conceptsMap[sr.IDSense],
-		}
-		if senses[i].Examples == nil {
-			senses[i].Examples = []models.Example{}
-		}
-		if senses[i].ConceptIDs == nil {
-			senses[i].ConceptIDs = []int{}
-		}
-	}
+	senses := buildWordSenseDetails(sensesRows, examplesMap, conceptsMap)
 
 	// 4. Obtener heterónimos (¿Cómo se dice en otros países?)
 	heteronymsRows, err := s.queries.GetHeteronymsByWordID(ctx, int32(wordID))
@@ -383,94 +328,29 @@ func (s *dictionaryService) ExploreWords(ctx context.Context, filter models.Word
 }
 
 func (s *dictionaryService) CreateWordProposal(ctx context.Context, actorID string, actorRole models.AccountRole, req models.CreateWordProposalRequest) (*models.WordDetail, error) {
-	lemma := strings.TrimSpace(req.Lemma)
-	if lemma == "" {
-		return nil, NewDomainError(ErrInvalidInput, "El lema de la palabra es obligatorio")
-	}
-	pos := strings.TrimSpace(strings.ToLower(req.PartOfSpeech))
-	if pos == "" {
-		return nil, NewDomainError(ErrInvalidInput, "La categoría gramatical (part_of_speech) es obligatoria")
-	}
-
-	initSense := req.InitialSense
-	if strings.TrimSpace(initSense.RegionCode) == "" {
-		return nil, NewDomainError(ErrInvalidInput, "El código de región para la acepción inicial es obligatorio")
-	}
-	if strings.TrimSpace(initSense.ShortDefinition) == "" {
-		return nil, NewDomainError(ErrInvalidInput, "La definición corta es obligatoria")
-	}
-	if len(initSense.ShortDefinition) > 255 {
-		return nil, NewDomainError(ErrInvalidInput, "La definición corta no debe exceder 255 caracteres")
-	}
-	if strings.TrimSpace(initSense.Definition) == "" {
-		return nil, NewDomainError(ErrInvalidInput, "La definición detallada es obligatoria")
-	}
-
-	// RN12: Validar formato seguro de URL multimedia de la palabra y acepción inicial
-	if err := ValidateInternalMediaURL(req.ImageURL); err != nil {
-		return nil, err
-	}
-	if err := ValidateInternalMediaURL(initSense.ImageURL); err != nil {
+	lemma, pos, err := validateCreateWordProposalRequest(req)
+	if err != nil {
 		return nil, err
 	}
 
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
-		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+		return nil, NewDomainError(ErrUnauthorized, errDictInvalidUserID)
 	}
 
-	// 1. Validar región del sentido
+	initSense := req.InitialSense
 	senseRegion, err := s.queries.GetRegionByCode(ctx, strings.ToUpper(strings.TrimSpace(initSense.RegionCode)))
 	if err != nil {
 		return nil, NewDomainError(ErrInvalidInput, "Región dialectal de la acepción no válida")
 	}
 
-	// 2. Resolver región de origen opcional
-	var originRegionUUID pgtype.UUID
-	if req.OriginRegionCode != nil && strings.TrimSpace(*req.OriginRegionCode) != "" {
-		orRow, err := s.queries.GetRegionByCode(ctx, strings.ToUpper(strings.TrimSpace(*req.OriginRegionCode)))
-		if err == nil {
-			originRegionUUID = UUIDToPgtype(orRow.IDRegion)
-		}
+	originRegionUUID := s.resolveOptionalRegionUUID(ctx, req.OriginRegionCode)
+	wordID, err := s.findOrCreateWord(ctx, lemma, pos, originRegionUUID, req)
+	if err != nil {
+		return nil, err
 	}
 
-	normalized := NormalizeLemma(lemma)
-
-	// 3. Buscar o crear la palabra
-	var wordID int32
-	existingWord, err := s.queries.GetWordByNormalizedLemmaAndPOS(ctx, db.GetWordByNormalizedLemmaAndPOSParams{
-		NormalizedLemma: normalized,
-		PartOfSpeech:    pos,
-	})
-	if err == nil {
-		wordID = existingWord.IDWord
-	} else if errors.Is(err, pgx.ErrNoRows) {
-		genderVal := db.WordGenderNEUTRAL
-		if req.Gender != "" {
-			genderVal = db.WordGender(req.Gender)
-		}
-
-		createdWord, err := s.queries.CreateWord(ctx, db.CreateWordParams{
-			Lemma:           lemma,
-			NormalizedLemma: normalized,
-			PartOfSpeech:    pos,
-			Gender:          db.NullWordGender{WordGender: genderVal, Valid: true},
-			Etymology:       PtrToText(req.Etymology),
-			FriendlyBlurb:   PtrToText(req.FriendlyBlurb),
-			ImageUrl:        PtrToText(req.ImageURL),
-			IDOriginRegion:  originRegionUUID,
-		})
-		if err != nil {
-			return nil, MapDBError(err, "Error al registrar la palabra en el diccionario")
-		}
-		wordID = createdWord.IDWord
-	} else {
-		return nil, MapDBError(err, "Error al comprobar existencia de la palabra")
-	}
-
-	// 4. Determinar estado inicial (DRAFT por defecto; submit_for_review=true -> PROPOSED para EDITOR, APPROVED para ADMIN)
 	initialState := resolveInitialSenseState(actorRole, initSense.SubmitForReview)
-
 	cefrVal := db.CefrLevelB1
 	if initSense.CEFRLevel != "" {
 		cefrVal = db.CefrLevel(initSense.CEFRLevel)
@@ -498,28 +378,181 @@ func (s *dictionaryService) CreateWordProposal(ctx context.Context, actorID stri
 		return nil, MapDBError(err, "Error al crear la acepción inicial")
 	}
 
-	// 5. Insertar ejemplos iniciales si se suministraron
+	s.attachInitialSenseExtras(ctx, actorUUID, createdSense.IDSense, initSense)
+
+	return s.GetWordDetail(ctx, int(wordID))
+}
+
+func (s *dictionaryService) loadWordExamplesMap(ctx context.Context, wordID int32) (map[int32][]models.Example, error) {
+	examplesRows, err := s.queries.GetExamplesByWordID(ctx, wordID)
+	if err != nil {
+		return nil, fmt.Errorf("error consultando ejemplos: %w", err)
+	}
+	examplesMap := make(map[int32][]models.Example)
+	for _, ex := range examplesRows {
+		examplesMap[ex.IDSense] = append(examplesMap[ex.IDSense], models.Example{
+			IDExample: int(ex.IDExample),
+			IDSense:   int(ex.IDSense),
+			Sentence:  ex.Sentence,
+			Source:    TextToPtr(ex.Source),
+		})
+	}
+	return examplesMap, nil
+}
+
+func (s *dictionaryService) loadWordConceptsMap(ctx context.Context, wordID int32) (map[int32][]int, error) {
+	conceptRows, err := s.queries.GetConceptMappingsByWordID(ctx, wordID)
+	if err != nil {
+		return nil, fmt.Errorf("error consultando conceptos semánticos: %w", err)
+	}
+	conceptsMap := make(map[int32][]int)
+	for _, cm := range conceptRows {
+		conceptsMap[cm.IDSense] = append(conceptsMap[cm.IDSense], int(cm.IDConcept))
+	}
+	return conceptsMap, nil
+}
+
+func buildWordSenseDetails(sensesRows []db.GetApprovedSensesByWordIDRow, examplesMap map[int32][]models.Example, conceptsMap map[int32][]int) []models.SenseDetail {
+	senses := make([]models.SenseDetail, len(sensesRows))
+	for i, sr := range sensesRows {
+		countryCode := ""
+		if sr.CountryCode.Valid {
+			countryCode = sr.CountryCode.String
+		}
+		cefrStr := ""
+		if sr.CefrLevel.Valid {
+			cefrStr = string(sr.CefrLevel.CefrLevel)
+		}
+		freqStr := ""
+		if sr.UsageFrequency.Valid {
+			freqStr = string(sr.UsageFrequency.UsageFrequency)
+		}
+		examples := examplesMap[sr.IDSense]
+		if examples == nil {
+			examples = []models.Example{}
+		}
+		conceptIDs := conceptsMap[sr.IDSense]
+		if conceptIDs == nil {
+			conceptIDs = []int{}
+		}
+
+		senses[i] = models.SenseDetail{
+			IDSense:         int(sr.IDSense),
+			IDWord:          int(sr.IDWord),
+			RegionCode:      sr.RegionCode,
+			RegionName:      sr.RegionName,
+			CountryCode:     countryCode,
+			FlagEmoji:       sr.FlagEmoji,
+			ShortDefinition: sr.ShortDefinition,
+			Definition:      sr.Definition,
+			IsPrimary:       sr.IsPrimary,
+			IsTabooOrVulgar: sr.IsTabooOrVulgar,
+			CulturalNote:    TextToPtr(sr.CulturalNote),
+			ImageURL:        TextToPtr(sr.ImageUrl),
+			CEFRLevel:       cefrStr,
+			UsageFrequency:  freqStr,
+			State:           string(sr.State),
+			Examples:        examples,
+			ConceptIDs:      conceptIDs,
+		}
+	}
+	return senses
+}
+
+func validateCreateWordProposalRequest(req models.CreateWordProposalRequest) (lemma, pos string, err error) {
+	lemma = strings.TrimSpace(req.Lemma)
+	if lemma == "" {
+		return "", "", NewDomainError(ErrInvalidInput, "El lema de la palabra es obligatorio")
+	}
+	pos = strings.TrimSpace(strings.ToLower(req.PartOfSpeech))
+	if pos == "" {
+		return "", "", NewDomainError(ErrInvalidInput, "La categoría gramatical (part_of_speech) es obligatoria")
+	}
+
+	initSense := req.InitialSense
+	if strings.TrimSpace(initSense.RegionCode) == "" {
+		return "", "", NewDomainError(ErrInvalidInput, "El código de región para la acepción inicial es obligatorio")
+	}
+	if strings.TrimSpace(initSense.ShortDefinition) == "" {
+		return "", "", NewDomainError(ErrInvalidInput, "La definición corta es obligatoria")
+	}
+	if len(initSense.ShortDefinition) > 255 {
+		return "", "", NewDomainError(ErrInvalidInput, "La definición corta no debe exceder 255 caracteres")
+	}
+	if strings.TrimSpace(initSense.Definition) == "" {
+		return "", "", NewDomainError(ErrInvalidInput, "La definición detallada es obligatoria")
+	}
+	if err := ValidateInternalMediaURL(req.ImageURL); err != nil {
+		return "", "", err
+	}
+	if err := ValidateInternalMediaURL(initSense.ImageURL); err != nil {
+		return "", "", err
+	}
+	return lemma, pos, nil
+}
+
+func (s *dictionaryService) resolveOptionalRegionUUID(ctx context.Context, regionCode *string) pgtype.UUID {
+	if regionCode == nil || strings.TrimSpace(*regionCode) == "" {
+		return pgtype.UUID{}
+	}
+	orRow, err := s.queries.GetRegionByCode(ctx, strings.ToUpper(strings.TrimSpace(*regionCode)))
+	if err != nil {
+		return pgtype.UUID{}
+	}
+	return UUIDToPgtype(orRow.IDRegion)
+}
+
+func (s *dictionaryService) findOrCreateWord(ctx context.Context, lemma, pos string, originRegionUUID pgtype.UUID, req models.CreateWordProposalRequest) (int32, error) {
+	normalized := NormalizeLemma(lemma)
+	existingWord, err := s.queries.GetWordByNormalizedLemmaAndPOS(ctx, db.GetWordByNormalizedLemmaAndPOSParams{
+		NormalizedLemma: normalized,
+		PartOfSpeech:    pos,
+	})
+	if err == nil {
+		return existingWord.IDWord, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, MapDBError(err, "Error al comprobar existencia de la palabra")
+	}
+
+	genderVal := db.WordGenderNEUTRAL
+	if req.Gender != "" {
+		genderVal = db.WordGender(req.Gender)
+	}
+	createdWord, err := s.queries.CreateWord(ctx, db.CreateWordParams{
+		Lemma:           lemma,
+		NormalizedLemma: normalized,
+		PartOfSpeech:    pos,
+		Gender:          db.NullWordGender{WordGender: genderVal, Valid: true},
+		Etymology:       PtrToText(req.Etymology),
+		FriendlyBlurb:   PtrToText(req.FriendlyBlurb),
+		ImageUrl:        PtrToText(req.ImageURL),
+		IDOriginRegion:  originRegionUUID,
+	})
+	if err != nil {
+		return 0, MapDBError(err, "Error al registrar la palabra en el diccionario")
+	}
+	return createdWord.IDWord, nil
+}
+
+func (s *dictionaryService) attachInitialSenseExtras(ctx context.Context, actorUUID uuid.UUID, senseID int32, initSense models.CreateSenseRequest) {
 	for _, ex := range initSense.Examples {
 		sent := strings.TrimSpace(ex.Sentence)
 		if len(sent) >= 5 {
 			_, _ = s.queries.CreateExample(ctx, db.CreateExampleParams{
-				IDSense:  createdSense.IDSense,
+				IDSense:  senseID,
 				IDEditor: actorUUID,
 				Sentence: sent,
 				Source:   PtrToText(ex.Source),
 			})
 		}
 	}
-
-	// 6. Vincular conceptos semánticos si se especificaron
 	for _, cID := range initSense.ConceptIDs {
 		_ = s.queries.LinkSenseToConcept(ctx, db.LinkSenseToConceptParams{
 			IDConcept: int32(cID),
-			IDSense:   createdSense.IDSense,
+			IDSense:   senseID,
 		})
 	}
-
-	return s.GetWordDetail(ctx, int(wordID))
 }
 
 func (s *dictionaryService) UpdateWord(ctx context.Context, actorID string, actorRole models.AccountRole, wordID int, req models.UpdateWordRequest) (*models.WordDetail, error) {
@@ -602,7 +635,7 @@ func (s *dictionaryService) CreateSense(ctx context.Context, actorID string, act
 
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
-		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+		return nil, NewDomainError(ErrUnauthorized, errDictInvalidUserID)
 	}
 
 	// Comprobar que la palabra exista
@@ -681,7 +714,7 @@ func resolveInitialSenseState(actorRole models.AccountRole, submitForReview bool
 func authorizeSenseEdit(actorID string, actorRole models.AccountRole, sense db.GetSenseByIDRow) error {
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
-		return NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+		return NewDomainError(ErrUnauthorized, errDictInvalidUserID)
 	}
 	if sense.State == db.ReviewStateDRAFT {
 		if sense.IDEditor != actorUUID {
@@ -698,7 +731,7 @@ func authorizeSenseEdit(actorID string, actorRole models.AccountRole, sense db.G
 func (s *dictionaryService) UpdateSense(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, req models.UpdateSenseRequest) (*models.SenseDetail, error) {
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Acepción no encontrada")
+		return nil, MapDBError(err, errDictSenseNotFound)
 	}
 
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
@@ -759,7 +792,7 @@ func (s *dictionaryService) UpdateSense(ctx context.Context, actorID string, act
 func (s *dictionaryService) DeleteSense(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) error {
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return MapDBError(err, "Acepción no encontrada")
+		return MapDBError(err, errDictSenseNotFound)
 	}
 
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
@@ -788,12 +821,12 @@ func (s *dictionaryService) CreateExample(ctx context.Context, actorID string, a
 
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
-		return nil, NewDomainError(ErrUnauthorized, "Identificador de usuario no válido")
+		return nil, NewDomainError(ErrUnauthorized, errDictInvalidUserID)
 	}
 
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Acepción no encontrada")
+		return nil, MapDBError(err, errDictSenseNotFound)
 	}
 
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
@@ -831,7 +864,7 @@ func (s *dictionaryService) UpdateExample(ctx context.Context, actorID string, a
 
 	senseRow, err := s.queries.GetSenseByID(ctx, exRow.IDSense)
 	if err != nil {
-		return nil, MapDBError(err, "Acepción no encontrada")
+		return nil, MapDBError(err, errDictSenseNotFound)
 	}
 
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
@@ -863,7 +896,7 @@ func (s *dictionaryService) DeleteExample(ctx context.Context, actorID string, a
 
 	senseRow, err := s.queries.GetSenseByID(ctx, exRow.IDSense)
 	if err != nil {
-		return MapDBError(err, "Acepción no encontrada")
+		return MapDBError(err, errDictSenseNotFound)
 	}
 
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
@@ -917,10 +950,10 @@ func (s *dictionaryService) CreateSemanticConcept(ctx context.Context, req model
 	}, nil
 }
 
-func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error {
+func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID, conceptID int) error {
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return MapDBError(err, "Acepción no encontrada")
+		return MapDBError(err, errDictSenseNotFound)
 	}
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
 		return err
@@ -936,10 +969,10 @@ func (s *dictionaryService) LinkSenseToConcept(ctx context.Context, actorID stri
 	return nil
 }
 
-func (s *dictionaryService) UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int, conceptID int) error {
+func (s *dictionaryService) UnlinkSenseFromConcept(ctx context.Context, actorID string, actorRole models.AccountRole, senseID, conceptID int) error {
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return MapDBError(err, "Acepción no encontrada")
+		return MapDBError(err, errDictSenseNotFound)
 	}
 	if err := authorizeSenseEdit(actorID, actorRole, senseRow); err != nil {
 		return err
@@ -959,7 +992,7 @@ func (s *dictionaryService) UnlinkSenseFromConcept(ctx context.Context, actorID 
 func (s *dictionaryService) getSenseDetailByID(ctx context.Context, senseID int) (*models.SenseDetail, error) {
 	sr, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Acepción no encontrada")
+		return nil, MapDBError(err, errDictSenseNotFound)
 	}
 
 	examplesRows, err := s.queries.GetExamplesBySenseID(ctx, int32(senseID))

@@ -17,6 +17,8 @@ import (
 	"palabrario/pkg/response"
 )
 
+const errInvalidAuthHeaderFormat = "Invalid authorization header format. Expected Bearer <token>."
+
 type AuthStateStore interface {
 	GetAuthAccountStateByID(ctx context.Context, idAccount uuid.UUID) (db.GetAuthAccountStateByIDRow, error)
 }
@@ -39,7 +41,7 @@ func (m *AuthMiddleware) verifyAccessToken(r *http.Request) (*auth.Claims, strin
 		return nil, "MISSING_TOKEN", "Authorization header is required."
 	}
 	if err != nil {
-		return nil, "INVALID_TOKEN_FORMAT", "Invalid authorization header format. Expected Bearer <token>."
+		return nil, "INVALID_TOKEN_FORMAT", errInvalidAuthHeaderFormat
 	}
 
 	claims, err := m.tokenService.VerifyToken(tokenStr)
@@ -130,7 +132,7 @@ func (m *AuthMiddleware) OptionalAuth(next http.Handler) http.Handler {
 			return
 		}
 		if err != nil {
-			response.ErrorWithCode(w, http.StatusUnauthorized, "INVALID_TOKEN_FORMAT", "Invalid authorization header format. Expected Bearer <token>.")
+			response.ErrorWithCode(w, http.StatusUnauthorized, "INVALID_TOKEN_FORMAT", errInvalidAuthHeaderFormat)
 			return
 		}
 
@@ -177,7 +179,7 @@ func (m *AuthMiddleware) RequireInternalService(next http.Handler) http.Handler 
 			return
 		}
 		if err != nil {
-			response.ErrorWithCode(w, http.StatusUnauthorized, "INVALID_TOKEN_FORMAT", "Invalid authorization header format. Expected Bearer <token>.")
+			response.ErrorWithCode(w, http.StatusUnauthorized, "INVALID_TOKEN_FORMAT", errInvalidAuthHeaderFormat)
 			return
 		}
 

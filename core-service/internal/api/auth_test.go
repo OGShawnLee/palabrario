@@ -233,86 +233,7 @@ func TestAuth_SignUp_Lifecycle_And_Validation(t *testing.T) {
 	client := newTestHTTPClient()
 
 	// 1. Validation failures return 400 VALIDATION_ERROR
-	invalidPayloads := []struct {
-		name string
-		req  models.SignUpRequest
-	}{
-		{
-			name: "short password",
-			req: models.SignUpRequest{
-				Email:         "short@palabrario.org",
-				Password:      "short",
-				Name:          "Short Pass",
-				UserName:      "short_pass_u",
-				AnchorDialect: "MX",
-			},
-		},
-		{
-			name: "password over 72 bytes",
-			req: models.SignUpRequest{
-				Email:         "over72@palabrario.org",
-				Password:      strings.Repeat("a", 73),
-				Name:          "Long Pass",
-				UserName:      "long_pass_u",
-				AnchorDialect: "MX",
-			},
-		},
-		{
-			name: "invalid email",
-			req: models.SignUpRequest{
-				Email:         "invalid-email",
-				Password:      "SecureTestPass123!",
-				Name:          "Bad Email",
-				UserName:      "bad_email_u",
-				AnchorDialect: "MX",
-			},
-		},
-		{
-			name: "invalid username characters",
-			req: models.SignUpRequest{
-				Email:         "badhandle@palabrario.org",
-				Password:      "SecureTestPass123!",
-				Name:          "Bad Handle",
-				UserName:      "bad handle!",
-				AnchorDialect: "MX",
-			},
-		},
-		{
-			name: "username over 50 chars",
-			req: models.SignUpRequest{
-				Email:         "longhandle@palabrario.org",
-				Password:      "SecureTestPass123!",
-				Name:          "Long Handle",
-				UserName:      strings.Repeat("a", 51),
-				AnchorDialect: "MX",
-			},
-		},
-		{
-			name: "invalid dialect",
-			req: models.SignUpRequest{
-				Email:         "dialect@palabrario.org",
-				Password:      "SecureTestPass123!",
-				Name:          "Bad Dialect",
-				UserName:      "bad_dialect_u",
-				AnchorDialect: "ZZ",
-			},
-		},
-	}
-
-	for _, tc := range invalidPayloads {
-		t.Run(tc.name, func(t *testing.T) {
-			resp := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/auth/sign-up", "", tc.req)
-			defer resp.Body.Close()
-
-			if resp.StatusCode != http.StatusBadRequest {
-				t.Fatalf("expected 400 Bad Request for %s, got %d", tc.name, resp.StatusCode)
-			}
-			errResp := decodeErrorResponse(t, resp)
-			if errResp.Code != "VALIDATION_ERROR" {
-				t.Errorf("expected code VALIDATION_ERROR, got %q", errResp.Code)
-			}
-		})
-	}
+	assertInvalidSignUpPayloads(t, client, server.URL)
 
 	// 2. Valid SignUp returns 201 + access & refresh tokens
 	signUpReq := models.SignUpRequest{
@@ -341,35 +262,92 @@ func TestAuth_SignUp_Lifecycle_And_Validation(t *testing.T) {
 	}
 
 	// 3. Duplicate email -> 409 EMAIL_ALREADY_EXISTS
-	dupEmailResp := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/auth/sign-up", "", models.SignUpRequest{
+	assertSignUpConflict(t, client, server.URL, models.SignUpRequest{
 		Email:         "nuevo_aprendiz@palabrario.org",
 		Password:      "SecureTestPass123!",
 		Name:          "Dup Email",
 		UserName:      "another_unique_handle",
 		AnchorDialect: "MX",
-	})
-	defer dupEmailResp.Body.Close()
-	if dupEmailResp.StatusCode != http.StatusConflict {
-		t.Fatalf("expected 409 Conflict for duplicate email, got %d", dupEmailResp.StatusCode)
-	}
-	if errResp := decodeErrorResponse(t, dupEmailResp); errResp.Code != "EMAIL_ALREADY_EXISTS" {
-		t.Errorf("expected EMAIL_ALREADY_EXISTS, got %q", errResp.Code)
-	}
+	}, "EMAIL_ALREADY_EXISTS")
 
 	// 4. Duplicate username -> 409 USERNAME_ALREADY_EXISTS
-	dupUserResp := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/auth/sign-up", "", models.SignUpRequest{
+	assertSignUpConflict(t, client, server.URL, models.SignUpRequest{
 		Email:         "different_email@palabrario.org",
 		Password:      "SecureTestPass123!",
 		Name:          "Dup User",
 		UserName:      "autouser_co",
 		AnchorDialect: "MX",
-	})
-	defer dupUserResp.Body.Close()
-	if dupUserResp.StatusCode != http.StatusConflict {
-		t.Fatalf("expected 409 Conflict for duplicate username, got %d", dupUserResp.StatusCode)
+	}, "USERNAME_ALREADY_EXISTS")
+}
+
+func assertInvalidSignUpPayloads(t *testing.T, client *http.Client, serverURL string) {
+	t.Helper()
+	invalidPayloads := []struct {
+		name string
+		req  models.SignUpRequest
+	}{
+		{
+			name: "short password",
+			req: models.SignUpRequest{
+				Email: "short@palabrario.org", Password: "short", Name: "Short Pass", UserName: "short_pass_u", AnchorDialect: "MX",
+			},
+		},
+		{
+			name: "password over 72 bytes",
+			req: models.SignUpRequest{
+				Email: "over72@palabrario.org", Password: strings.Repeat("a", 73), Name: "Long Pass", UserName: "long_pass_u", AnchorDialect: "MX",
+			},
+		},
+		{
+			name: "invalid email",
+			req: models.SignUpRequest{
+				Email: "invalid-email", Password: "SecureTestPass123!", Name: "Bad Email", UserName: "bad_email_u", AnchorDialect: "MX",
+			},
+		},
+		{
+			name: "invalid username characters",
+			req: models.SignUpRequest{
+				Email: "badhandle@palabrario.org", Password: "SecureTestPass123!", Name: "Bad Handle", UserName: "bad handle!", AnchorDialect: "MX",
+			},
+		},
+		{
+			name: "username over 50 chars",
+			req: models.SignUpRequest{
+				Email: "longhandle@palabrario.org", Password: "SecureTestPass123!", Name: "Long Handle", UserName: strings.Repeat("a", 51), AnchorDialect: "MX",
+			},
+		},
+		{
+			name: "invalid dialect",
+			req: models.SignUpRequest{
+				Email: "dialect@palabrario.org", Password: "SecureTestPass123!", Name: "Bad Dialect", UserName: "bad_dialect_u", AnchorDialect: "ZZ",
+			},
+		},
 	}
-	if errResp := decodeErrorResponse(t, dupUserResp); errResp.Code != "USERNAME_ALREADY_EXISTS" {
-		t.Errorf("expected USERNAME_ALREADY_EXISTS, got %q", errResp.Code)
+
+	for _, tc := range invalidPayloads {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := doJSONRequest(t, client, http.MethodPost, serverURL+"/api/v1/auth/sign-up", "", tc.req)
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("expected 400 Bad Request for %s, got %d", tc.name, resp.StatusCode)
+			}
+			if errResp := decodeErrorResponse(t, resp); errResp.Code != "VALIDATION_ERROR" {
+				t.Errorf("expected code VALIDATION_ERROR, got %q", errResp.Code)
+			}
+		})
+	}
+}
+
+func assertSignUpConflict(t *testing.T, client *http.Client, serverURL string, req models.SignUpRequest, expectedCode string) {
+	t.Helper()
+	resp := doJSONRequest(t, client, http.MethodPost, serverURL+"/api/v1/auth/sign-up", "", req)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict (%s), got %d", expectedCode, resp.StatusCode)
+	}
+	if errResp := decodeErrorResponse(t, resp); errResp.Code != expectedCode {
+		t.Errorf("expected %s, got %q", expectedCode, errResp.Code)
 	}
 }
 
@@ -507,30 +485,13 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 	}
 
 	client := newTestHTTPClient()
-	ctx := context.Background()
 
 	adminLogin := signInHTTP(t, client, server.URL, "admin@palabrario.org", "password123")
 	gaelLogin := signInHTTP(t, client, server.URL, "gael@palabrario.org", "password123")
 	silasLogin := signInHTTP(t, client, server.URL, "silas@palabrario.org", "password123")
 
 	// 1. Direct DB role sync check (without token_version bump) to prove claims.Role is synced from DB on Option B routes
-	if _, err := db.Pool.Exec(ctx, `UPDATE accounts SET role = 'ADMIN' WHERE email = 'silas@palabrario.org'`); err != nil {
-		t.Fatalf("failed promoting silas in DB: %v", err)
-	}
-	silasAdminList := doJSONRequest(t, client, http.MethodGet, server.URL+"/api/v1/governance/users", silasLogin.Token, nil)
-	defer silasAdminList.Body.Close()
-	if silasAdminList.StatusCode != http.StatusOK {
-		t.Fatalf("expected promoted user JWT to pass Option B RequireRole(ADMIN), got %d", silasAdminList.StatusCode)
-	}
-
-	if _, err := db.Pool.Exec(ctx, `UPDATE accounts SET role = 'LEARNER' WHERE email = 'silas@palabrario.org'`); err != nil {
-		t.Fatalf("failed demoting silas in DB: %v", err)
-	}
-	silasDemotedWrite := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/words", silasLogin.Token, map[string]any{})
-	defer silasDemotedWrite.Body.Close()
-	if silasDemotedWrite.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected demoted user JWT to fail RequireRole(EDITOR,ADMIN) with 403, got %d", silasDemotedWrite.StatusCode)
-	}
+	assertOptionBRoleSyncFromDB(t, client, server.URL, db, silasLogin.Token)
 
 	// 2. Governance promotion bumps token_version -> old JWT gets 401 TOKEN_REVOKED
 	promResp := doJSONRequest(t, client, http.MethodPut, server.URL+"/api/v1/governance/users/"+gaelLogin.User.IDUser+"/access", adminLogin.Token, models.UpdateUserRoleOrStatusRequest{
@@ -565,6 +526,33 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 		t.Fatalf("expected 200 OK suspending gael, got %d", suspResp.StatusCode)
 	}
 
+	assertSuspendedAccountBlocked(t, client, server.URL, db, gaelFresh, silasLogin.RefreshToken)
+}
+
+func assertOptionBRoleSyncFromDB(t *testing.T, client *http.Client, serverURL string, db *database.DB, silasToken string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := db.Pool.Exec(ctx, `UPDATE accounts SET role = 'ADMIN' WHERE email = 'silas@palabrario.org'`); err != nil {
+		t.Fatalf("failed promoting silas in DB: %v", err)
+	}
+	silasAdminList := doJSONRequest(t, client, http.MethodGet, serverURL+"/api/v1/governance/users", silasToken, nil)
+	defer silasAdminList.Body.Close()
+	if silasAdminList.StatusCode != http.StatusOK {
+		t.Fatalf("expected promoted user JWT to pass Option B RequireRole(ADMIN), got %d", silasAdminList.StatusCode)
+	}
+
+	if _, err := db.Pool.Exec(ctx, `UPDATE accounts SET role = 'LEARNER' WHERE email = 'silas@palabrario.org'`); err != nil {
+		t.Fatalf("failed demoting silas in DB: %v", err)
+	}
+	silasDemotedWrite := doJSONRequest(t, client, http.MethodPost, serverURL+"/api/v1/words", silasToken, map[string]any{})
+	defer silasDemotedWrite.Body.Close()
+	if silasDemotedWrite.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected demoted user JWT to fail RequireRole(EDITOR,ADMIN) with 403, got %d", silasDemotedWrite.StatusCode)
+	}
+}
+
+func assertSuspendedAccountBlocked(t *testing.T, client *http.Client, serverURL string, db *database.DB, gaelFresh models.AuthResponse, silasRefreshToken string) {
+	t.Helper()
 	suspendedChecks := []struct {
 		name   string
 		method string
@@ -579,7 +567,7 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 
 	for _, sc := range suspendedChecks {
 		t.Run(sc.name, func(t *testing.T) {
-			r := doJSONRequest(t, client, sc.method, server.URL+sc.path, gaelFresh.Token, sc.body)
+			r := doJSONRequest(t, client, sc.method, serverURL+sc.path, gaelFresh.Token, sc.body)
 			defer r.Body.Close()
 			if r.StatusCode != http.StatusForbidden {
 				t.Fatalf("expected 403 ACCOUNT_SUSPENDED on %s, got %d", sc.name, r.StatusCode)
@@ -590,7 +578,7 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 		})
 	}
 
-	refreshRevokedByGovernance := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/auth/refresh", "", models.RefreshTokenRequest{
+	refreshRevokedByGovernance := doJSONRequest(t, client, http.MethodPost, serverURL+"/api/v1/auth/refresh", "", models.RefreshTokenRequest{
 		RefreshToken: gaelFresh.RefreshToken,
 	})
 	defer refreshRevokedByGovernance.Body.Close()
@@ -598,12 +586,11 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 		t.Fatalf("expected 401 TOKEN_REVOKED on /auth/refresh after governance suspension revoked tokens, got %d", refreshRevokedByGovernance.StatusCode)
 	}
 
-	// Also verify RefreshToken returns 403 ACCOUNT_SUSPENDED if an unrevoked refresh token exists for a suspended account
-	if _, err := db.Pool.Exec(ctx, `UPDATE accounts SET is_active = false WHERE email = 'silas@palabrario.org'`); err != nil {
+	if _, err := db.Pool.Exec(context.Background(), `UPDATE accounts SET is_active = false WHERE email = 'silas@palabrario.org'`); err != nil {
 		t.Fatalf("failed suspending silas in DB: %v", err)
 	}
-	refreshSusp := doJSONRequest(t, client, http.MethodPost, server.URL+"/api/v1/auth/refresh", "", models.RefreshTokenRequest{
-		RefreshToken: silasLogin.RefreshToken,
+	refreshSusp := doJSONRequest(t, client, http.MethodPost, serverURL+"/api/v1/auth/refresh", "", models.RefreshTokenRequest{
+		RefreshToken: silasRefreshToken,
 	})
 	defer refreshSusp.Body.Close()
 	if refreshSusp.StatusCode != http.StatusForbidden {
@@ -613,7 +600,7 @@ func TestAuth_OptionB_SuspendedAndRoleChangeEnforcement(t *testing.T) {
 		t.Errorf("expected ACCOUNT_SUSPENDED, got %q", errResp.Code)
 	}
 
-	pubSusp := doJSONRequest(t, client, http.MethodGet, server.URL+"/api/v1/users/u/gael_learner", "", nil)
+	pubSusp := doJSONRequest(t, client, http.MethodGet, serverURL+"/api/v1/users/u/gael_learner", "", nil)
 	defer pubSusp.Body.Close()
 	if pubSusp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 NOT_FOUND for suspended user public profile, got %d", pubSusp.StatusCode)

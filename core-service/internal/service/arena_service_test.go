@@ -173,20 +173,7 @@ func TestArenaCatalogService_PrepareAndGetMatchPackage(t *testing.T) {
 		t.Fatalf("Se esperaban 8 preguntas, obtenidas: %d", len(pkg.Questions))
 	}
 
-	// Comprobar que los 8 sentidos son únicos (sin repetición)
-	seenSenses := make(map[int]bool)
-	for _, q := range pkg.Questions {
-		if seenSenses[q.IDSense] {
-			t.Fatalf("Sentido duplicado detectado en las rondas de la partida: %d", q.IDSense)
-		}
-		seenSenses[q.IDSense] = true
-		if len(q.Options) != 4 {
-			t.Fatalf("Cada reactivo debe contener exactamente 4 opciones, obtenido: %d", len(q.Options))
-		}
-		if q.CorrectOption == "" {
-			t.Fatalf("CorrectOption no puede estar vacía en InternalArenaQuestion")
-		}
-	}
+	assertUniqueArenaQuestions(t, pkg.Questions)
 
 	// 2. Recuperar el paquete con GetMatchPackageByRoomCode
 	pkgFetched, err := arenaSvc.GetMatchPackageByRoomCode(ctx, pkg.RoomCode)
@@ -229,46 +216,7 @@ func TestArenaCatalogService_ConsolidateAndReplay(t *testing.T) {
 		t.Fatalf("PrepareMatch falló: %v", err)
 	}
 
-	// 2. Simular resultados empatados en puntos (FinalScore = 800) y aciertos (4 sentidos acertados, 4 fallados),
-	// pero Gael con MENOR TotalTimeSpentMs (4500 ms) que Silas (7200 ms).
-	// Por criterio determinístico: Gael DEBE ser 1° Lugar (Rank 1, +150 XP) y Silas 2° Lugar (Rank 2, +100 XP).
-	gaelAttempts := make([]models.ParticipantRoundAttempt, 8)
-	silasAttempts := make([]models.ParticipantRoundAttempt, 8)
-
-	for i := 0; i < 8; i++ {
-		q := pkg.Questions[i]
-		isGaelCorrect := (i < 4)
-		isSilasCorrect := (i < 4)
-
-		gaelOpt := q.CorrectOption
-		if !isGaelCorrect {
-			gaelOpt = "opcion_erronea_gael"
-		}
-		silasOpt := q.CorrectOption
-		if !isSilasCorrect {
-			silasOpt = "opcion_erronea_silas"
-		}
-
-		gaelAttempts[i] = models.ParticipantRoundAttempt{
-			RoundNumber:    q.RoundNumber,
-			IDSense:        q.IDSense,
-			IDQuestion:     q.IDQuestion,
-			SelectedOption: gaelOpt,
-			IsCorrect:      isGaelCorrect,
-			TimeSpentMs:    500 + i*10,
-			PointsEarned:   100,
-		}
-
-		silasAttempts[i] = models.ParticipantRoundAttempt{
-			RoundNumber:    q.RoundNumber,
-			IDSense:        q.IDSense,
-			IDQuestion:     q.IDQuestion,
-			SelectedOption: silasOpt,
-			IsCorrect:      isSilasCorrect,
-			TimeSpentMs:    900 + i*10,
-			PointsEarned:   100,
-		}
-	}
+	gaelAttempts, silasAttempts := buildTieBreakAttempts(pkg.Questions)
 
 	correctSenses := []int{pkg.Questions[0].IDSense, pkg.Questions[1].IDSense, pkg.Questions[2].IDSense, pkg.Questions[3].IDSense}
 	wrongSenses := []int{pkg.Questions[4].IDSense, pkg.Questions[5].IDSense, pkg.Questions[6].IDSense, pkg.Questions[7].IDSense}
@@ -302,34 +250,15 @@ func TestArenaCatalogService_ConsolidateAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConsolidateMatch falló: %v", err)
 	}
-
-	if summary.Status != models.MatchStatusFinished {
-		t.Fatalf("Se esperaba estado FINISHED en el resumen, obtenido: %s", summary.Status)
-	}
-
-	if summary.WinnerUserID == nil || *summary.WinnerUserID != gaelID {
-		t.Fatalf("Se esperaba que Gael fuera el ganador por menor tiempo (4500 < 7200), obtenido: %v", summary.WinnerUserID)
-	}
-
-	if len(summary.Podium) != 2 {
-		t.Fatalf("Se esperaban 2 participantes en el podio, obtenidos: %d", len(summary.Podium))
-	}
-	if summary.Podium[0].IDUser != gaelID || summary.Podium[0].Rank != 1 {
-		t.Fatalf("El primer puesto del podio debe ser Gael con Rank 1: %+v", summary.Podium[0])
-	}
-	if summary.Podium[1].IDUser != silasID || summary.Podium[1].Rank != 2 {
-		t.Fatalf("El segundo puesto del podio debe ser Silas con Rank 2: %+v", summary.Podium[1])
-	}
+	assertConsolidatedMatchPodium(t, summary, gaelID, silasID)
 
 	// 3. Verificar que intentar consolidar de nuevo la misma partida falle con ErrConflict
-	_, err = arenaSvc.ConsolidateMatch(ctx, req)
-	if err == nil || !errors.Is(err, service.ErrConflict) {
+	if _, err = arenaSvc.ConsolidateMatch(ctx, req); err == nil || !errors.Is(err, service.ErrConflict) {
 		t.Fatalf("se esperaba ErrConflict al reconsolidar una partida ya finalizada, obtenido: %v", err)
 	}
 
 	// 4. Verificar que GetMatchPackageByRoomCode falle con ErrConflict si ya finalizó
-	_, err = arenaSvc.GetMatchPackageByRoomCode(ctx, pkg.RoomCode)
-	if err == nil || !errors.Is(err, service.ErrConflict) {
+	if _, err = arenaSvc.GetMatchPackageByRoomCode(ctx, pkg.RoomCode); err == nil || !errors.Is(err, service.ErrConflict) {
 		t.Fatalf("se esperaba ErrConflict al pedir el paquete de una partida finalizada, obtenido: %v", err)
 	}
 
@@ -337,42 +266,8 @@ func TestArenaCatalogService_ConsolidateAndReplay(t *testing.T) {
 	matchUUID, _ := uuid.Parse(pkg.IDMatch)
 	gaelUUID, _ := uuid.Parse(gaelID)
 	silasUUID, _ := uuid.Parse(silasID)
-
-	gaelTx, err := queries.ListRecentXPTransactions(ctx, db.ListRecentXPTransactionsParams{
-		IDUser: gaelUUID,
-		Limit:  10,
-	})
-	if err != nil {
-		t.Fatalf("Error consultando transacciones de XP de Gael: %v", err)
-	}
-	foundGaelXP := false
-	for _, tx := range gaelTx {
-		if tx.AmountXp == 150 && tx.MetadataID.Valid && tx.MetadataID.String == matchUUID.String() {
-			foundGaelXP = true
-			break
-		}
-	}
-	if !foundGaelXP {
-		t.Fatalf("No se encontró la transacción de +150 XP para el ganador Gael")
-	}
-
-	silasTx, err := queries.ListRecentXPTransactions(ctx, db.ListRecentXPTransactionsParams{
-		IDUser: silasUUID,
-		Limit:  10,
-	})
-	if err != nil {
-		t.Fatalf("Error consultando transacciones de XP de Silas: %v", err)
-	}
-	foundSilasXP := false
-	for _, tx := range silasTx {
-		if tx.AmountXp == 100 && tx.MetadataID.Valid && tx.MetadataID.String == matchUUID.String() {
-			foundSilasXP = true
-			break
-		}
-	}
-	if !foundSilasXP {
-		t.Fatalf("No se encontró la transacción de +100 XP para el 2° lugar Silas")
-	}
+	assertMatchXPTransaction(t, ctx, queries, gaelUUID, matchUUID, 150, "ganador Gael")
+	assertMatchXPTransaction(t, ctx, queries, silasUUID, matchUUID, 100, "2° lugar Silas")
 
 	// 6. Verificar actualización de user_mastery con SM-2 para los sentidos correctos y erróneos
 	gaelMastery, err := queries.GetUserMasteryForSense(ctx, db.GetUserMasteryForSenseParams{
@@ -391,35 +286,7 @@ func TestArenaCatalogService_ConsolidateAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMatchReplay falló: %v", err)
 	}
-
-	if replay.IDMatch != pkg.IDMatch || len(replay.Rounds) != 8 {
-		t.Fatalf("El replay no contiene las 8 rondas esperadas: %+v", replay)
-	}
-
-	for i, r := range replay.Rounds {
-		if len(r.Answers) != 2 {
-			t.Fatalf("Ronda %d debe tener exactamente 2 respuestas de participantes, obtenidas: %d", i+1, len(r.Answers))
-		}
-		// Verificar que están las opciones elegidas por Gael y Silas
-		var foundGael, foundSilas bool
-		for _, ans := range r.Answers {
-			if ans.IDUser == gaelID {
-				foundGael = true
-				if i < 4 && !ans.IsCorrect {
-					t.Fatalf("Ronda %d: Gael debía tener respuesta correcta", i+1)
-				}
-				if i >= 4 && ans.IsCorrect {
-					t.Fatalf("Ronda %d: Gael debía tener respuesta errónea", i+1)
-				}
-			}
-			if ans.IDUser == silasID {
-				foundSilas = true
-			}
-		}
-		if !foundGael || !foundSilas {
-			t.Fatalf("Ronda %d: no se encontraron las respuestas de ambos jugadores", i+1)
-		}
-	}
+	assertReplayRoundAnswers(t, replay, pkg.IDMatch, gaelID, silasID)
 
 	// 8. Verificar ListMatchHistory
 	history, err := arenaSvc.ListMatchHistory(ctx, gaelID, 10)
@@ -547,28 +414,7 @@ func TestArenaCatalogService_PrepareMatch_GracefulDegradation_RN13(t *testing.T)
 	}
 
 	// 4. RN13: La pregunta del sentido 101 DEBE haberse degradado a WORD_TO_DEFINITION
-	foundSense101 := false
-	for _, q := range pkg.Questions {
-		if q.IDSense == 101 {
-			foundSense101 = true
-			if q.Modality != "WORD_TO_DEFINITION" {
-				t.Errorf("RN13 violada: se esperaba degradación a WORD_TO_DEFINITION con < 4 imágenes, obtenido: %s", q.Modality)
-			}
-			if len(q.Options) != 4 {
-				t.Errorf("se esperaban 4 opciones en la ronda degradada, obtenido: %d", len(q.Options))
-			}
-			if strings.HasPrefix(q.CorrectOption, "http") {
-				t.Errorf("la opción correcta no debería ser una URL de imagen tras degradarse, obtenido: %s", q.CorrectOption)
-			}
-		}
-		// Ninguna ronda debe ser WORD_TO_IMAGE en una baraja con < 4 imágenes
-		if q.Modality == "WORD_TO_IMAGE" {
-			t.Errorf("RN13 violada: ninguna ronda debe ser WORD_TO_IMAGE cuando la baraja tiene < 4 imágenes")
-		}
-	}
-	if !foundSense101 {
-		t.Fatalf("no se encontró el sentido 101 en las preguntas de la partida preparada")
-	}
+	assertDegradedQuestionsRN13(t, pkg.Questions)
 }
 
 func TestArenaCatalogService_PrepareMatch_WordToImage_RN13(t *testing.T) {
@@ -616,33 +462,151 @@ func TestArenaCatalogService_PrepareMatch_WordToImage_RN13(t *testing.T) {
 	for _, q := range pkg.Questions {
 		if q.Modality == "WORD_TO_IMAGE" {
 			visualRoundsCount++
-			if !strings.HasPrefix(q.CorrectOption, "http://localhost:8002/uploads/") {
-				t.Errorf("CorrectOption de WORD_TO_IMAGE debe ser una URL de imagen válida, obtenido: %s", q.CorrectOption)
-			}
-			if len(q.Options) != 4 {
-				t.Fatalf("se esperaban 4 opciones en ronda WORD_TO_IMAGE, obtenido: %d", len(q.Options))
-			}
-			seenOpts := make(map[string]bool)
-			foundCorrect := false
-			for _, opt := range q.Options {
-				if seenOpts[opt] {
-					t.Errorf("opción duplicada en ronda visual: %s", opt)
-				}
-				seenOpts[opt] = true
-				if !strings.HasPrefix(opt, "http://localhost:8002/uploads/") {
-					t.Errorf("la opción visual debe ser una URL de imagen, obtenido: %s", opt)
-				}
-				if opt == q.CorrectOption {
-					foundCorrect = true
-				}
-			}
-			if !foundCorrect {
-				t.Errorf("la opción correcta %s no se encontró en las opciones: %+v", q.CorrectOption, q.Options)
-			}
+			assertVisualArenaQuestionOptions(t, q)
 		}
 	}
 
 	if visualRoundsCount == 0 {
 		t.Fatalf("se esperaban rondas con modalidad WORD_TO_IMAGE al tener >= 4 imágenes en la baraja")
+	}
+}
+
+func assertUniqueArenaQuestions(t *testing.T, questions []models.InternalArenaQuestion) {
+	t.Helper()
+	seenSenses := make(map[int]bool)
+	for _, q := range questions {
+		if seenSenses[q.IDSense] {
+			t.Fatalf("Sentido duplicado detectado en las rondas de la partida: %d", q.IDSense)
+		}
+		seenSenses[q.IDSense] = true
+		if len(q.Options) != 4 {
+			t.Fatalf("Cada reactivo debe contener exactamente 4 opciones, obtenido: %d", len(q.Options))
+		}
+		if q.CorrectOption == "" {
+			t.Fatalf("CorrectOption no puede estar vacía en InternalArenaQuestion")
+		}
+	}
+}
+
+func buildTieBreakAttempts(questions []models.InternalArenaQuestion) (gaelAttempts, silasAttempts []models.ParticipantRoundAttempt) {
+	gaelAttempts = make([]models.ParticipantRoundAttempt, 8)
+	silasAttempts = make([]models.ParticipantRoundAttempt, 8)
+	for i := 0; i < 8; i++ {
+		q := questions[i]
+		isCorrect := i < 4
+		gaelOpt, silasOpt := q.CorrectOption, q.CorrectOption
+		if !isCorrect {
+			gaelOpt = "opcion_erronea_gael"
+			silasOpt = "opcion_erronea_silas"
+		}
+		gaelAttempts[i] = models.ParticipantRoundAttempt{
+			RoundNumber: q.RoundNumber, IDSense: q.IDSense, IDQuestion: q.IDQuestion,
+			SelectedOption: gaelOpt, IsCorrect: isCorrect, TimeSpentMs: 500 + i*10, PointsEarned: 100,
+		}
+		silasAttempts[i] = models.ParticipantRoundAttempt{
+			RoundNumber: q.RoundNumber, IDSense: q.IDSense, IDQuestion: q.IDQuestion,
+			SelectedOption: silasOpt, IsCorrect: isCorrect, TimeSpentMs: 900 + i*10, PointsEarned: 100,
+		}
+	}
+	return gaelAttempts, silasAttempts
+}
+
+func assertConsolidatedMatchPodium(t *testing.T, summary *models.MatchSummary, gaelID, silasID string) {
+	t.Helper()
+	if summary.Status != models.MatchStatusFinished {
+		t.Fatalf("Se esperaba estado FINISHED en el resumen, obtenido: %s", summary.Status)
+	}
+	if summary.WinnerUserID == nil || *summary.WinnerUserID != gaelID {
+		t.Fatalf("Se esperaba que Gael fuera el ganador por menor tiempo (4500 < 7200), obtenido: %v", summary.WinnerUserID)
+	}
+	if len(summary.Podium) != 2 || summary.Podium[0].IDUser != gaelID || summary.Podium[0].Rank != 1 || summary.Podium[1].IDUser != silasID || summary.Podium[1].Rank != 2 {
+		t.Fatalf("Podio inesperado: %+v", summary.Podium)
+	}
+}
+
+func assertMatchXPTransaction(t *testing.T, ctx context.Context, queries *db.Queries, userUUID, matchUUID uuid.UUID, expectedXP int32, label string) {
+	t.Helper()
+	txs, err := queries.ListRecentXPTransactions(ctx, db.ListRecentXPTransactionsParams{IDUser: userUUID, Limit: 10})
+	if err != nil {
+		t.Fatalf("Error consultando transacciones de XP (%s): %v", label, err)
+	}
+	for _, tx := range txs {
+		if tx.AmountXp == expectedXP && tx.MetadataID.Valid && tx.MetadataID.String == matchUUID.String() {
+			return
+		}
+	}
+	t.Fatalf("No se encontró la transacción de +%d XP para %s", expectedXP, label)
+}
+
+func assertReplayRoundAnswers(t *testing.T, replay *models.MatchReplayDetail, matchID, gaelID, silasID string) {
+	t.Helper()
+	if replay.IDMatch != matchID || len(replay.Rounds) != 8 {
+		t.Fatalf("El replay no contiene las 8 rondas esperadas: %+v", replay)
+	}
+	for i, r := range replay.Rounds {
+		if len(r.Answers) != 2 {
+			t.Fatalf("Ronda %d debe tener exactamente 2 respuestas de participantes, obtenidas: %d", i+1, len(r.Answers))
+		}
+		var foundGael, foundSilas bool
+		for _, ans := range r.Answers {
+			if ans.IDUser == gaelID {
+				foundGael = true
+				if (i < 4) != ans.IsCorrect {
+					t.Fatalf("Ronda %d: estado de acierto inesperado para Gael (%v)", i+1, ans.IsCorrect)
+				}
+			}
+			if ans.IDUser == silasID {
+				foundSilas = true
+			}
+		}
+		if !foundGael || !foundSilas {
+			t.Fatalf("Ronda %d: no se encontraron las respuestas de ambos jugadores", i+1)
+		}
+	}
+}
+
+func assertDegradedQuestionsRN13(t *testing.T, questions []models.InternalArenaQuestion) {
+	t.Helper()
+	foundSense101 := false
+	for _, q := range questions {
+		if q.IDSense == 101 {
+			foundSense101 = true
+			if q.Modality != "WORD_TO_DEFINITION" || len(q.Options) != 4 || strings.HasPrefix(q.CorrectOption, "http") {
+				t.Errorf("RN13 violada en sentido 101: %+v", q)
+			}
+		}
+		if q.Modality == "WORD_TO_IMAGE" {
+			t.Errorf("RN13 violada: ninguna ronda debe ser WORD_TO_IMAGE cuando la baraja tiene < 4 imágenes")
+		}
+	}
+	if !foundSense101 {
+		t.Fatalf("no se encontró el sentido 101 en las preguntas de la partida preparada")
+	}
+}
+
+func assertVisualArenaQuestionOptions(t *testing.T, q models.InternalArenaQuestion) {
+	t.Helper()
+	if !strings.HasPrefix(q.CorrectOption, "http://localhost:8002/uploads/") {
+		t.Errorf("CorrectOption de WORD_TO_IMAGE debe ser una URL de imagen válida, obtenido: %s", q.CorrectOption)
+	}
+	if len(q.Options) != 4 {
+		t.Fatalf("se esperaban 4 opciones en ronda WORD_TO_IMAGE, obtenido: %d", len(q.Options))
+	}
+	seenOpts := make(map[string]bool)
+	foundCorrect := false
+	for _, opt := range q.Options {
+		if seenOpts[opt] {
+			t.Errorf("opción duplicada en ronda visual: %s", opt)
+		}
+		seenOpts[opt] = true
+		if !strings.HasPrefix(opt, "http://localhost:8002/uploads/") {
+			t.Errorf("la opción visual debe ser una URL de imagen, obtenido: %s", opt)
+		}
+		if opt == q.CorrectOption {
+			foundCorrect = true
+		}
+	}
+	if !foundCorrect {
+		t.Errorf("la opción correcta %s no se encontró en las opciones: %+v", q.CorrectOption, q.Options)
 	}
 }

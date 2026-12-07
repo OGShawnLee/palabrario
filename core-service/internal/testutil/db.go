@@ -114,7 +114,7 @@ func SetupTestDB(t *testing.T) *database.DB {
 
 	testDB, err := database.Connect(ctx, testDBURL)
 	if err != nil {
-		_, _ = adminPool.Exec(context.Background(), fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", testDBName))
+		_, _ = adminPool.Exec(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", testDBName))
 		adminPool.Close()
 		t.Fatalf("Fallo conectando a la base de datos efímera '%s': %v", testDBName, err)
 	}

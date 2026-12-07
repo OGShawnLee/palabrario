@@ -136,20 +136,27 @@ func TestValidateInternalMediaURL(t *testing.T) {
 			}
 
 			err := service.ValidateInternalMediaURL(tc.rawURL)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error for %v, got nil", tc.rawURL)
-				}
-				if !errors.Is(err, service.ErrValidation) {
-					t.Fatalf("expected ErrValidation, got %v", err)
-				}
-				var domErr *service.DomainError
-				if !errors.As(err, &domErr) || domErr.Code != "VALIDATION_ERROR" {
-					t.Fatalf("expected VALIDATION_ERROR DomainError, got %v", err)
-				}
-			} else if err != nil {
-				t.Fatalf("expected nil error, got %v", err)
-			}
+			assertMediaURLResult(t, tc.rawURL, tc.wantErr, err)
 		})
+	}
+}
+
+func assertMediaURLResult(t *testing.T, rawURL *string, wantErr bool, err error) {
+	t.Helper()
+	if !wantErr {
+		if err != nil {
+			t.Fatalf("expected nil error, got %v", err)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatalf("expected error for %v, got nil", rawURL)
+	}
+	if !errors.Is(err, service.ErrValidation) {
+		t.Fatalf("expected ErrValidation, got %v", err)
+	}
+	var domErr *service.DomainError
+	if !errors.As(err, &domErr) || domErr.Code != "VALIDATION_ERROR" {
+		t.Fatalf("expected VALIDATION_ERROR DomainError, got %v", err)
 	}
 }

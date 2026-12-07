@@ -14,6 +14,11 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	errCurationInvalidSenseID = "El identificador de acepción debe ser positivo"
+	errCurationSenseNotFound  = "Sentido no encontrado"
+)
+
 // CurationService define el contrato SOA del Módulo 4 (Curaduría por Quórum y Moderación — CU07, CU08, CU09)
 // según la sección 2.4 de .context/INTERFACES.md.
 type CurationService interface {
@@ -27,7 +32,7 @@ type CurationService interface {
 
 	CreateReport(ctx context.Context, reporterID string, req models.CreateReportRequest) (*models.ContentReport, error)
 	ListOpenReports(ctx context.Context, statusFilter *string) ([]models.ContentReport, error)
-	ResolveReport(ctx context.Context, adminID string, reportID string, req models.ResolveReportRequest) (*models.ContentReport, error)
+	ResolveReport(ctx context.Context, adminID, reportID string, req models.ResolveReportRequest) (*models.ContentReport, error)
 }
 
 type curationService struct {
@@ -134,7 +139,7 @@ func (s *curationService) ListMyProposals(ctx context.Context, editorID string, 
 
 func (s *curationService) GetProposalDetail(ctx context.Context, viewerID string, viewerRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
 	if senseID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
+		return nil, NewDomainError(ErrInvalidInput, errCurationInvalidSenseID)
 	}
 
 	itemRow, err := s.queries.GetSenseQuorumItemByID(ctx, int32(senseID))
@@ -223,7 +228,7 @@ func (s *curationService) GetProposalDetail(ctx context.Context, viewerID string
 
 func (s *curationService) SubmitProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
 	if senseID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
+		return nil, NewDomainError(ErrInvalidInput, errCurationInvalidSenseID)
 	}
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
@@ -232,7 +237,7 @@ func (s *curationService) SubmitProposal(ctx context.Context, actorID string, ac
 
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Sentido no encontrado")
+		return nil, MapDBError(err, errCurationSenseNotFound)
 	}
 	if senseRow.IDEditor != actorUUID {
 		return nil, NewDomainError(ErrForbidden, "Solo el autor puede enviar su borrador a revisión")
@@ -253,7 +258,7 @@ func (s *curationService) SubmitProposal(ctx context.Context, actorID string, ac
 
 func (s *curationService) WithdrawProposal(ctx context.Context, actorID string, actorRole models.AccountRole, senseID int) (*models.SenseQuorumDetail, error) {
 	if senseID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "El identificador de acepción debe ser positivo")
+		return nil, NewDomainError(ErrInvalidInput, errCurationInvalidSenseID)
 	}
 	actorUUID, err := uuid.Parse(strings.TrimSpace(actorID))
 	if err != nil {
@@ -262,7 +267,7 @@ func (s *curationService) WithdrawProposal(ctx context.Context, actorID string, 
 
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Sentido no encontrado")
+		return nil, MapDBError(err, errCurationSenseNotFound)
 	}
 	if senseRow.IDEditor != actorUUID && actorRole != models.RoleAdmin {
 		return nil, NewDomainError(ErrForbidden, "Solo el autor o un administrador puede retirar esta propuesta")
@@ -316,7 +321,7 @@ func (s *curationService) SubmitVote(ctx context.Context, editorID string, sense
 	// 1. Obtener la acepción para validar existencia, estado PROPOSED y regla RN07
 	senseRow, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Sentido no encontrado")
+		return nil, MapDBError(err, errCurationSenseNotFound)
 	}
 
 	if senseRow.State != db.ReviewStatePROPOSED {
@@ -358,7 +363,7 @@ func (s *curationService) AdminOverrideState(ctx context.Context, adminID string
 
 	existingSense, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Sentido no encontrado")
+		return nil, MapDBError(err, errCurationSenseNotFound)
 	}
 	if existingSense.State == db.ReviewStateDRAFT && existingSense.IDEditor != adminUUID {
 		return nil, NewDomainError(ErrForbidden, "Los borradores son estrictamente privados para su autor")
@@ -374,7 +379,7 @@ func (s *curationService) AdminOverrideState(ctx context.Context, adminID string
 
 	sr, err := s.queries.GetSenseByID(ctx, int32(senseID))
 	if err != nil {
-		return nil, MapDBError(err, "Sentido no encontrado")
+		return nil, MapDBError(err, errCurationSenseNotFound)
 	}
 
 	examplesRows, err := s.queries.GetExamplesBySenseID(ctx, int32(senseID))
@@ -507,12 +512,28 @@ func (s *curationService) ListOpenReports(ctx context.Context, statusFilter *str
 
 	results := make([]models.ContentReport, len(rows))
 	for i, r := range rows {
-		results[i] = mapContentReportRow(r.IDReport, r.IDReporter, r.ReporterUserName, r.TargetType, r.IDWord, r.IDSense, r.IDExample, r.TargetPreview, r.Reason, r.Details, r.Status, r.ResolvedBy, r.ResolutionNotes, r.CreatedAt, r.ResolvedAt)
+		results[i] = mapContentReportRow(contentReportRowInput{
+			idReport:        r.IDReport,
+			idReporter:      r.IDReporter,
+			reporterName:    r.ReporterUserName,
+			targetType:      r.TargetType,
+			idWord:          r.IDWord,
+			idSense:         r.IDSense,
+			idExample:       r.IDExample,
+			targetPreview:   r.TargetPreview,
+			reason:          r.Reason,
+			details:         r.Details,
+			status:          r.Status,
+			resolvedBy:      r.ResolvedBy,
+			resolutionNotes: r.ResolutionNotes,
+			createdAt:       r.CreatedAt,
+			resolvedAt:      r.ResolvedAt,
+		})
 	}
 	return results, nil
 }
 
-func (s *curationService) ResolveReport(ctx context.Context, adminID string, reportID string, req models.ResolveReportRequest) (*models.ContentReport, error) {
+func (s *curationService) ResolveReport(ctx context.Context, adminID, reportID string, req models.ResolveReportRequest) (*models.ContentReport, error) {
 	adminUUID, err := ParseDomainUUID(adminID, "Identificador de administrador inválido")
 	if err != nil {
 		return nil, err
@@ -576,53 +597,87 @@ func (s *curationService) getReportDetail(ctx context.Context, id uuid.UUID) (*m
 	if err != nil {
 		return nil, MapDBError(err, "Reporte no encontrado")
 	}
-	res := mapContentReportRow(r.IDReport, r.IDReporter, r.ReporterUserName, r.TargetType, r.IDWord, r.IDSense, r.IDExample, r.TargetPreview, r.Reason, r.Details, r.Status, r.ResolvedBy, r.ResolutionNotes, r.CreatedAt, r.ResolvedAt)
+	res := mapContentReportRow(contentReportRowInput{
+		idReport:        r.IDReport,
+		idReporter:      r.IDReporter,
+		reporterName:    r.ReporterUserName,
+		targetType:      r.TargetType,
+		idWord:          r.IDWord,
+		idSense:         r.IDSense,
+		idExample:       r.IDExample,
+		targetPreview:   r.TargetPreview,
+		reason:          r.Reason,
+		details:         r.Details,
+		status:          r.Status,
+		resolvedBy:      r.ResolvedBy,
+		resolutionNotes: r.ResolutionNotes,
+		createdAt:       r.CreatedAt,
+		resolvedAt:      r.ResolvedAt,
+	})
 	return &res, nil
 }
 
-func mapContentReportRow(idReport, idReporter uuid.UUID, reporterName, targetType string, idWord, idSense, idExample pgtype.Int4, targetPreview interface{}, reason, details, status string, resolvedBy string, resolutionNotes pgtype.Text, createdAt, resolvedAt pgtype.Timestamptz) models.ContentReport {
+type contentReportRowInput struct {
+	idReport        uuid.UUID
+	idReporter      uuid.UUID
+	reporterName    string
+	targetType      string
+	idWord          pgtype.Int4
+	idSense         pgtype.Int4
+	idExample       pgtype.Int4
+	targetPreview   interface{}
+	reason          string
+	details         string
+	status          string
+	resolvedBy      string
+	resolutionNotes pgtype.Text
+	createdAt       pgtype.Timestamptz
+	resolvedAt      pgtype.Timestamptz
+}
+
+func mapContentReportRow(in contentReportRowInput) models.ContentReport {
 	var wID, sID, eID *int
-	if idWord.Valid {
-		v := int(idWord.Int32)
+	if in.idWord.Valid {
+		v := int(in.idWord.Int32)
 		wID = &v
 	}
-	if idSense.Valid {
-		v := int(idSense.Int32)
+	if in.idSense.Valid {
+		v := int(in.idSense.Int32)
 		sID = &v
 	}
-	if idExample.Valid {
-		v := int(idExample.Int32)
+	if in.idExample.Valid {
+		v := int(in.idExample.Int32)
 		eID = &v
 	}
 
-	preview := InterfaceToString(targetPreview, "")
+	preview := InterfaceToString(in.targetPreview, "")
 
 	var resByPtr *string
-	if resolvedBy != "" {
-		resByPtr = &resolvedBy
+	if in.resolvedBy != "" {
+		resByPtr = &in.resolvedBy
 	}
 
 	var resAtPtr *time.Time
-	if resolvedAt.Valid {
-		t := resolvedAt.Time
+	if in.resolvedAt.Valid {
+		t := in.resolvedAt.Time
 		resAtPtr = &t
 	}
 
 	return models.ContentReport{
-		IDReport:        idReport.String(),
-		IDReporter:      idReporter.String(),
-		ReporterName:    reporterName,
-		TargetType:      targetType,
+		IDReport:        in.idReport.String(),
+		IDReporter:      in.idReporter.String(),
+		ReporterName:    in.reporterName,
+		TargetType:      in.targetType,
 		IDWord:          wID,
 		IDSense:         sID,
 		IDExample:       eID,
 		TargetPreview:   preview,
-		Reason:          reason,
-		Details:         details,
-		Status:          status,
+		Reason:          in.reason,
+		Details:         in.details,
+		Status:          in.status,
 		ResolvedBy:      resByPtr,
-		ResolutionNotes: TextToPtr(resolutionNotes),
-		CreatedAt:       createdAt.Time,
+		ResolutionNotes: TextToPtr(in.resolutionNotes),
+		CreatedAt:       in.createdAt.Time,
 		ResolvedAt:      resAtPtr,
 	}
 }

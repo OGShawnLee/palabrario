@@ -78,32 +78,36 @@ func IsOriginAllowed(origin string, allowedOrigins []string) bool {
 
 	lowerOrigin := strings.ToLower(trimmed)
 	for _, pattern := range allowedOrigins {
-		p := strings.ToLower(strings.TrimSpace(pattern))
-		if p == "" {
-			continue
-		}
-		if p == "*" || lowerOrigin == p {
-			return true
-		}
-		if strings.Contains(p, "*") {
-			prefix, suffix, _ := strings.Cut(p, "*")
-			if len(lowerOrigin) < len(prefix)+len(suffix) {
-				continue
-			}
-			if !strings.HasPrefix(lowerOrigin, prefix) || !strings.HasSuffix(lowerOrigin, suffix) {
-				continue
-			}
-			// Guard trailing port wildcards like "http://localhost:*" so only digits match the port segment.
-			if strings.HasSuffix(prefix, ":") && suffix == "" {
-				portPart := strings.TrimPrefix(lowerOrigin, prefix)
-				if !isAllDigits(portPart) {
-					continue
-				}
-			}
+		if matchesOriginPattern(lowerOrigin, pattern) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchesOriginPattern(lowerOrigin, pattern string) bool {
+	p := strings.ToLower(strings.TrimSpace(pattern))
+	if p == "" {
+		return false
+	}
+	if p == "*" || lowerOrigin == p {
+		return true
+	}
+	if !strings.Contains(p, "*") {
+		return false
+	}
+	prefix, suffix, _ := strings.Cut(p, "*")
+	if len(lowerOrigin) < len(prefix)+len(suffix) {
+		return false
+	}
+	if !strings.HasPrefix(lowerOrigin, prefix) || !strings.HasSuffix(lowerOrigin, suffix) {
+		return false
+	}
+	// Guard trailing port wildcards like "http://localhost:*" so only digits match the port segment.
+	if strings.HasSuffix(prefix, ":") && suffix == "" {
+		return isAllDigits(strings.TrimPrefix(lowerOrigin, prefix))
+	}
+	return true
 }
 
 func isAllDigits(s string) bool {

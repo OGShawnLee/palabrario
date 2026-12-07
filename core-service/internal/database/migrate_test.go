@@ -21,8 +21,9 @@ type recordedStmt struct {
 }
 
 type recordingDB struct {
-	stmts []recordedStmt
-	txs   int
+	stmts     []recordedStmt
+	txs       int
+	rollbacks int
 }
 
 type recordingConnector struct {
@@ -66,6 +67,7 @@ func (t *recordingTx) Commit() error {
 
 func (t *recordingTx) Rollback() error {
 	t.conn.inTx = false
+	t.conn.rec.rollbacks++
 	return nil
 }
 
@@ -123,25 +125,37 @@ func TestEmbeddedMigrationsParseAndTxSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider.Up failed to parse/execute embedded migrations: %v", err)
 	}
-	if len(results) != 2 {
-		t.Fatalf("expected 2 applied migration results, got %d", len(results))
-	}
-	if results[0].Source.Version != 2 || results[1].Source.Version != 3 {
-		t.Fatalf("unexpected applied versions: %d, %d", results[0].Source.Version, results[1].Source.Version)
+	if len(results) != 2 || results[0].Source.Version != 2 || results[1].Source.Version != 3 {
+		t.Fatalf("expected 2 applied migration results [2, 3], got %d", len(results))
 	}
 
 	// Migration 002 must execute outside a transaction (-- +goose NO TRANSACTION)
 	// and must produce 3 statements (1 ALTER TYPE + 2 PL/pgSQL functions intact).
-	var m002Stmts []recordedStmt
-	var m003Stmts []recordedStmt
-	for _, stmt := range rec.stmts {
+	m002Stmts, m003Stmts := partitionRecordedStatements(rec.stmts)
+	assertMigration002Statements(t, m002Stmts)
+
+	// Migration 003 must execute inside a single transaction.
+	if rec.txs != 1 {
+		t.Fatalf("expected exactly 1 transaction (for migration 003), got %d", rec.txs)
+	}
+	if len(m003Stmts) == 0 {
+		t.Fatal("expected transactional statements for migration 003, got 0")
+	}
+}
+
+func partitionRecordedStatements(stmts []recordedStmt) (nonTx, inTx []recordedStmt) {
+	for _, stmt := range stmts {
 		if !stmt.inTx {
-			m002Stmts = append(m002Stmts, stmt)
+			nonTx = append(nonTx, stmt)
 		} else {
-			m003Stmts = append(m003Stmts, stmt)
+			inTx = append(inTx, stmt)
 		}
 	}
+	return nonTx, inTx
+}
 
+func assertMigration002Statements(t *testing.T, m002Stmts []recordedStmt) {
+	t.Helper()
 	if len(m002Stmts) != 3 {
 		t.Fatalf("expected 3 non-transactional statements for migration 002 (ALTER TYPE + 2 StatementBegin/End functions), got %d", len(m002Stmts))
 	}
@@ -155,14 +169,6 @@ func TestEmbeddedMigrationsParseAndTxSemantics(t *testing.T) {
 	if !strings.Contains(m002Stmts[2].query, "CREATE OR REPLACE FUNCTION fn_check_sense_approvals()") ||
 		!strings.Contains(m002Stmts[2].query, "$$ LANGUAGE plpgsql;") {
 		t.Fatalf("migration 002 fn_check_sense_approvals was split or malformed: %s", m002Stmts[2].query)
-	}
-
-	// Migration 003 must execute inside a single transaction.
-	if rec.txs != 1 {
-		t.Fatalf("expected exactly 1 transaction (for migration 003), got %d", rec.txs)
-	}
-	if len(m003Stmts) == 0 {
-		t.Fatal("expected transactional statements for migration 003, got 0")
 	}
 }
 

@@ -98,48 +98,33 @@ func HTTPStatusCodeAndMessage(err error, fallbackCode, fallbackMsg string) (int,
 		}
 	}
 
-	switch {
-	case errors.Is(err, ErrInvalidInput):
-		if code == "" {
-			code = "INVALID_INPUT"
-		}
-		return http.StatusBadRequest, code, msg
-	case errors.Is(err, ErrValidation):
-		if code == "" {
-			code = "VALIDATION_ERROR"
-		}
-		return http.StatusBadRequest, code, msg
-	case errors.Is(err, ErrUnauthorized):
-		if code == "" {
-			code = "UNAUTHORIZED"
-		}
-		return http.StatusUnauthorized, code, msg
-	case errors.Is(err, ErrForbidden):
-		if code == "" {
-			code = "FORBIDDEN"
-		}
-		return http.StatusForbidden, code, msg
-	case errors.Is(err, ErrNotFound):
-		if code == "" {
-			code = "NOT_FOUND"
-		}
-		return http.StatusNotFound, code, msg
-	case errors.Is(err, ErrConflict):
-		if code == "" {
-			code = "CONFLICT"
-		}
-		return http.StatusConflict, code, msg
-	case errors.Is(err, ErrUnprocessable):
-		if code == "" {
-			code = "UNPROCESSABLE_ENTITY"
-		}
-		return http.StatusUnprocessableEntity, code, msg
-	default:
-		if fallbackCode != "" {
-			code = fallbackCode
-		} else {
-			code = "INTERNAL_ERROR"
-		}
-		return http.StatusInternalServerError, code, fallbackMsg
+	mappings := []struct {
+		target      error
+		status      int
+		defaultCode string
+	}{
+		{ErrInvalidInput, http.StatusBadRequest, "INVALID_INPUT"},
+		{ErrValidation, http.StatusBadRequest, "VALIDATION_ERROR"},
+		{ErrUnauthorized, http.StatusUnauthorized, "UNAUTHORIZED"},
+		{ErrForbidden, http.StatusForbidden, "FORBIDDEN"},
+		{ErrNotFound, http.StatusNotFound, "NOT_FOUND"},
+		{ErrConflict, http.StatusConflict, "CONFLICT"},
+		{ErrUnprocessable, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY"},
 	}
+
+	for _, m := range mappings {
+		if errors.Is(err, m.target) {
+			if code == "" {
+				code = m.defaultCode
+			}
+			return m.status, code, msg
+		}
+	}
+
+	if fallbackCode != "" {
+		code = fallbackCode
+	} else {
+		code = "INTERNAL_ERROR"
+	}
+	return http.StatusInternalServerError, code, fallbackMsg
 }

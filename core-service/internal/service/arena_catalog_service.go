@@ -19,7 +19,10 @@ import (
 	"palabrario/pkg/models"
 )
 
-const roomCodeCharset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const (
+	roomCodeCharset       = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	errArenaMatchNotFound = "Partida no encontrada"
+)
 
 func generateRoomCode() string {
 	b := make([]byte, 6)
@@ -52,37 +55,11 @@ func NewArenaCatalogService(databaseInstance *database.DB) ArenaCatalogService {
 }
 
 func (s *arenaCatalogService) PrepareMatch(ctx context.Context, hostUserID string, hostRole models.AccountRole, req models.CreateMatchRequest) (*models.MatchPackage, error) {
-	if req.IDDeck <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "El identificador de baraja debe ser positivo")
-	}
-
-	totalRounds := req.TotalRounds
-	if totalRounds == 0 {
-		totalRounds = 8
-	}
-	if totalRounds < 8 || totalRounds > 20 {
-		return nil, NewDomainError(ErrInvalidInput, "El número de rondas debe estar entre 8 y 20")
-	}
-
-	roundTimeSec := req.RoundTimeSec
-	if roundTimeSec == 0 {
-		roundTimeSec = 15
-	}
-	if roundTimeSec < 10 || roundTimeSec > 30 {
-		return nil, NewDomainError(ErrInvalidInput, "El tiempo por ronda debe estar entre 10 y 30 segundos")
-	}
-
-	isPublic := true
-	if req.IsPublic != nil {
-		isPublic = *req.IsPublic
-	}
-
-	hostUUID, err := ParseDomainUUID(hostUserID, "ID de anfitrión inválido")
+	totalRounds, roundTimeSec, isPublic, hostUUID, err := validateCreateMatchRequest(hostUserID, req)
 	if err != nil {
 		return nil, err
 	}
 
-	// 1. Obtener la baraja y verificar privacidad (RN04)
 	deck, err := s.queries.GetDeckByID(ctx, int32(req.IDDeck))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -95,298 +72,28 @@ func (s *arenaCatalogService) PrepareMatch(ctx context.Context, hostUserID strin
 		return nil, NewDomainError(ErrForbidden, "No tienes permiso para abrir una sala con una baraja privada ajena")
 	}
 
-	// 2. Obtener sentidos aprobados de la baraja
 	senses, err := s.queries.GetApprovedDeckSensesForArena(ctx, int32(req.IDDeck))
 	if err != nil {
 		return nil, MapDBError(err, "Error al consultar los sentidos de la baraja")
 	}
 
-	// 3. Regla estricta de límites de Arena (CU14 1a)
 	if len(senses) < 8 || len(senses) < totalRounds {
 		return nil, NewDomainError(ErrUnprocessable, "La baraja debe contener al menos 8 sentidos aprobados y al menos tantos sentidos como el número de rondas configuradas")
 	}
 
-	// 4. Barajar aleatoriamente y seleccionar totalRounds sentidos únicos
-	shuffledSenses := make([]db.GetApprovedDeckSensesForArenaRow, len(senses))
-	copy(shuffledSenses, senses)
-	rand.Shuffle(len(shuffledSenses), func(i, j int) {
-		shuffledSenses[i], shuffledSenses[j] = shuffledSenses[j], shuffledSenses[i]
-	})
-	selectedSenses := shuffledSenses[:totalRounds]
-
-	selectedIDs := make([]int32, len(selectedSenses))
-	for i, sense := range selectedSenses {
-		selectedIDs[i] = sense.IDSense
-	}
-
-	// 5. Consultar preguntas curadas para los sentidos seleccionados
-	curatedQuestions, err := s.queries.GetCuratedQuestionsBySenseIDs(ctx, selectedIDs)
+	selectedSenses := selectRandomArenaSenses(senses, totalRounds)
+	curatedMap, err := s.loadCuratedQuestionsMap(ctx, selectedSenses)
 	if err != nil {
-		return nil, MapDBError(err, "Error al consultar preguntas curadas")
+		return nil, err
 	}
 
-	curatedMap := make(map[int32]db.Question)
-	for _, q := range curatedQuestions {
-		// Mantener la primera pregunta curada por sentido si hubiera múltiples
-		if _, exists := curatedMap[q.IDSense]; !exists {
-			curatedMap[q.IDSense] = q
-		}
-	}
-
-	// Construir visualPool con URLs de imagen únicas y no vacías de los sentidos aprobados del mazo
-	seenImages := make(map[string]struct{})
-	visualPool := make([]string, 0)
-	for _, s := range senses {
-		if s.ImageUrl.Valid {
-			img := strings.TrimSpace(s.ImageUrl.String)
-			if img != "" {
-				if _, exists := seenImages[img]; !exists {
-					seenImages[img] = struct{}{}
-					visualPool = append(visualPool, img)
-				}
-			}
-		}
-	}
-
+	visualPool := buildArenaVisualPool(senses)
 	questions := make([]models.InternalArenaQuestion, totalRounds)
 	for i, sense := range selectedSenses {
-		roundNum := i + 1
-		q, hasCurated := curatedMap[sense.IDSense]
-
-		var (
-			modality      string
-			prompt        string
-			correctOption string
-			explanation   string
-			idQuestion    *int
-			options       []string
-		)
-
-		var customDistractors []string
-		if hasCurated && len(q.CustomDistractors) > 0 {
-			_ = json.Unmarshal(q.CustomDistractors, &customDistractors)
-		}
-
-		senseImageURL := ""
-		if sense.ImageUrl.Valid {
-			senseImageURL = strings.TrimSpace(sense.ImageUrl.String)
-		}
-
-		isCuratedVisual := hasCurated && q.Type == db.QuestionTypeWORDTOIMAGE
-		isCandidateVisual := isCuratedVisual || (!hasCurated && len(visualPool) >= 4 && senseImageURL != "")
-
-		if isCandidateVisual {
-			if len(visualPool) >= 4 && senseImageURL != "" {
-				modality = "WORD_TO_IMAGE"
-				prompt = fmt.Sprintf("¿Cuál de estas imágenes representa «%s»?", sense.Lemma)
-				correctOption = senseImageURL
-				explanation = fmt.Sprintf("«%s» se ilustra con la imagen seleccionada.", sense.Lemma)
-				if hasCurated {
-					qID := int(q.IDQuestion)
-					idQuestion = &qID
-					if strings.TrimSpace(q.Explanation) != "" {
-						explanation = q.Explanation
-					}
-				}
-
-				useCustomDistractors := false
-				if hasCurated && len(customDistractors) == 3 {
-					allValid := true
-					for _, cd := range customDistractors {
-						trimmedCD := strings.TrimSpace(cd)
-						if trimmedCD == "" || trimmedCD == correctOption {
-							allValid = false
-							break
-						}
-					}
-					if allValid {
-						useCustomDistractors = true
-					}
-				}
-
-				var distractors []string
-				if useCustomDistractors {
-					distractors = customDistractors
-				} else {
-					candidates := make([]string, 0, len(visualPool))
-					for _, img := range visualPool {
-						if img != correctOption {
-							candidates = append(candidates, img)
-						}
-					}
-					rand.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
-					distractors = candidates[:3]
-				}
-
-				opts := append([]string{correctOption}, distractors...)
-			rand.Shuffle(len(opts), func(a, b int) { opts[a], opts[b] = opts[b], opts[a] })
-				options = opts
-			} else {
-				// Degradación Elegante (RN13): Si len(visualPool) < 4 o el sentido no tiene imagen,
-				// degrada automáticamente esa ronda a WORD_TO_DEFINITION usando sense.ShortDefinition y 3 distractores del mazo.
-				modality = "WORD_TO_DEFINITION"
-				prompt, explanation = FormatFallbackWordToDefinition(sense.Lemma, sense.RegionName, sense.PartOfSpeech, sense.Definition)
-				correctOption = sense.ShortDefinition
-				if hasCurated {
-					qID := int(q.IDQuestion)
-					idQuestion = &qID
-				}
-
-				candidates := make([]string, 0, len(senses))
-				seenDefs := make(map[string]struct{})
-				seenDefs[correctOption] = struct{}{}
-
-				for _, s := range senses {
-					if s.IDSense == sense.IDSense {
-						continue
-					}
-					if _, seen := seenDefs[s.ShortDefinition]; !seen {
-						seenDefs[s.ShortDefinition] = struct{}{}
-						candidates = append(candidates, s.ShortDefinition)
-					}
-				}
-
-				rand.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
-				distractors := candidates
-				if len(distractors) > 3 {
-					distractors = distractors[:3]
-				}
-
-				opts := append([]string{correctOption}, distractors...)
-			rand.Shuffle(len(opts), func(a, b int) { opts[a], opts[b] = opts[b], opts[a] })
-				options = opts
-			}
-		} else if hasCurated && len(customDistractors) == 3 {
-			modality = string(q.Type)
-			prompt = q.Prompt
-			if q.Type == db.QuestionTypeDEFINITIONTOWORD {
-				correctOption = sense.Lemma
-			} else {
-				correctOption = sense.ShortDefinition
-			}
-			explanation = q.Explanation
-			qID := int(q.IDQuestion)
-			idQuestion = &qID
-
-			opts := append([]string{correctOption}, customDistractors...)
-			rand.Shuffle(len(opts), func(a, b int) { opts[a], opts[b] = opts[b], opts[a] })
-			options = opts
-		} else {
-			// Fallback dinámico obligatorio (WORD_TO_DEFINITION)
-			modality = "WORD_TO_DEFINITION"
-			prompt, explanation = FormatFallbackWordToDefinition(sense.Lemma, sense.RegionName, sense.PartOfSpeech, sense.Definition)
-			correctOption = sense.ShortDefinition
-			idQuestion = nil
-
-			// Seleccionar 3 distractores distintos de la misma baraja
-			candidates := make([]string, 0, len(senses))
-			seenDefs := make(map[string]struct{})
-			seenDefs[correctOption] = struct{}{}
-
-			for _, s := range senses {
-				if s.IDSense == sense.IDSense {
-					continue
-				}
-				if _, seen := seenDefs[s.ShortDefinition]; !seen {
-					seenDefs[s.ShortDefinition] = struct{}{}
-					candidates = append(candidates, s.ShortDefinition)
-				}
-			}
-
-			rand.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
-			distractors := candidates
-			if len(distractors) > 3 {
-				distractors = distractors[:3]
-			}
-
-			opts := append([]string{correctOption}, distractors...)
-			rand.Shuffle(len(opts), func(a, b int) { opts[a], opts[b] = opts[b], opts[a] })
-			options = opts
-		}
-
-		questions[i] = models.InternalArenaQuestion{
-			RoundNumber:   roundNum,
-			IDSense:       int(sense.IDSense),
-			IDQuestion:    idQuestion,
-			Lemma:         sense.Lemma,
-			Modality:      modality,
-			Prompt:        prompt,
-			Options:       options,
-			CorrectOption: correctOption,
-			Explanation:   explanation,
-			TimeLimitSecs: roundTimeSec,
-		}
+		questions[i] = buildArenaQuestionForSense(i+1, roundTimeSec, sense, curatedMap, senses, visualPool)
 	}
 
-	// 6. Transacción ACID para crear la partida y persistir las rondas en 3NF
-	tx, err := s.databaseInstance.Pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("error al iniciar transacción de preparación de sala: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	qtx := s.queries.WithTx(tx)
-
-	var match db.Match
-	var roomCode string
-	for attempts := 0; attempts < 5; attempts++ {
-		roomCode = generateRoomCode()
-		match, err = qtx.CreateMatch(ctx, db.CreateMatchParams{
-			IDDeck:       int32(req.IDDeck),
-			HostUserID:   UUIDToPgtype(hostUUID),
-			RoomCode:     roomCode,
-			IsPublic:     isPublic,
-			TotalRounds:  int32(totalRounds),
-			RoundTimeSec: int32(roundTimeSec),
-		})
-		if err == nil {
-			break
-		}
-	}
-	if err != nil {
-		return nil, MapDBError(err, "Error al crear la partida en base de datos")
-	}
-
-	for _, q := range questions {
-		var qID pgtype.Int4
-		if q.IDQuestion != nil {
-			qID = pgtype.Int4{Int32: int32(*q.IDQuestion), Valid: true}
-		}
-
-		err = qtx.InsertMatchRound(ctx, db.InsertMatchRoundParams{
-			IDMatch:       match.IDMatch,
-			RoundNumber:   int16(q.RoundNumber),
-			IDSense:       int32(q.IDSense),
-			IDQuestion:    qID,
-			Modality:      db.QuestionType(q.Modality),
-			Prompt:        q.Prompt,
-			OptionA:       q.Options[0],
-			OptionB:       q.Options[1],
-			OptionC:       q.Options[2],
-			OptionD:       q.Options[3],
-			CorrectOption: q.CorrectOption,
-			Explanation:   q.Explanation,
-		})
-		if err != nil {
-			return nil, MapDBError(err, "Error al insertar la ronda de la partida")
-		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("error al confirmar transacción de preparación de sala: %w", err)
-	}
-
-	return &models.MatchPackage{
-		IDMatch:      match.IDMatch.String(),
-		RoomCode:     match.RoomCode,
-		HostUserID:   hostUserID,
-		IDDeck:       req.IDDeck,
-		DeckTitle:    deck.Title,
-		IsPublic:     match.IsPublic,
-		TotalRounds:  int(match.TotalRounds),
-		RoundTimeSec: int(match.RoundTimeSec),
-		Questions:    questions,
-	}, nil
+	return s.persistPreparedMatch(ctx, hostUserID, hostUUID, req.IDDeck, deck.Title, isPublic, totalRounds, roundTimeSec, questions)
 }
 
 func (s *arenaCatalogService) GetMatchPackageByRoomCode(ctx context.Context, roomCode string) (*models.MatchPackage, error) {
@@ -461,7 +168,7 @@ func (s *arenaCatalogService) ConsolidateMatch(ctx context.Context, req models.C
 	match, err := s.queries.GetMatchByID(ctx, matchUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainError(ErrNotFound, "Partida no encontrada")
+			return nil, NewDomainError(ErrNotFound, errArenaMatchNotFound)
 		}
 		return nil, MapDBError(err, "Error al consultar la partida para consolidación")
 	}
@@ -470,26 +177,7 @@ func (s *arenaCatalogService) ConsolidateMatch(ctx context.Context, req models.C
 		return nil, NewDomainError(ErrConflict, "Esta partida ya fue consolidada previamente")
 	}
 
-	// Criterio determinístico de desempate:
-	// 1. Mayor FinalScore DESC
-	// 2. Mayor len(CorrectSenseIDs) DESC
-	// 3. Menor TotalTimeSpentMs ASC
-	participants := make([]models.ParticipantFinalResult, len(req.Participants))
-	copy(participants, req.Participants)
-
-	sort.SliceStable(participants, func(i, j int) bool {
-		if participants[i].FinalScore != participants[j].FinalScore {
-			return participants[i].FinalScore > participants[j].FinalScore
-		}
-		if len(participants[i].CorrectSenseIDs) != len(participants[j].CorrectSenseIDs) {
-			return len(participants[i].CorrectSenseIDs) > len(participants[j].CorrectSenseIDs)
-		}
-		return participants[i].TotalTimeSpentMs < participants[j].TotalTimeSpentMs
-	})
-
-	for i := range participants {
-		participants[i].FinalRank = i + 1
-	}
+	participants := sortAndRankParticipants(req.Participants)
 
 	var winnerUUID pgtype.UUID
 	if len(participants) > 0 {
@@ -508,7 +196,6 @@ func (s *arenaCatalogService) ConsolidateMatch(ctx context.Context, req models.C
 
 	qtx := s.queries.WithTx(tx)
 
-	// 1. Marcar partida como finalizada
 	updatedMatch, err := qtx.MarkMatchFinished(ctx, db.MarkMatchFinishedParams{
 		IDMatch:      matchUUID,
 		WinnerUserID: winnerUUID,
@@ -519,176 +206,9 @@ func (s *arenaCatalogService) ConsolidateMatch(ctx context.Context, req models.C
 
 	now := time.Now().UTC()
 
-	// 2. Procesar a cada participante
 	for _, p := range participants {
-		pUUID, pErr := ParseDomainUUID(p.IDUser, "ID de usuario participante inválido")
-		if pErr != nil {
-			return nil, pErr
-		}
-
-		var xpEarned int
-		var xpReason db.XpReason
-		switch p.FinalRank {
-		case 1:
-			xpEarned = 150
-			xpReason = db.XpReasonMATCHWIN
-		case 2:
-			xpEarned = 100
-			xpReason = db.XpReasonQUIZCORRECT
-		case 3:
-			xpEarned = 75
-			xpReason = db.XpReasonQUIZCORRECT
-		default:
-			xpEarned = 40
-			xpReason = db.XpReasonQUIZCORRECT
-		}
-
-		// Insertar/actualizar participante
-		err = qtx.UpsertMatchParticipant(ctx, db.UpsertMatchParticipantParams{
-			IDMatch:          matchUUID,
-			IDUser:           pUUID,
-			Score:            int32(p.FinalScore),
-			FinalRank:        int32(p.FinalRank),
-			CorrectAnswers:   int32(len(p.CorrectSenseIDs)),
-			TotalTimeSpentMs: int32(p.TotalTimeSpentMs),
-			XpEarned:         int32(xpEarned),
-		})
-		if err != nil {
-			return nil, MapDBError(err, "Error al persistir participante de la partida")
-		}
-
-		// Persistir desglose ronda por ronda en quiz_attempts para Replay
-		for _, att := range p.RoundAttempts {
-			qRating := int16(1)
-			if att.IsCorrect {
-				qRating = 3
-			}
-
-			var qID pgtype.Int4
-			if att.IDQuestion != nil {
-				qID = pgtype.Int4{Int32: int32(*att.IDQuestion), Valid: true}
-			}
-
-			err = qtx.UpsertMatchRoundQuizAttempt(ctx, db.UpsertMatchRoundQuizAttemptParams{
-				IDUser:         pUUID,
-				IDSense:        int32(att.IDSense),
-				IDQuestion:     qID,
-				IDMatch:        UUIDToPgtype(matchUUID),
-				RoundNumber:    pgtype.Int2{Int16: int16(att.RoundNumber), Valid: true},
-				SelectedOption: att.SelectedOption,
-				IsCorrect:      att.IsCorrect,
-				QualityRating:  pgtype.Int2{Int16: qRating, Valid: true},
-				TimeSpentMs:    int32(att.TimeSpentMs),
-				PointsEarned:   int32(att.PointsEarned),
-			})
-			if err != nil {
-				return nil, MapDBError(err, "Error al guardar el intento de ronda en quiz_attempts")
-			}
-		}
-
-		// Asiento en xp_transactions y actualización de racha/saldo
-		_, err = qtx.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
-			IDUser:     pUUID,
-			AmountXp:   int32(xpEarned),
-			Reason:     xpReason,
-			MetadataID: StringToText(matchUUID.String()),
-		})
-		if err != nil {
-			return nil, MapDBError(err, "Error al registrar transacción de XP")
-		}
-
-		_, err = qtx.AddUserXPAndUpdateStreak(ctx, db.AddUserXPAndUpdateStreakParams{
-			AmountXp: int32(xpEarned),
-			IDUser:   pUUID,
-		})
-		if err != nil {
-			return nil, MapDBError(err, "Error al actualizar la experiencia y racha del usuario")
-		}
-
-		// Actualizar maestría SM-2 (RN09)
-		for _, senseID := range p.CorrectSenseIDs {
-			var prevMastery *models.UserMastery
-			prevRow, err := qtx.GetUserMasteryForSense(ctx, db.GetUserMasteryForSenseParams{
-				IDUser:  pUUID,
-				IDSense: int32(senseID),
-			})
-			if err == nil {
-				prevMastery = &models.UserMastery{
-					IDUser:              prevRow.IDUser.String(),
-					IDSense:             int(prevRow.IDSense),
-					ProgressStage:       models.MasteryStage(prevRow.ProgressStage),
-					MasteryPercentage:   prevRow.MasteryPercentage,
-					ConsecutiveCorrect:  int(prevRow.ConsecutiveCorrect),
-					TimesReviewed:       int(prevRow.TimesReviewed),
-					EasinessFactor:      prevRow.EasinessFactor,
-					CurrentIntervalDays: int(prevRow.CurrentIntervalDays),
-					NextReviewAt:        prevRow.NextReviewAt.Time,
-					LastReviewedAt:      prevRow.LastReviewedAt.Time,
-				}
-			}
-
-			nextMastery, _ := CalculateSM2(prevMastery, 3, now)
-			_, err = qtx.UpsertUserMastery(ctx, db.UpsertUserMasteryParams{
-				IDUser:              pUUID,
-				IDSense:             int32(senseID),
-				ProgressStage:       db.MasteryStage(nextMastery.ProgressStage),
-				MasteryPercentage:   nextMastery.MasteryPercentage,
-				ConsecutiveCorrect:  int32(nextMastery.ConsecutiveCorrect),
-				TimesReviewed:       int32(nextMastery.TimesReviewed),
-				EasinessFactor:      nextMastery.EasinessFactor,
-				CurrentIntervalDays: int32(nextMastery.CurrentIntervalDays),
-				NextReviewAt:        pgtype.Timestamptz{Time: nextMastery.NextReviewAt, Valid: true},
-				LastReviewedAt:      pgtype.Timestamptz{Time: nextMastery.LastReviewedAt, Valid: true},
-			})
-			if err != nil {
-				return nil, MapDBError(err, "Error al actualizar la maestría del sentido acertado")
-			}
-		}
-
-		for _, senseID := range p.WrongSenseIDs {
-			var prevMastery *models.UserMastery
-			prevRow, err := qtx.GetUserMasteryForSense(ctx, db.GetUserMasteryForSenseParams{
-				IDUser:  pUUID,
-				IDSense: int32(senseID),
-			})
-			if err == nil {
-				prevMastery = &models.UserMastery{
-					IDUser:              prevRow.IDUser.String(),
-					IDSense:             int(prevRow.IDSense),
-					ProgressStage:       models.MasteryStage(prevRow.ProgressStage),
-					MasteryPercentage:   prevRow.MasteryPercentage,
-					ConsecutiveCorrect:  int(prevRow.ConsecutiveCorrect),
-					TimesReviewed:       int(prevRow.TimesReviewed),
-					EasinessFactor:      prevRow.EasinessFactor,
-					CurrentIntervalDays: int(prevRow.CurrentIntervalDays),
-					NextReviewAt:        prevRow.NextReviewAt.Time,
-					LastReviewedAt:      prevRow.LastReviewedAt.Time,
-				}
-			}
-
-			nextMastery, _ := CalculateSM2(prevMastery, 1, now)
-			_, err = qtx.UpsertUserMastery(ctx, db.UpsertUserMasteryParams{
-				IDUser:              pUUID,
-				IDSense:             int32(senseID),
-				ProgressStage:       db.MasteryStage(nextMastery.ProgressStage),
-				MasteryPercentage:   nextMastery.MasteryPercentage,
-				ConsecutiveCorrect:  int32(nextMastery.ConsecutiveCorrect),
-				TimesReviewed:       int32(nextMastery.TimesReviewed),
-				EasinessFactor:      nextMastery.EasinessFactor,
-				CurrentIntervalDays: int32(nextMastery.CurrentIntervalDays),
-				NextReviewAt:        pgtype.Timestamptz{Time: nextMastery.NextReviewAt, Valid: true},
-				LastReviewedAt:      pgtype.Timestamptz{Time: nextMastery.LastReviewedAt, Valid: true},
-			})
-			if err != nil {
-				return nil, MapDBError(err, "Error al actualizar la maestría del sentido errado")
-			}
-		}
-
-		// Evaluar logro repetible ojo_critico
-		if finishedCount, err := qtx.CountUserArenaMatchesFinished(ctx, pUUID); err == nil {
-			if _, _, err := recordAchievementProgress(ctx, qtx, pUUID, "ojo_critico", int(finishedCount), 0); err != nil {
-				return nil, fmt.Errorf("error al evaluar logro ojo_critico: %w", err)
-			}
+		if err := consolidateParticipantResult(ctx, qtx, matchUUID, p, now); err != nil {
+			return nil, err
 		}
 	}
 
@@ -835,7 +355,7 @@ func (s *arenaCatalogService) GetMatchReplay(ctx context.Context, viewerID strin
 	match, err := s.queries.GetMatchByID(ctx, matchUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, NewDomainError(ErrNotFound, "Partida no encontrada")
+			return nil, NewDomainError(ErrNotFound, errArenaMatchNotFound)
 		}
 		return nil, MapDBError(err, "Error al consultar la partida para replay")
 	}
@@ -846,86 +366,23 @@ func (s *arenaCatalogService) GetMatchReplay(ctx context.Context, viewerID strin
 		return nil, MapDBError(err, "Error al consultar participantes para replay")
 	}
 
-	// Validación de autorización del espectador (CU16):
-	// - Si viewerRole == RoleAdmin o match.IsPublic, el acceso está permitido.
-	// - Si es privada (!match.IsPublic), viewerID debe estar presente en la lista de participants.
-	if viewerRole != models.RoleAdmin && !match.IsPublic {
-		isParticipant := false
-		for _, p := range participants {
-			if p.IDUser.String() == viewerID {
-				isParticipant = true
-				break
-			}
-		}
-		if !isParticipant {
-			return nil, NewDomainError(ErrForbidden, "No tienes permiso para consultar el replay de esta partida privada")
-		}
+	if err := authorizeMatchReplayViewer(viewerID, viewerRole, match.IsPublic, participants); err != nil {
+		return nil, err
 	}
 
-	podium := make([]models.ArenaParticipant, len(participants))
-	for i, p := range participants {
-		podium[i] = models.ArenaParticipant{
-			IDUser:      p.IDUser.String(),
-			UserName:    p.UserName,
-			Name:        p.Name,
-			AvatarURL:   p.AvatarUrl,
-			Score:       int(p.Score),
-			Rank:        int(p.FinalRank),
-			IsHost:      p.IsHost,
-			IsReady:     true,
-			DialectCode: p.AnchorDialect,
-			FlagEmoji:   p.FlagEmoji,
-		}
-	}
+	podium := buildReplayPodium(participants)
 
-	// 2. Rondas en 3NF
 	rounds, err := s.queries.ListMatchRoundsByMatchID(ctx, matchUUID)
 	if err != nil {
 		return nil, MapDBError(err, "Error al consultar rondas para replay")
 	}
 
-	// 3. Intentos de ronda
 	attempts, err := s.queries.ListMatchQuizAttemptsByMatchID(ctx, UUIDToPgtype(matchUUID))
 	if err != nil {
 		return nil, MapDBError(err, "Error al consultar intentos de quiz para replay")
 	}
 
-	attemptsByRound := make(map[int16][]models.ParticipantRoundAnswer)
-	for _, att := range attempts {
-		rNum := att.RoundNumber.Int16
-		attemptsByRound[rNum] = append(attemptsByRound[rNum], models.ParticipantRoundAnswer{
-			IDUser:         att.IDUser.String(),
-			UserName:       att.UserName,
-			Name:           att.Name,
-			AvatarURL:      att.AvatarUrl,
-			DialectCode:    att.AnchorDialect,
-			FlagEmoji:      att.FlagEmoji,
-			SelectedOption: att.SelectedOption,
-			IsCorrect:      att.IsCorrect,
-			TimeSpentMs:    int(att.TimeSpentMs),
-			PointsEarned:   int(att.PointsEarned),
-		})
-	}
-
-	replayRounds := make([]models.MatchRoundReplay, len(rounds))
-	for i, r := range rounds {
-		answers := attemptsByRound[r.RoundNumber]
-		if answers == nil {
-			answers = []models.ParticipantRoundAnswer{}
-		}
-
-		replayRounds[i] = models.MatchRoundReplay{
-			RoundNumber:   int(r.RoundNumber),
-			IDSense:       int(r.IDSense),
-			Lemma:         r.Lemma,
-			Modality:      string(r.Modality),
-			Prompt:        r.Prompt,
-			Options:       []string{r.OptionA, r.OptionB, r.OptionC, r.OptionD},
-			CorrectOption: r.CorrectOption,
-			Explanation:   r.Explanation,
-			Answers:       answers,
-		}
-	}
+	replayRounds := buildReplayRounds(rounds, attempts)
 
 	var winnerIDStr *string
 	if match.WinnerUserID.Valid {
@@ -1002,7 +459,7 @@ func (s *arenaCatalogService) GetWaitingMatchByRoomCode(ctx context.Context, raw
 
 	r, err := s.queries.GetWaitingMatchByRoomCode(ctx, roomCode)
 	if err != nil {
-		return nil, MapDBError(err, "Partida no encontrada")
+		return nil, MapDBError(err, errArenaMatchNotFound)
 	}
 
 	var hostUserID *string
@@ -1038,4 +495,510 @@ func FormatFallbackWordToDefinition(lemma, regionName, partOfSpeech, definition 
 	prompt := fmt.Sprintf("¿Cuál es la definición correcta de «%s» (%s)?", lemma, regionName)
 	explanation := fmt.Sprintf("En %s, «%s» (%s) significa: %s", regionName, lemma, partOfSpeech, definition)
 	return prompt, explanation
+}
+
+func validateCreateMatchRequest(hostUserID string, req models.CreateMatchRequest) (totalRounds, roundTimeSec int, isPublic bool, hostUUID uuid.UUID, err error) {
+	if req.IDDeck <= 0 {
+		return 0, 0, false, uuid.Nil, NewDomainError(ErrInvalidInput, "El identificador de baraja debe ser positivo")
+	}
+
+	totalRounds = req.TotalRounds
+	if totalRounds == 0 {
+		totalRounds = 8
+	}
+	if totalRounds < 8 || totalRounds > 20 {
+		return 0, 0, false, uuid.Nil, NewDomainError(ErrInvalidInput, "El número de rondas debe estar entre 8 y 20")
+	}
+
+	roundTimeSec = req.RoundTimeSec
+	if roundTimeSec == 0 {
+		roundTimeSec = 15
+	}
+	if roundTimeSec < 10 || roundTimeSec > 30 {
+		return 0, 0, false, uuid.Nil, NewDomainError(ErrInvalidInput, "El tiempo por ronda debe estar entre 10 y 30 segundos")
+	}
+
+	isPublic = true
+	if req.IsPublic != nil {
+		isPublic = *req.IsPublic
+	}
+
+	hostUUID, err = ParseDomainUUID(hostUserID, "ID de anfitrión inválido")
+	if err != nil {
+		return 0, 0, false, uuid.Nil, err
+	}
+	return totalRounds, roundTimeSec, isPublic, hostUUID, nil
+}
+
+func selectRandomArenaSenses(senses []db.GetApprovedDeckSensesForArenaRow, totalRounds int) []db.GetApprovedDeckSensesForArenaRow {
+	shuffled := make([]db.GetApprovedDeckSensesForArenaRow, len(senses))
+	copy(shuffled, senses)
+	rand.Shuffle(len(shuffled), func(i, j int) {
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	})
+	return shuffled[:totalRounds]
+}
+
+func (s *arenaCatalogService) loadCuratedQuestionsMap(ctx context.Context, selectedSenses []db.GetApprovedDeckSensesForArenaRow) (map[int32]db.Question, error) {
+	selectedIDs := make([]int32, len(selectedSenses))
+	for i, sense := range selectedSenses {
+		selectedIDs[i] = sense.IDSense
+	}
+	curatedQuestions, err := s.queries.GetCuratedQuestionsBySenseIDs(ctx, selectedIDs)
+	if err != nil {
+		return nil, MapDBError(err, "Error al consultar preguntas curadas")
+	}
+	curatedMap := make(map[int32]db.Question)
+	for _, q := range curatedQuestions {
+		if _, exists := curatedMap[q.IDSense]; !exists {
+			curatedMap[q.IDSense] = q
+		}
+	}
+	return curatedMap, nil
+}
+
+func buildArenaVisualPool(senses []db.GetApprovedDeckSensesForArenaRow) []string {
+	seenImages := make(map[string]struct{})
+	visualPool := make([]string, 0)
+	for _, s := range senses {
+		if !s.ImageUrl.Valid {
+			continue
+		}
+		img := strings.TrimSpace(s.ImageUrl.String)
+		if img == "" {
+			continue
+		}
+		if _, exists := seenImages[img]; !exists {
+			seenImages[img] = struct{}{}
+			visualPool = append(visualPool, img)
+		}
+	}
+	return visualPool
+}
+
+func buildArenaQuestionForSense(
+	roundNum, roundTimeSec int,
+	sense db.GetApprovedDeckSensesForArenaRow,
+	curatedMap map[int32]db.Question,
+	senses []db.GetApprovedDeckSensesForArenaRow,
+	visualPool []string,
+) models.InternalArenaQuestion {
+	q, hasCurated := curatedMap[sense.IDSense]
+	var customDistractors []string
+	if hasCurated && len(q.CustomDistractors) > 0 {
+		_ = json.Unmarshal(q.CustomDistractors, &customDistractors)
+	}
+
+	senseImageURL := ""
+	if sense.ImageUrl.Valid {
+		senseImageURL = strings.TrimSpace(sense.ImageUrl.String)
+	}
+
+	isCuratedVisual := hasCurated && q.Type == db.QuestionTypeWORDTOIMAGE
+	isCandidateVisual := isCuratedVisual || (!hasCurated && len(visualPool) >= 4 && senseImageURL != "")
+
+	var res models.InternalArenaQuestion
+	switch {
+	case isCandidateVisual && len(visualPool) >= 4 && senseImageURL != "":
+		res = buildVisualArenaQuestion(sense, q, hasCurated, senseImageURL, customDistractors, visualPool)
+	case isCandidateVisual:
+		res = buildDefinitionFallbackArenaQuestion(sense, q, hasCurated, senses)
+	case hasCurated && len(customDistractors) == 3:
+		correctOption := sense.ShortDefinition
+		if q.Type == db.QuestionTypeDEFINITIONTOWORD {
+			correctOption = sense.Lemma
+		}
+		qID := int(q.IDQuestion)
+		res = models.InternalArenaQuestion{
+			Modality:      string(q.Type),
+			Prompt:        q.Prompt,
+			CorrectOption: correctOption,
+			Explanation:   q.Explanation,
+			IDQuestion:    &qID,
+			Options:       shuffleArenaOptions(correctOption, customDistractors),
+		}
+	default:
+		res = buildDefinitionFallbackArenaQuestion(sense, db.Question{}, false, senses)
+	}
+
+	res.RoundNumber = roundNum
+	res.IDSense = int(sense.IDSense)
+	res.Lemma = sense.Lemma
+	res.TimeLimitSecs = roundTimeSec
+	return res
+}
+
+func buildVisualArenaQuestion(
+	sense db.GetApprovedDeckSensesForArenaRow,
+	q db.Question,
+	hasCurated bool,
+	senseImageURL string,
+	customDistractors, visualPool []string,
+) models.InternalArenaQuestion {
+	explanation := fmt.Sprintf("«%s» se ilustra con la imagen seleccionada.", sense.Lemma)
+	var idQuestion *int
+	if hasCurated {
+		qID := int(q.IDQuestion)
+		idQuestion = &qID
+		if strings.TrimSpace(q.Explanation) != "" {
+			explanation = q.Explanation
+		}
+	}
+
+	distractors := selectVisualDistractors(senseImageURL, customDistractors, visualPool, hasCurated)
+	return models.InternalArenaQuestion{
+		Modality:      "WORD_TO_IMAGE",
+		Prompt:        fmt.Sprintf("¿Cuál de estas imágenes representa «%s»?", sense.Lemma),
+		CorrectOption: senseImageURL,
+		Explanation:   explanation,
+		IDQuestion:    idQuestion,
+		Options:       shuffleArenaOptions(senseImageURL, distractors),
+	}
+}
+
+func selectVisualDistractors(correctOption string, customDistractors, visualPool []string, hasCurated bool) []string {
+	if hasCurated && len(customDistractors) == 3 {
+		allValid := true
+		for _, cd := range customDistractors {
+			trimmed := strings.TrimSpace(cd)
+			if trimmed == "" || trimmed == correctOption {
+				allValid = false
+				break
+			}
+		}
+		if allValid {
+			return customDistractors
+		}
+	}
+
+	candidates := make([]string, 0, len(visualPool))
+	for _, img := range visualPool {
+		if img != correctOption {
+			candidates = append(candidates, img)
+		}
+	}
+	rand.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
+	return candidates[:3]
+}
+
+func buildDefinitionFallbackArenaQuestion(
+	sense db.GetApprovedDeckSensesForArenaRow,
+	q db.Question,
+	hasCurated bool,
+	senses []db.GetApprovedDeckSensesForArenaRow,
+) models.InternalArenaQuestion {
+	prompt, explanation := FormatFallbackWordToDefinition(sense.Lemma, sense.RegionName, sense.PartOfSpeech, sense.Definition)
+	correctOption := sense.ShortDefinition
+	var idQuestion *int
+	if hasCurated {
+		qID := int(q.IDQuestion)
+		idQuestion = &qID
+	}
+
+	candidates := make([]string, 0, len(senses))
+	seenDefs := map[string]struct{}{correctOption: {}}
+	for _, s := range senses {
+		if s.IDSense == sense.IDSense {
+			continue
+		}
+		if _, seen := seenDefs[s.ShortDefinition]; !seen {
+			seenDefs[s.ShortDefinition] = struct{}{}
+			candidates = append(candidates, s.ShortDefinition)
+		}
+	}
+
+	rand.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
+	distractors := candidates
+	if len(distractors) > 3 {
+		distractors = distractors[:3]
+	}
+
+	return models.InternalArenaQuestion{
+		Modality:      "WORD_TO_DEFINITION",
+		Prompt:        prompt,
+		CorrectOption: correctOption,
+		Explanation:   explanation,
+		IDQuestion:    idQuestion,
+		Options:       shuffleArenaOptions(correctOption, distractors),
+	}
+}
+
+func shuffleArenaOptions(correctOption string, distractors []string) []string {
+	opts := append([]string{correctOption}, distractors...)
+	rand.Shuffle(len(opts), func(a, b int) { opts[a], opts[b] = opts[b], opts[a] })
+	return opts
+}
+
+func (s *arenaCatalogService) persistPreparedMatch(
+	ctx context.Context,
+	hostUserID string,
+	hostUUID uuid.UUID,
+	deckID int,
+	deckTitle string,
+	isPublic bool,
+	totalRounds, roundTimeSec int,
+	questions []models.InternalArenaQuestion,
+) (*models.MatchPackage, error) {
+	tx, err := s.databaseInstance.Pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("error al iniciar transacción de preparación de sala: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	qtx := s.queries.WithTx(tx)
+
+	var match db.Match
+	for attempts := 0; attempts < 5; attempts++ {
+		match, err = qtx.CreateMatch(ctx, db.CreateMatchParams{
+			IDDeck:       int32(deckID),
+			HostUserID:   UUIDToPgtype(hostUUID),
+			RoomCode:     generateRoomCode(),
+			IsPublic:     isPublic,
+			TotalRounds:  int32(totalRounds),
+			RoundTimeSec: int32(roundTimeSec),
+		})
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, MapDBError(err, "Error al crear la partida en base de datos")
+	}
+
+	for _, q := range questions {
+		var qID pgtype.Int4
+		if q.IDQuestion != nil {
+			qID = pgtype.Int4{Int32: int32(*q.IDQuestion), Valid: true}
+		}
+		if err := qtx.InsertMatchRound(ctx, db.InsertMatchRoundParams{
+			IDMatch:       match.IDMatch,
+			RoundNumber:   int16(q.RoundNumber),
+			IDSense:       int32(q.IDSense),
+			IDQuestion:    qID,
+			Modality:      db.QuestionType(q.Modality),
+			Prompt:        q.Prompt,
+			OptionA:       q.Options[0],
+			OptionB:       q.Options[1],
+			OptionC:       q.Options[2],
+			OptionD:       q.Options[3],
+			CorrectOption: q.CorrectOption,
+			Explanation:   q.Explanation,
+		}); err != nil {
+			return nil, MapDBError(err, "Error al insertar la ronda de la partida")
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("error al confirmar transacción de preparación de sala: %w", err)
+	}
+
+	return &models.MatchPackage{
+		IDMatch:      match.IDMatch.String(),
+		RoomCode:     match.RoomCode,
+		HostUserID:   hostUserID,
+		IDDeck:       deckID,
+		DeckTitle:    deckTitle,
+		IsPublic:     match.IsPublic,
+		TotalRounds:  int(match.TotalRounds),
+		RoundTimeSec: int(match.RoundTimeSec),
+		Questions:    questions,
+	}, nil
+}
+
+func sortAndRankParticipants(input []models.ParticipantFinalResult) []models.ParticipantFinalResult {
+	participants := make([]models.ParticipantFinalResult, len(input))
+	copy(participants, input)
+	sort.SliceStable(participants, func(i, j int) bool {
+		if participants[i].FinalScore != participants[j].FinalScore {
+			return participants[i].FinalScore > participants[j].FinalScore
+		}
+		if len(participants[i].CorrectSenseIDs) != len(participants[j].CorrectSenseIDs) {
+			return len(participants[i].CorrectSenseIDs) > len(participants[j].CorrectSenseIDs)
+		}
+		return participants[i].TotalTimeSpentMs < participants[j].TotalTimeSpentMs
+	})
+	for i := range participants {
+		participants[i].FinalRank = i + 1
+	}
+	return participants
+}
+
+func consolidateParticipantResult(ctx context.Context, qtx *db.Queries, matchUUID uuid.UUID, p models.ParticipantFinalResult, now time.Time) error {
+	pUUID, err := ParseDomainUUID(p.IDUser, "ID de usuario participante inválido")
+	if err != nil {
+		return err
+	}
+
+	xpEarned, xpReason := resolveMatchRankXP(p.FinalRank)
+	if err := qtx.UpsertMatchParticipant(ctx, db.UpsertMatchParticipantParams{
+		IDMatch:          matchUUID,
+		IDUser:           pUUID,
+		Score:            int32(p.FinalScore),
+		FinalRank:        int32(p.FinalRank),
+		CorrectAnswers:   int32(len(p.CorrectSenseIDs)),
+		TotalTimeSpentMs: int32(p.TotalTimeSpentMs),
+		XpEarned:         int32(xpEarned),
+	}); err != nil {
+		return MapDBError(err, "Error al persistir participante de la partida")
+	}
+
+	for _, att := range p.RoundAttempts {
+		qRating := int16(1)
+		if att.IsCorrect {
+			qRating = 3
+		}
+		var qID pgtype.Int4
+		if att.IDQuestion != nil {
+			qID = pgtype.Int4{Int32: int32(*att.IDQuestion), Valid: true}
+		}
+		if err := qtx.UpsertMatchRoundQuizAttempt(ctx, db.UpsertMatchRoundQuizAttemptParams{
+			IDUser:         pUUID,
+			IDSense:        int32(att.IDSense),
+			IDQuestion:     qID,
+			IDMatch:        UUIDToPgtype(matchUUID),
+			RoundNumber:    pgtype.Int2{Int16: int16(att.RoundNumber), Valid: true},
+			SelectedOption: att.SelectedOption,
+			IsCorrect:      att.IsCorrect,
+			QualityRating:  pgtype.Int2{Int16: qRating, Valid: true},
+			TimeSpentMs:    int32(att.TimeSpentMs),
+			PointsEarned:   int32(att.PointsEarned),
+		}); err != nil {
+			return MapDBError(err, "Error al guardar el intento de ronda en quiz_attempts")
+		}
+	}
+
+	if _, err := qtx.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
+		IDUser:     pUUID,
+		AmountXp:   int32(xpEarned),
+		Reason:     xpReason,
+		MetadataID: StringToText(matchUUID.String()),
+	}); err != nil {
+		return MapDBError(err, "Error al registrar transacción de XP")
+	}
+
+	if _, err := qtx.AddUserXPAndUpdateStreak(ctx, db.AddUserXPAndUpdateStreakParams{
+		AmountXp: int32(xpEarned),
+		IDUser:   pUUID,
+	}); err != nil {
+		return MapDBError(err, "Error al actualizar la experiencia y racha del usuario")
+	}
+
+	if err := applyArenaSenseMasteryBatch(ctx, qtx, pUUID, p.CorrectSenseIDs, 3, now, "Error al actualizar la maestría del sentido acertado"); err != nil {
+		return err
+	}
+	if err := applyArenaSenseMasteryBatch(ctx, qtx, pUUID, p.WrongSenseIDs, 1, now, "Error al actualizar la maestría del sentido errado"); err != nil {
+		return err
+	}
+
+	if finishedCount, err := qtx.CountUserArenaMatchesFinished(ctx, pUUID); err == nil {
+		if _, _, err := recordAchievementProgress(ctx, qtx, pUUID, "ojo_critico", int(finishedCount), 0); err != nil {
+			return fmt.Errorf("error al evaluar logro ojo_critico: %w", err)
+		}
+	}
+	return nil
+}
+
+func resolveMatchRankXP(rank int) (int, db.XpReason) {
+	switch rank {
+	case 1:
+		return 150, db.XpReasonMATCHWIN
+	case 2:
+		return 100, db.XpReasonQUIZCORRECT
+	case 3:
+		return 75, db.XpReasonQUIZCORRECT
+	default:
+		return 40, db.XpReasonQUIZCORRECT
+	}
+}
+
+func applyArenaSenseMasteryBatch(ctx context.Context, qtx *db.Queries, userUUID uuid.UUID, senseIDs []int, quality int, now time.Time, errMsg string) error {
+	for _, senseID := range senseIDs {
+		prevMastery := loadPrevUserMastery(ctx, qtx, userUUID, senseID)
+		nextMastery, _ := CalculateSM2(prevMastery, quality, now)
+		if _, err := qtx.UpsertUserMastery(ctx, db.UpsertUserMasteryParams{
+			IDUser:              userUUID,
+			IDSense:             int32(senseID),
+			ProgressStage:       db.MasteryStage(nextMastery.ProgressStage),
+			MasteryPercentage:   nextMastery.MasteryPercentage,
+			ConsecutiveCorrect:  int32(nextMastery.ConsecutiveCorrect),
+			TimesReviewed:       int32(nextMastery.TimesReviewed),
+			EasinessFactor:      nextMastery.EasinessFactor,
+			CurrentIntervalDays: int32(nextMastery.CurrentIntervalDays),
+			NextReviewAt:        pgtype.Timestamptz{Time: nextMastery.NextReviewAt, Valid: true},
+			LastReviewedAt:      pgtype.Timestamptz{Time: nextMastery.LastReviewedAt, Valid: true},
+		}); err != nil {
+			return MapDBError(err, errMsg)
+		}
+	}
+	return nil
+}
+
+func authorizeMatchReplayViewer(viewerID string, viewerRole models.AccountRole, isPublic bool, participants []db.ListMatchParticipantsByMatchIDsRow) error {
+	if viewerRole == models.RoleAdmin || isPublic {
+		return nil
+	}
+	for _, p := range participants {
+		if p.IDUser.String() == viewerID {
+			return nil
+		}
+	}
+	return NewDomainError(ErrForbidden, "No tienes permiso para consultar el replay de esta partida privada")
+}
+
+func buildReplayPodium(participants []db.ListMatchParticipantsByMatchIDsRow) []models.ArenaParticipant {
+	podium := make([]models.ArenaParticipant, len(participants))
+	for i, p := range participants {
+		podium[i] = models.ArenaParticipant{
+			IDUser:      p.IDUser.String(),
+			UserName:    p.UserName,
+			Name:        p.Name,
+			AvatarURL:   p.AvatarUrl,
+			Score:       int(p.Score),
+			Rank:        int(p.FinalRank),
+			IsHost:      p.IsHost,
+			IsReady:     true,
+			DialectCode: p.AnchorDialect,
+			FlagEmoji:   p.FlagEmoji,
+		}
+	}
+	return podium
+}
+
+func buildReplayRounds(rounds []db.ListMatchRoundsByMatchIDRow, attempts []db.ListMatchQuizAttemptsByMatchIDRow) []models.MatchRoundReplay {
+	attemptsByRound := make(map[int16][]models.ParticipantRoundAnswer)
+	for _, att := range attempts {
+		rNum := att.RoundNumber.Int16
+		attemptsByRound[rNum] = append(attemptsByRound[rNum], models.ParticipantRoundAnswer{
+			IDUser:         att.IDUser.String(),
+			UserName:       att.UserName,
+			Name:           att.Name,
+			AvatarURL:      att.AvatarUrl,
+			DialectCode:    att.AnchorDialect,
+			FlagEmoji:      att.FlagEmoji,
+			SelectedOption: att.SelectedOption,
+			IsCorrect:      att.IsCorrect,
+			TimeSpentMs:    int(att.TimeSpentMs),
+			PointsEarned:   int(att.PointsEarned),
+		})
+	}
+
+	replayRounds := make([]models.MatchRoundReplay, len(rounds))
+	for i, r := range rounds {
+		answers := attemptsByRound[r.RoundNumber]
+		if answers == nil {
+			answers = []models.ParticipantRoundAnswer{}
+		}
+		replayRounds[i] = models.MatchRoundReplay{
+			RoundNumber:   int(r.RoundNumber),
+			IDSense:       int(r.IDSense),
+			Lemma:         r.Lemma,
+			Modality:      string(r.Modality),
+			Prompt:        r.Prompt,
+			Options:       []string{r.OptionA, r.OptionB, r.OptionC, r.OptionD},
+			CorrectOption: r.CorrectOption,
+			Explanation:   r.Explanation,
+			Answers:       answers,
+		}
+	}
+	return replayRounds
 }

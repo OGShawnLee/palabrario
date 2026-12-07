@@ -25,7 +25,7 @@ func NewAuthHandler(identityService service.IdentityService) *AuthHandler {
 func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 	var req models.SignUpRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -42,7 +42,7 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	var req models.SignInRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -59,7 +59,7 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	var req models.RefreshTokenRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -76,7 +76,7 @@ func (h *AuthHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) SignOut(w http.ResponseWriter, r *http.Request) {
 	var req models.SignOutRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 

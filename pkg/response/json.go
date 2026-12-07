@@ -25,6 +25,6 @@ func Error(w http.ResponseWriter, status int, message string) {
 }
 
 // ErrorWithCode writes a standardized {"code": "...", "error": "..."} JSON response.
-func ErrorWithCode(w http.ResponseWriter, status int, code string, message string) {
+func ErrorWithCode(w http.ResponseWriter, status int, code, message string) {
 	JSON(w, status, ErrorBody{Code: code, Error: message})
 }

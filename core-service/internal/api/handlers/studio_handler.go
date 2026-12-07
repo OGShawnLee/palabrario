@@ -65,7 +65,7 @@ func (h *StudioHandler) ListDecks(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) ListStudioDecks(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -80,7 +80,7 @@ func (h *StudioHandler) ListStudioDecks(w http.ResponseWriter, r *http.Request) 
 
 // GetDeck maneja GET /api/v1/decks/{id} (OptionalAuth)
 func (h *StudioHandler) GetDeck(w http.ResponseWriter, r *http.Request) {
-	deckID, ok := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, ok := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !ok {
 		return
 	}
@@ -105,13 +105,13 @@ func (h *StudioHandler) GetDeck(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) CreateDeck(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
 	var req models.CreateDeckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -128,18 +128,18 @@ func (h *StudioHandler) CreateDeck(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) UpdateDeck(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
 
 	var req models.UpdateDeckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -156,11 +156,11 @@ func (h *StudioHandler) UpdateDeck(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) DeleteDeck(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
@@ -177,18 +177,18 @@ func (h *StudioHandler) DeleteDeck(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) AddDeckItem(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
 
 	var req models.AddDeckItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -205,11 +205,11 @@ func (h *StudioHandler) AddDeckItem(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) RemoveDeckItem(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
@@ -231,11 +231,11 @@ func (h *StudioHandler) RemoveDeckItem(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) SaveDeck(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
@@ -252,11 +252,11 @@ func (h *StudioHandler) SaveDeck(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) UnsaveDeck(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	deckID, valid := parsePositiveIntParam(w, r, "id", "Identificador de baraja inválido")
+	deckID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidDeckID)
 	if !valid {
 		return
 	}
@@ -314,7 +314,7 @@ func (h *StudioHandler) ListCollections(w http.ResponseWriter, r *http.Request) 
 func (h *StudioHandler) ListStudioCollections(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -329,7 +329,7 @@ func (h *StudioHandler) ListStudioCollections(w http.ResponseWriter, r *http.Req
 
 // GetCollection maneja GET /api/v1/collections/{id} (OptionalAuth)
 func (h *StudioHandler) GetCollection(w http.ResponseWriter, r *http.Request) {
-	colID, ok := parsePositiveIntParam(w, r, "id", "Identificador de colección inválido")
+	colID, ok := parsePositiveIntParam(w, r, "id", errMsgInvalidCollection)
 	if !ok {
 		return
 	}
@@ -354,13 +354,13 @@ func (h *StudioHandler) GetCollection(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) CreateCollection(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
 	var req models.CreateCollectionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -377,18 +377,18 @@ func (h *StudioHandler) CreateCollection(w http.ResponseWriter, r *http.Request)
 func (h *StudioHandler) UpdateCollection(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	colID, valid := parsePositiveIntParam(w, r, "id", "Identificador de colección inválido")
+	colID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidCollection)
 	if !valid {
 		return
 	}
 
 	var req models.UpdateCollectionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "Cuerpo JSON inválido")
+		response.Error(w, http.StatusBadRequest, errMsgInvalidJSON)
 		return
 	}
 
@@ -405,11 +405,11 @@ func (h *StudioHandler) UpdateCollection(w http.ResponseWriter, r *http.Request)
 func (h *StudioHandler) DeleteCollection(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	colID, valid := parsePositiveIntParam(w, r, "id", "Identificador de colección inválido")
+	colID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidCollection)
 	if !valid {
 		return
 	}
@@ -426,11 +426,11 @@ func (h *StudioHandler) DeleteCollection(w http.ResponseWriter, r *http.Request)
 func (h *StudioHandler) SaveCollection(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	colID, valid := parsePositiveIntParam(w, r, "id", "Identificador de colección inválido")
+	colID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidCollection)
 	if !valid {
 		return
 	}
@@ -447,11 +447,11 @@ func (h *StudioHandler) SaveCollection(w http.ResponseWriter, r *http.Request) {
 func (h *StudioHandler) UnsaveCollection(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	colID, valid := parsePositiveIntParam(w, r, "id", "Identificador de colección inválido")
+	colID, valid := parsePositiveIntParam(w, r, "id", errMsgInvalidCollection)
 	if !valid {
 		return
 	}

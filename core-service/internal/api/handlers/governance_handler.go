@@ -27,13 +27,13 @@ func NewGovernanceHandler(governanceService service.GovernanceService) *Governan
 func (h *GovernanceHandler) CreateEditorRequest(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
 	var req models.CreateEditorRequestDTO
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -51,7 +51,7 @@ func (h *GovernanceHandler) CreateEditorRequest(w http.ResponseWriter, r *http.R
 func (h *GovernanceHandler) ListMyEditorRequests(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -91,7 +91,7 @@ func (h *GovernanceHandler) ListEditorRequests(w http.ResponseWriter, r *http.Re
 func (h *GovernanceHandler) ResolveEditorRequest(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -103,7 +103,7 @@ func (h *GovernanceHandler) ResolveEditorRequest(w http.ResponseWriter, r *http.
 
 	var req models.ResolveEditorRequestDTO
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -143,7 +143,7 @@ func (h *GovernanceHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 func (h *GovernanceHandler) UpdateUserRoleOrStatus(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -155,7 +155,7 @@ func (h *GovernanceHandler) UpdateUserRoleOrStatus(w http.ResponseWriter, r *htt
 
 	var req models.UpdateUserRoleOrStatusRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -173,13 +173,13 @@ func (h *GovernanceHandler) UpdateUserRoleOrStatus(w http.ResponseWriter, r *htt
 func (h *GovernanceHandler) CreateInvitationTicket(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
 	var req models.CreateTicketRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 
@@ -195,10 +195,7 @@ func (h *GovernanceHandler) CreateInvitationTicket(w http.ResponseWriter, r *htt
 
 // ListInvitationTickets handles GET /api/v1/governance/tickets (CU04)
 func (h *GovernanceHandler) ListInvitationTickets(w http.ResponseWriter, r *http.Request) {
-	activeOnly := false
-	if a := r.URL.Query().Get("active_only"); a == "true" {
-		activeOnly = true
-	}
+	activeOnly := r.URL.Query().Get("active_only") == "true"
 
 	tickets, err := h.governanceService.ListInvitationTickets(r.Context(), activeOnly)
 	if err != nil {
@@ -218,7 +215,7 @@ func (h *GovernanceHandler) ListInvitationTickets(w http.ResponseWriter, r *http
 func (h *GovernanceHandler) RevokeInvitationTicket(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -241,13 +238,13 @@ func (h *GovernanceHandler) RevokeInvitationTicket(w http.ResponseWriter, r *htt
 func (h *GovernanceHandler) RedeemInvitationTicket(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
 	var req models.RedeemTicketRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		response.ErrorWithCode(w, http.StatusBadRequest, "INVALID_JSON", errMsgInvalidReqBody)
 		return
 	}
 

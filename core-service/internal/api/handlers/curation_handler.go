@@ -42,7 +42,7 @@ func (h *CurationHandler) ListPendingQueue(w http.ResponseWriter, r *http.Reques
 func (h *CurationHandler) ListMyProposals(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -66,11 +66,11 @@ func (h *CurationHandler) ListMyProposals(w http.ResponseWriter, r *http.Request
 func (h *CurationHandler) GetProposalDetail(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, ok := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, ok := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !ok {
 		return
 	}
@@ -89,11 +89,11 @@ func (h *CurationHandler) GetProposalDetail(w http.ResponseWriter, r *http.Reque
 func (h *CurationHandler) SubmitProposal(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
@@ -112,11 +112,11 @@ func (h *CurationHandler) SubmitProposal(w http.ResponseWriter, r *http.Request)
 func (h *CurationHandler) WithdrawProposal(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
@@ -135,11 +135,11 @@ func (h *CurationHandler) WithdrawProposal(w http.ResponseWriter, r *http.Reques
 func (h *CurationHandler) SubmitVote(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}
@@ -164,11 +164,11 @@ func (h *CurationHandler) SubmitVote(w http.ResponseWriter, r *http.Request) {
 func (h *CurationHandler) AdminOverrideState(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
-	senseID, valid := parsePositiveIntParam(w, r, "senseId", "El identificador de acepción debe ser un número entero positivo")
+	senseID, valid := parsePositiveIntParam(w, r, "senseId", errMsgInvalidSenseID)
 	if !valid {
 		return
 	}

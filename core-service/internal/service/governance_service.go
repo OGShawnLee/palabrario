@@ -14,21 +14,26 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	errGovInvalidUserID   = "Invalid user identifier."
+	errGovAccountNotFound = "User account not found."
+)
+
 // GovernanceService define el contrato SOA del Módulo 2 (Gobernanza Institucional,
 // Roles y Boletos — CU02, CU03, CU04) según la sección 2.2 de .context/INTERFACES.md.
 type GovernanceService interface {
 	CreateEditorRequest(ctx context.Context, learnerID string, req models.CreateEditorRequestDTO) (*models.EditorRequest, error)
 	ListMyEditorRequests(ctx context.Context, learnerID string) ([]models.EditorRequest, error)
 	ListEditorRequests(ctx context.Context, statusFilter *string) ([]models.EditorRequest, error)
-	ResolveEditorRequest(ctx context.Context, adminID string, requestID string, req models.ResolveEditorRequestDTO) (*models.EditorRequest, error)
+	ResolveEditorRequest(ctx context.Context, adminID, requestID string, req models.ResolveEditorRequestDTO) (*models.EditorRequest, error)
 
 	ListUsers(ctx context.Context, search string, roleFilter *string, limit, offset int) ([]models.UserProfile, int, error)
-	UpdateUserRoleOrStatus(ctx context.Context, adminID string, targetUserID string, req models.UpdateUserRoleOrStatusRequest) (*models.UserProfile, error)
+	UpdateUserRoleOrStatus(ctx context.Context, adminID, targetUserID string, req models.UpdateUserRoleOrStatusRequest) (*models.UserProfile, error)
 
 	CreateInvitationTicket(ctx context.Context, adminID string, req models.CreateTicketRequest) (*models.InvitationTicket, error)
 	ListInvitationTickets(ctx context.Context, activeOnly bool) ([]models.InvitationTicket, error)
-	RevokeInvitationTicket(ctx context.Context, adminID string, ticketID string) error
-	RedeemInvitationTicket(ctx context.Context, userID string, code string) (*models.UserProfile, error)
+	RevokeInvitationTicket(ctx context.Context, adminID, ticketID string) error
+	RedeemInvitationTicket(ctx context.Context, userID, code string) (*models.UserProfile, error)
 }
 
 type governanceService struct {
@@ -48,7 +53,7 @@ func NewGovernanceService(databaseInstance *database.DB) GovernanceService {
 // ------------------------------------------------------------------------------
 
 func (s *governanceService) CreateEditorRequest(ctx context.Context, learnerID string, req models.CreateEditorRequestDTO) (*models.EditorRequest, error) {
-	learnerUUID, err := ParseDomainUUID(learnerID, "Invalid user identifier.")
+	learnerUUID, err := ParseDomainUUID(learnerID, errGovInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +71,7 @@ func (s *governanceService) CreateEditorRequest(ctx context.Context, learnerID s
 	// RN02: Check if user already holds a higher role
 	account, err := s.queries.GetAccountByID(ctx, learnerUUID)
 	if err != nil {
-		return nil, MapDBError(err, "User account not found.")
+		return nil, MapDBError(err, errGovAccountNotFound)
 	}
 	if account.Role == db.AccountRoleEDITOR || account.Role == db.AccountRoleADMIN {
 		return nil, NewDomainErrorWithCode(ErrConflict, "ALREADY_PRIVILEGED", "User already has the Editor or Administrator role.")
@@ -96,7 +101,7 @@ func (s *governanceService) CreateEditorRequest(ctx context.Context, learnerID s
 }
 
 func (s *governanceService) ListMyEditorRequests(ctx context.Context, learnerID string) ([]models.EditorRequest, error) {
-	learnerUUID, err := ParseDomainUUID(learnerID, "Invalid user identifier.")
+	learnerUUID, err := ParseDomainUUID(learnerID, errGovInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +113,11 @@ func (s *governanceService) ListMyEditorRequests(ctx context.Context, learnerID 
 
 	results := make([]models.EditorRequest, len(rows))
 	for i, r := range rows {
-		results[i] = mapEditorRequestRow(r.IDRequest, r.IDUser, r.UserName, r.UserFullName, r.UserEmail, r.InstitutionName, r.Justification, r.CredentialsUrl, r.Status, r.ReviewedBy, r.ReviewNotes, r.CreatedAt, r.ResolvedAt)
+		results[i] = mapEditorRequestRow(editorRequestRowInput{
+			idReq: r.IDRequest, idUser: r.IDUser, userName: r.UserName, fullName: r.UserFullName, email: r.UserEmail,
+			institution: r.InstitutionName, justification: r.Justification, credURL: r.CredentialsUrl,
+			status: r.Status, reviewedBy: r.ReviewedBy, notes: r.ReviewNotes, createdAt: r.CreatedAt, resolvedAt: r.ResolvedAt,
+		})
 	}
 	return results, nil
 }
@@ -130,12 +139,16 @@ func (s *governanceService) ListEditorRequests(ctx context.Context, statusFilter
 
 	results := make([]models.EditorRequest, len(rows))
 	for i, r := range rows {
-		results[i] = mapEditorRequestRow(r.IDRequest, r.IDUser, r.UserName, r.UserFullName, r.UserEmail, r.InstitutionName, r.Justification, r.CredentialsUrl, r.Status, r.ReviewedBy, r.ReviewNotes, r.CreatedAt, r.ResolvedAt)
+		results[i] = mapEditorRequestRow(editorRequestRowInput{
+			idReq: r.IDRequest, idUser: r.IDUser, userName: r.UserName, fullName: r.UserFullName, email: r.UserEmail,
+			institution: r.InstitutionName, justification: r.Justification, credURL: r.CredentialsUrl,
+			status: r.Status, reviewedBy: r.ReviewedBy, notes: r.ReviewNotes, createdAt: r.CreatedAt, resolvedAt: r.ResolvedAt,
+		})
 	}
 	return results, nil
 }
 
-func (s *governanceService) ResolveEditorRequest(ctx context.Context, adminID string, requestID string, req models.ResolveEditorRequestDTO) (*models.EditorRequest, error) {
+func (s *governanceService) ResolveEditorRequest(ctx context.Context, adminID, requestID string, req models.ResolveEditorRequestDTO) (*models.EditorRequest, error) {
 	adminUUID, err := ParseDomainUUID(adminID, "Invalid administrator identifier.")
 	if err != nil {
 		return nil, err
@@ -252,8 +265,13 @@ func (s *governanceService) ListUsers(ctx context.Context, search string, roleFi
 	return users, int(total), nil
 }
 
-func (s *governanceService) UpdateUserRoleOrStatus(ctx context.Context, adminID string, targetUserID string, req models.UpdateUserRoleOrStatusRequest) (*models.UserProfile, error) {
-	targetUUID, err := ParseDomainUUID(targetUserID, "Invalid user identifier.")
+func (s *governanceService) UpdateUserRoleOrStatus(ctx context.Context, adminID, targetUserID string, req models.UpdateUserRoleOrStatusRequest) (*models.UserProfile, error) {
+	targetUUID, err := ParseDomainUUID(targetUserID, errGovInvalidUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	roleParam, activeParam, err := buildRoleAndActiveParams(req)
 	if err != nil {
 		return nil, err
 	}
@@ -268,35 +286,11 @@ func (s *governanceService) UpdateUserRoleOrStatus(ctx context.Context, adminID 
 
 	targetAcc, err := qtx.GetAccountByID(ctx, targetUUID)
 	if err != nil {
-		return nil, MapDBError(err, "User account not found.")
+		return nil, MapDBError(err, errGovAccountNotFound)
 	}
 
-	// CU03 4a: Protect the last active administrator
-	if targetAcc.Role == db.AccountRoleADMIN {
-		willDemote := req.Role != nil && *req.Role != models.RoleAdmin
-		willDeactivate := req.IsActive != nil && !*req.IsActive
-		if willDemote || willDeactivate {
-			activeAdmins, err := qtx.CountActiveAdmins(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("failed to check active administrators: %w", err)
-			}
-			if activeAdmins <= 1 {
-				return nil, NewDomainErrorWithCode(ErrConflict, "LAST_ADMIN_PROTECTED", "Cannot demote or deactivate the only active administrator.")
-			}
-		}
-	}
-
-	var roleParam db.NullAccountRole
-	if req.Role != nil {
-		if *req.Role != models.RoleLearner && *req.Role != models.RoleEditor && *req.Role != models.RoleAdmin {
-			return nil, NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", "Role must be 'LEARNER', 'EDITOR', or 'ADMIN'.")
-		}
-		roleParam = db.NullAccountRole{AccountRole: db.AccountRole(*req.Role), Valid: true}
-	}
-
-	var activeParam pgtype.Bool
-	if req.IsActive != nil {
-		activeParam = pgtype.Bool{Bool: *req.IsActive, Valid: true}
+	if err := ensureNotLastActiveAdmin(ctx, qtx, targetAcc.Role, req); err != nil {
+		return nil, err
 	}
 
 	row, err := qtx.UpdateUserRoleOrStatus(ctx, db.UpdateUserRoleOrStatusParams{
@@ -386,7 +380,11 @@ func (s *governanceService) CreateInvitationTicket(ctx context.Context, adminID 
 		return nil, MapDBError(err, "An invitation ticket with that code already exists.")
 	}
 
-	return mapInvitationTicketRow(row.IDTicket, row.Code, row.CreatedBy, row.GrantedRole, row.InstitutionName, row.MaxUses, row.CurrentUses, row.IsActive, row.ExpiresAt, row.CreatedAt), nil
+	return mapInvitationTicketRow(invitationTicketRowInput{
+		idTicket: row.IDTicket, code: row.Code, createdBy: row.CreatedBy, grantedRole: row.GrantedRole,
+		institution: row.InstitutionName, maxUses: row.MaxUses, currentUses: row.CurrentUses,
+		isActive: row.IsActive, expiresAt: row.ExpiresAt, createdAt: row.CreatedAt,
+	}), nil
 }
 
 func (s *governanceService) ListInvitationTickets(ctx context.Context, activeOnly bool) ([]models.InvitationTicket, error) {
@@ -397,12 +395,16 @@ func (s *governanceService) ListInvitationTickets(ctx context.Context, activeOnl
 
 	tickets := make([]models.InvitationTicket, len(rows))
 	for i, r := range rows {
-		tickets[i] = *mapInvitationTicketRow(r.IDTicket, r.Code, r.CreatedBy, r.GrantedRole, r.InstitutionName, r.MaxUses, r.CurrentUses, r.IsActive, r.ExpiresAt, r.CreatedAt)
+		tickets[i] = *mapInvitationTicketRow(invitationTicketRowInput{
+			idTicket: r.IDTicket, code: r.Code, createdBy: r.CreatedBy, grantedRole: r.GrantedRole,
+			institution: r.InstitutionName, maxUses: r.MaxUses, currentUses: r.CurrentUses,
+			isActive: r.IsActive, expiresAt: r.ExpiresAt, createdAt: r.CreatedAt,
+		})
 	}
 	return tickets, nil
 }
 
-func (s *governanceService) RevokeInvitationTicket(ctx context.Context, adminID string, ticketID string) error {
+func (s *governanceService) RevokeInvitationTicket(ctx context.Context, adminID, ticketID string) error {
 	ticketUUID, err := ParseDomainUUID(ticketID, "Invalid ticket identifier.")
 	if err != nil {
 		return err
@@ -420,8 +422,8 @@ func (s *governanceService) RevokeInvitationTicket(ctx context.Context, adminID 
 	return nil
 }
 
-func (s *governanceService) RedeemInvitationTicket(ctx context.Context, userID string, code string) (*models.UserProfile, error) {
-	userUUID, err := ParseDomainUUID(userID, "Invalid user identifier.")
+func (s *governanceService) RedeemInvitationTicket(ctx context.Context, userID, code string) (*models.UserProfile, error) {
+	userUUID, err := ParseDomainUUID(userID, errGovInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -482,7 +484,7 @@ func (s *governanceService) RedeemInvitationTicket(ctx context.Context, userID s
 	// If ticket grants EDITOR and user is LEARNER, promote account + bump token_version
 	currentAcc, err := qtx.GetAccountByID(ctx, userUUID)
 	if err != nil {
-		return nil, MapDBError(err, "User account not found.")
+		return nil, MapDBError(err, errGovAccountNotFound)
 	}
 	if ticket.GrantedRole == db.AccountRoleEDITOR && currentAcc.Role == db.AccountRoleLEARNER {
 		if err := qtx.UpdateAccountRole(ctx, db.UpdateAccountRoleParams{
@@ -531,59 +533,127 @@ func (s *governanceService) getEditorRequestDetail(ctx context.Context, id uuid.
 	if err != nil {
 		return nil, MapDBError(err, "Editor promotion request not found.")
 	}
-	res := mapEditorRequestRow(r.IDRequest, r.IDUser, r.UserName, r.UserFullName, r.UserEmail, r.InstitutionName, r.Justification, r.CredentialsUrl, r.Status, r.ReviewedBy, r.ReviewNotes, r.CreatedAt, r.ResolvedAt)
+	res := mapEditorRequestRow(editorRequestRowInput{
+		idReq: r.IDRequest, idUser: r.IDUser, userName: r.UserName, fullName: r.UserFullName, email: r.UserEmail,
+		institution: r.InstitutionName, justification: r.Justification, credURL: r.CredentialsUrl,
+		status: r.Status, reviewedBy: r.ReviewedBy, notes: r.ReviewNotes, createdAt: r.CreatedAt, resolvedAt: r.ResolvedAt,
+	})
 	return &res, nil
 }
 
-func mapEditorRequestRow(idReq, idUser uuid.UUID, userName, fullName, email, institution, justification, credURL, status, reviewedBy string, notes pgtype.Text, createdAt, resolvedAt pgtype.Timestamptz) models.EditorRequest {
+func buildRoleAndActiveParams(req models.UpdateUserRoleOrStatusRequest) (db.NullAccountRole, pgtype.Bool, error) {
+	var roleParam db.NullAccountRole
+	if req.Role != nil {
+		if *req.Role != models.RoleLearner && *req.Role != models.RoleEditor && *req.Role != models.RoleAdmin {
+			return db.NullAccountRole{}, pgtype.Bool{}, NewDomainErrorWithCode(ErrInvalidInput, "VALIDATION_ERROR", "Role must be 'LEARNER', 'EDITOR', or 'ADMIN'.")
+		}
+		roleParam = db.NullAccountRole{AccountRole: db.AccountRole(*req.Role), Valid: true}
+	}
+
+	var activeParam pgtype.Bool
+	if req.IsActive != nil {
+		activeParam = pgtype.Bool{Bool: *req.IsActive, Valid: true}
+	}
+	return roleParam, activeParam, nil
+}
+
+func ensureNotLastActiveAdmin(ctx context.Context, qtx *db.Queries, currentRole db.AccountRole, req models.UpdateUserRoleOrStatusRequest) error {
+	if currentRole != db.AccountRoleADMIN {
+		return nil
+	}
+	willDemote := req.Role != nil && *req.Role != models.RoleAdmin
+	willDeactivate := req.IsActive != nil && !*req.IsActive
+	if !willDemote && !willDeactivate {
+		return nil
+	}
+	activeAdmins, err := qtx.CountActiveAdmins(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to check active administrators: %w", err)
+	}
+	if activeAdmins <= 1 {
+		return NewDomainErrorWithCode(ErrConflict, "LAST_ADMIN_PROTECTED", "Cannot demote or deactivate the only active administrator.")
+	}
+	return nil
+}
+
+type editorRequestRowInput struct {
+	idReq         uuid.UUID
+	idUser        uuid.UUID
+	userName      string
+	fullName      string
+	email         string
+	institution   string
+	justification string
+	credURL       string
+	status        string
+	reviewedBy    string
+	notes         pgtype.Text
+	createdAt     pgtype.Timestamptz
+	resolvedAt    pgtype.Timestamptz
+}
+
+func mapEditorRequestRow(in editorRequestRowInput) models.EditorRequest {
 	var credPtr *string
-	if credURL != "" {
-		credPtr = &credURL
+	if in.credURL != "" {
+		credPtr = &in.credURL
 	}
 	var revByPtr *string
-	if reviewedBy != "" {
-		revByPtr = &reviewedBy
+	if in.reviewedBy != "" {
+		revByPtr = &in.reviewedBy
 	}
 	var resAtPtr *time.Time
-	if resolvedAt.Valid {
-		t := resolvedAt.Time
+	if in.resolvedAt.Valid {
+		t := in.resolvedAt.Time
 		resAtPtr = &t
 	}
 
 	return models.EditorRequest{
-		IDRequest:       idReq.String(),
-		IDUser:          idUser.String(),
-		UserName:        userName,
-		UserFullName:    fullName,
-		UserEmail:       email,
-		InstitutionName: institution,
-		Justification:   justification,
+		IDRequest:       in.idReq.String(),
+		IDUser:          in.idUser.String(),
+		UserName:        in.userName,
+		UserFullName:    in.fullName,
+		UserEmail:       in.email,
+		InstitutionName: in.institution,
+		Justification:   in.justification,
 		CredentialsURL:  credPtr,
-		Status:          models.RequestStatus(status),
+		Status:          models.RequestStatus(in.status),
 		ReviewedBy:      revByPtr,
-		ReviewNotes:     TextToPtr(notes),
-		CreatedAt:       createdAt.Time,
+		ReviewNotes:     TextToPtr(in.notes),
+		CreatedAt:       in.createdAt.Time,
 		ResolvedAt:      resAtPtr,
 	}
 }
 
-func mapInvitationTicketRow(idTicket uuid.UUID, code string, createdBy uuid.UUID, grantedRole db.AccountRole, institution pgtype.Text, maxUses, currentUses int32, isActive bool, expiresAt, createdAt pgtype.Timestamptz) *models.InvitationTicket {
+type invitationTicketRowInput struct {
+	idTicket    uuid.UUID
+	code        string
+	createdBy   uuid.UUID
+	grantedRole db.AccountRole
+	institution pgtype.Text
+	maxUses     int32
+	currentUses int32
+	isActive    bool
+	expiresAt   pgtype.Timestamptz
+	createdAt   pgtype.Timestamptz
+}
+
+func mapInvitationTicketRow(in invitationTicketRowInput) *models.InvitationTicket {
 	var expPtr *time.Time
-	if expiresAt.Valid {
-		t := expiresAt.Time
+	if in.expiresAt.Valid {
+		t := in.expiresAt.Time
 		expPtr = &t
 	}
 
 	return &models.InvitationTicket{
-		IDTicket:        idTicket.String(),
-		Code:            code,
-		CreatedBy:       createdBy.String(),
-		GrantedRole:     models.AccountRole(grantedRole),
-		InstitutionName: TextToPtr(institution),
-		MaxUses:         int(maxUses),
-		CurrentUses:     int(currentUses),
-		IsActive:        isActive,
+		IDTicket:        in.idTicket.String(),
+		Code:            in.code,
+		CreatedBy:       in.createdBy.String(),
+		GrantedRole:     models.AccountRole(in.grantedRole),
+		InstitutionName: TextToPtr(in.institution),
+		MaxUses:         int(in.maxUses),
+		CurrentUses:     int(in.currentUses),
+		IsActive:        in.isActive,
 		ExpiresAt:       expPtr,
-		CreatedAt:       createdAt.Time,
+		CreatedAt:       in.createdAt.Time,
 	}
 }

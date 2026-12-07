@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"palabrario/core-service/internal/database"
 	"palabrario/core-service/internal/service"
 	"palabrario/core-service/internal/testutil"
 	"palabrario/pkg/auth"
@@ -540,23 +541,7 @@ func TestDictionaryService_CreateWordProposal_MediaURLValidation_RN12(t *testing
 	}
 
 	// Verificar que la acepción creada en DRAFT por Silas conserve su ImageURL en la cola de curaduría
-	curationSvc := service.NewCurationService(testDB)
-	proposals, err := curationSvc.ListMyProposals(ctx, silasID, nil)
-	if err != nil || len(proposals) == 0 {
-		t.Fatalf("error consultando propuestas del editor Silas: %v", err)
-	}
-	foundProposal := false
-	for _, p := range proposals {
-		if p.Lemma == "palabratestvalida" {
-			foundProposal = true
-			if p.ImageURL == nil || *p.ImageURL != validSenseURL {
-				t.Errorf("se esperaba ImageURL %s en la propuesta del sentido, obtenido: %v", validSenseURL, p.ImageURL)
-			}
-		}
-	}
-	if !foundProposal {
-		t.Errorf("no se encontró la propuesta 'palabratestvalida' en la lista de propuestas del editor")
-	}
+	assertProposalImageInQueue(t, ctx, testDB, silasID, "palabratestvalida", validSenseURL)
 
 	// 4. Si un ADMIN crea la propuesta con submit_for_review=true (RN08), el sentido pasa a APPROVED inmediatamente y GetWordDetail lo proyecta
 	adminID := "b1111111-0000-0000-0000-000000000001"
@@ -644,32 +629,7 @@ func TestArenaCatalogService_ListPublicWaitingMatches(t *testing.T) {
 		t.Fatalf("falló insertar partida llena: %v", err)
 	}
 
-	for i := 1; i <= 8; i++ {
-		uid := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-		email := fmt.Sprintf("p%d_%s@test.org", i, uid)
-		userName := fmt.Sprintf("p%d_test_%s", i, uid)
-		var pUserID string
-		err = testDB.Pool.QueryRow(ctx, `
-			INSERT INTO accounts (email, password_hash, role)
-			VALUES ($1, '$2a$10$f6V4aUFb5FkBdEG21Iz1W.5AONrEdWxEKGRtwSzfPEWIwJVe02Rdu', 'LEARNER')
-			RETURNING id_account::text
-		`, email).Scan(&pUserID)
-		if err != nil {
-			t.Fatalf("falló crear cuenta participante %d: %v", i, err)
-		}
-		_, err = testDB.Pool.Exec(ctx, `
-			INSERT INTO users (id_user, user_name, name, anchor_dialect) VALUES ($1, $2, $2, 'MX')
-		`, pUserID, userName)
-		if err != nil {
-			t.Fatalf("falló crear usuario participante %d: %v", i, err)
-		}
-		_, err = testDB.Pool.Exec(ctx, `
-			INSERT INTO match_participants (id_match, id_user) VALUES ($1, $2)
-		`, fullMatchID, pUserID)
-		if err != nil {
-			t.Fatalf("falló insertar participante %d en partida llena: %v", i, err)
-		}
-	}
+	seedFullWaitingMatchParticipants(t, ctx, testDB, fullMatchID)
 
 	// 6. Consultar ListPublicWaitingMatches
 	matches, err := arenaSvc.ListPublicWaitingMatches(ctx, 20)
@@ -677,55 +637,7 @@ func TestArenaCatalogService_ListPublicWaitingMatches(t *testing.T) {
 		t.Fatalf("ListPublicWaitingMatches falló: %v", err)
 	}
 
-	// Verificar que la partida válida (matchPkg.IDMatch) está presente
-	foundValid := false
-	for _, m := range matches {
-		if m.IDMatch == matchPkg.IDMatch {
-			foundValid = true
-			if m.RoomCode != matchPkg.RoomCode {
-				t.Errorf("se esperaba RoomCode %s, obtenido %s", matchPkg.RoomCode, m.RoomCode)
-			}
-			if m.IDDeck != 1 {
-				t.Errorf("se esperaba IDDeck 1, obtenido %d", m.IDDeck)
-			}
-			if m.DeckTitle == "" {
-				t.Errorf("se esperaba DeckTitle no vacío")
-			}
-			if m.HostUserID == nil || *m.HostUserID != gaelID {
-				t.Errorf("se esperaba HostUserID %s, obtenido %v", gaelID, m.HostUserID)
-			}
-			if m.HostUserName != "gael_learner" {
-				t.Errorf("se esperaba HostUserName 'gael_learner', obtenido '%s'", m.HostUserName)
-			}
-			if m.TotalRounds != 8 {
-				t.Errorf("se esperaba TotalRounds 8, obtenido %d", m.TotalRounds)
-			}
-			if m.RoundTimeSec != 15 {
-				t.Errorf("se esperaba RoundTimeSec 15, obtenido %d", m.RoundTimeSec)
-			}
-			if m.ParticipantCount != 0 {
-				t.Errorf("se esperaba ParticipantCount 0, obtenido %d", m.ParticipantCount)
-			}
-		}
-
-		// Ninguna de las partidas inválidas debe aparecer
-		if m.IDMatch == privatePkg.IDMatch {
-			t.Errorf("partida privada no debe ser devuelta")
-		}
-		if m.RoomCode == "INPROG" {
-			t.Errorf("partida con status != 'WAITING' no debe ser devuelta")
-		}
-		if m.RoomCode == "OLDROO" {
-			t.Errorf("partida con más de 2 horas no debe ser devuelta")
-		}
-		if m.RoomCode == "FULLRM" {
-			t.Errorf("partida con >= 8 participantes no debe ser devuelta")
-		}
-	}
-
-	if !foundValid {
-		t.Fatalf("la partida válida %s (%s) no fue encontrada en la lista pública", matchPkg.IDMatch, matchPkg.RoomCode)
-	}
+	assertWaitingMatchesListResult(t, matches, matchPkg, privatePkg.IDMatch, gaelID)
 
 	// 7. Verificar límite
 	limitedMatches, err := arenaSvc.ListPublicWaitingMatches(ctx, 1)
@@ -737,7 +649,7 @@ func TestArenaCatalogService_ListPublicWaitingMatches(t *testing.T) {
 	}
 }
 
-func assertDomainCode(t *testing.T, err error, wantBase error, wantCode string) {
+func assertDomainCode(t *testing.T, err, wantBase error, wantCode string) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected error with code %q, got nil", wantCode)
@@ -1116,22 +1028,7 @@ func TestCurationService_ProposedStateLifecycleAndPrivacy(t *testing.T) {
 	otherEditorID := "d1111111-0000-0000-0000-000000000001"
 	reviewer2ID := "d1111111-0000-0000-0000-000000000002"
 
-	for i, id := range []string{otherEditorID, reviewer2ID} {
-		_, err := testDB.Pool.Exec(ctx, `
-			INSERT INTO accounts (id_account, email, password_hash, role)
-			VALUES ($1, $2, 'dummy_hash', 'EDITOR')
-		`, id, fmt.Sprintf("priv_ed%d@palabrario.org", i+1))
-		if err != nil {
-			t.Fatalf("error sembrando cuenta de editor: %v", err)
-		}
-		_, err = testDB.Pool.Exec(ctx, `
-			INSERT INTO users (id_user, name, user_name, anchor_dialect)
-			VALUES ($1, $2, $3, 'MX')
-		`, id, fmt.Sprintf("Priv Editor %d", i+1), fmt.Sprintf("prived%d", i+1))
-		if err != nil {
-			t.Fatalf("error sembrando usuario de editor: %v", err)
-		}
-	}
+	seedEditorAccounts(t, ctx, testDB, []string{otherEditorID, reviewer2ID})
 
 	// 1. Silas crea un borrador privado (submit_for_review=false)
 	_, err := dictSvc.CreateWordProposal(ctx, silasID, models.RoleEditor, models.CreateWordProposalRequest{
@@ -1155,20 +1052,7 @@ func TestCurationService_ProposedStateLifecycleAndPrivacy(t *testing.T) {
 	senseID := proposals[0].IDSense
 
 	// 2. Privacidad estricta de DRAFT: otro editor Y un admin reciben 403 en GetProposalDetail, UpdateSense, AdminOverrideState
-	if _, err := curationSvc.GetProposalDetail(ctx, otherEditorID, models.RoleEditor, senseID); !errors.Is(err, service.ErrForbidden) {
-		t.Errorf("otro editor debería recibir ErrForbidden al ver DRAFT, obtenido: %v", err)
-	}
-	if _, err := curationSvc.GetProposalDetail(ctx, adminID, models.RoleAdmin, senseID); !errors.Is(err, service.ErrForbidden) {
-		t.Errorf("admin debería recibir ErrForbidden al ver DRAFT ajeno, obtenido: %v", err)
-	}
-	if _, err := dictSvc.UpdateSense(ctx, adminID, models.RoleAdmin, senseID, models.UpdateSenseRequest{
-		RegionCode: "MX", ShortDefinition: "x", Definition: "y",
-	}); !errors.Is(err, service.ErrForbidden) {
-		t.Errorf("admin debería recibir ErrForbidden al editar DRAFT ajeno, obtenido: %v", err)
-	}
-	if _, err := curationSvc.AdminOverrideState(ctx, adminID, senseID, models.AdminOverrideStateRequest{State: "APPROVED"}); !errors.Is(err, service.ErrForbidden) {
-		t.Errorf("admin debería recibir ErrForbidden al forzar estado de DRAFT ajeno, obtenido: %v", err)
-	}
+	assertDraftPrivacyForbidden(t, ctx, dictSvc, curationSvc, otherEditorID, adminID, senseID)
 
 	// 3. SubmitVote sobre DRAFT debe ser rechazado (ErrConflict)
 	if _, err := curationSvc.SubmitVote(ctx, otherEditorID, senseID, models.SubmitVoteRequest{Decision: models.DecisionApprove}); !errors.Is(err, service.ErrConflict) {
@@ -1219,6 +1103,113 @@ func TestCurationService_ProposedStateLifecycleAndPrivacy(t *testing.T) {
 		IsPrimary:       true,
 	}); err != nil {
 		t.Errorf("autor debería poder editar tras retirar a DRAFT, falló: %v", err)
+	}
+}
+
+func assertProposalImageInQueue(t *testing.T, ctx context.Context, testDB *database.DB, editorID, lemma, expectedURL string) {
+	t.Helper()
+	curationSvc := service.NewCurationService(testDB)
+	proposals, err := curationSvc.ListMyProposals(ctx, editorID, nil)
+	if err != nil || len(proposals) == 0 {
+		t.Fatalf("error consultando propuestas del editor: %v", err)
+	}
+	for _, p := range proposals {
+		if p.Lemma == lemma {
+			if p.ImageURL == nil || *p.ImageURL != expectedURL {
+				t.Errorf("se esperaba ImageURL %s en la propuesta del sentido, obtenido: %v", expectedURL, p.ImageURL)
+			}
+			return
+		}
+	}
+	t.Errorf("no se encontró la propuesta %q en la lista de propuestas del editor", lemma)
+}
+
+func seedFullWaitingMatchParticipants(t *testing.T, ctx context.Context, testDB *database.DB, fullMatchID string) {
+	t.Helper()
+	for i := 1; i <= 8; i++ {
+		uid := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+		email := fmt.Sprintf("p%d_%s@test.org", i, uid)
+		userName := fmt.Sprintf("p%d_test_%s", i, uid)
+		var pUserID string
+		err := testDB.Pool.QueryRow(ctx, `
+			INSERT INTO accounts (email, password_hash, role)
+			VALUES ($1, '$2a$10$f6V4aUFb5FkBdEG21Iz1W.5AONrEdWxEKGRtwSzfPEWIwJVe02Rdu', 'LEARNER')
+			RETURNING id_account::text
+		`, email).Scan(&pUserID)
+		if err != nil {
+			t.Fatalf("falló crear cuenta participante %d: %v", i, err)
+		}
+		if _, err := testDB.Pool.Exec(ctx, `
+			INSERT INTO users (id_user, user_name, name, anchor_dialect) VALUES ($1, $2, $2, 'MX')
+		`, pUserID, userName); err != nil {
+			t.Fatalf("falló crear usuario participante %d: %v", i, err)
+		}
+		if _, err := testDB.Pool.Exec(ctx, `
+			INSERT INTO match_participants (id_match, id_user) VALUES ($1, $2)
+		`, fullMatchID, pUserID); err != nil {
+			t.Fatalf("falló insertar participante %d en partida llena: %v", i, err)
+		}
+	}
+}
+
+func assertWaitingMatchesListResult(t *testing.T, matches []models.PublicMatchItem, matchPkg *models.MatchPackage, privateMatchID, gaelID string) {
+	t.Helper()
+	foundValid := false
+	for _, m := range matches {
+		if m.IDMatch == matchPkg.IDMatch {
+			foundValid = true
+			if m.RoomCode != matchPkg.RoomCode || m.IDDeck != 1 || m.DeckTitle == "" {
+				t.Errorf("metadatos de partida pública inesperados: %+v", m)
+			}
+			if m.HostUserID == nil || *m.HostUserID != gaelID || m.HostUserName != "gael_learner" {
+				t.Errorf("anfitrión inesperado: %+v", m)
+			}
+			if m.TotalRounds != 8 || m.RoundTimeSec != 15 || m.ParticipantCount != 0 {
+				t.Errorf("configuración de partida inesperada: %+v", m)
+			}
+		}
+		if m.IDMatch == privateMatchID || m.RoomCode == "INPROG" || m.RoomCode == "OLDROO" || m.RoomCode == "FULLRM" {
+			t.Errorf("partida inválida %s (%s) no debe ser devuelta", m.IDMatch, m.RoomCode)
+		}
+	}
+	if !foundValid {
+		t.Fatalf("la partida válida %s (%s) no fue encontrada en la lista pública", matchPkg.IDMatch, matchPkg.RoomCode)
+	}
+}
+
+func seedEditorAccounts(t *testing.T, ctx context.Context, testDB *database.DB, ids []string) {
+	t.Helper()
+	for i, id := range ids {
+		if _, err := testDB.Pool.Exec(ctx, `
+			INSERT INTO accounts (id_account, email, password_hash, role)
+			VALUES ($1, $2, 'dummy_hash', 'EDITOR')
+		`, id, fmt.Sprintf("priv_ed%d@palabrario.org", i+1)); err != nil {
+			t.Fatalf("error sembrando cuenta de editor: %v", err)
+		}
+		if _, err := testDB.Pool.Exec(ctx, `
+			INSERT INTO users (id_user, name, user_name, anchor_dialect)
+			VALUES ($1, $2, $3, 'MX')
+		`, id, fmt.Sprintf("Priv Editor %d", i+1), fmt.Sprintf("prived%d", i+1)); err != nil {
+			t.Fatalf("error sembrando usuario de editor: %v", err)
+		}
+	}
+}
+
+func assertDraftPrivacyForbidden(t *testing.T, ctx context.Context, dictSvc service.DictionaryService, curationSvc service.CurationService, otherEditorID, adminID string, senseID int) {
+	t.Helper()
+	if _, err := curationSvc.GetProposalDetail(ctx, otherEditorID, models.RoleEditor, senseID); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("otro editor debería recibir ErrForbidden al ver DRAFT, obtenido: %v", err)
+	}
+	if _, err := curationSvc.GetProposalDetail(ctx, adminID, models.RoleAdmin, senseID); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al ver DRAFT ajeno, obtenido: %v", err)
+	}
+	if _, err := dictSvc.UpdateSense(ctx, adminID, models.RoleAdmin, senseID, models.UpdateSenseRequest{
+		RegionCode: "MX", ShortDefinition: "x", Definition: "y",
+	}); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al editar DRAFT ajeno, obtenido: %v", err)
+	}
+	if _, err := curationSvc.AdminOverrideState(ctx, adminID, senseID, models.AdminOverrideStateRequest{State: "APPROVED"}); !errors.Is(err, service.ErrForbidden) {
+		t.Errorf("admin debería recibir ErrForbidden al forzar estado de DRAFT ajeno, obtenido: %v", err)
 	}
 }
 

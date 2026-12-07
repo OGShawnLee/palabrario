@@ -25,7 +25,7 @@ func NewMasteryHandler(masteryService service.MasteryService) *MasteryHandler {
 func (h *MasteryHandler) GetStudySession(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -52,7 +52,7 @@ func (h *MasteryHandler) GetStudySession(w http.ResponseWriter, r *http.Request)
 func (h *MasteryHandler) SubmitReview(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -75,7 +75,7 @@ func (h *MasteryHandler) SubmitReview(w http.ResponseWriter, r *http.Request) {
 func (h *MasteryHandler) GetMasteryDashboard(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -92,7 +92,7 @@ func (h *MasteryHandler) GetMasteryDashboard(w http.ResponseWriter, r *http.Requ
 func (h *MasteryHandler) ListMasteryItems(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -111,7 +111,7 @@ func (h *MasteryHandler) ListMasteryItems(w http.ResponseWriter, r *http.Request
 func (h *MasteryHandler) ListXPLedger(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -130,7 +130,7 @@ func (h *MasteryHandler) ListXPLedger(w http.ResponseWriter, r *http.Request) {
 func (h *MasteryHandler) StartStudyRound(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -153,7 +153,7 @@ func (h *MasteryHandler) StartStudyRound(w http.ResponseWriter, r *http.Request)
 func (h *MasteryHandler) SubmitRoundAnswer(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 
@@ -177,7 +177,7 @@ func (h *MasteryHandler) SubmitRoundAnswer(w http.ResponseWriter, r *http.Reques
 func (h *MasteryHandler) CompleteStudyRound(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.")
+		response.ErrorWithCode(w, http.StatusUnauthorized, "UNAUTHORIZED", errMsgAuthRequired)
 		return
 	}
 

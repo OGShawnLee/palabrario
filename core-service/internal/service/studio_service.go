@@ -12,6 +12,15 @@ import (
 	"palabrario/pkg/models"
 )
 
+const (
+	errStudioInvalidUserID       = "Identificador de usuario inválido"
+	errStudioDeckNotFound        = "Baraja no encontrada"
+	errStudioInvalidDeckID       = "Identificador de baraja inválido"
+	errStudioDeckModifyForbidden = "Violación de regla RN03: Solo el propietario o un Administrador pueden modificar esta baraja"
+	errStudioInvalidCollectionID = "Identificador de colección inválido"
+	errStudioCollectionNotFound  = "Colección no encontrada"
+)
+
 type StudioService interface {
 	// Barajas (CU10)
 	ListPublicDecks(ctx context.Context, query *string, officialOnly *bool) ([]models.Deck, error)
@@ -21,7 +30,7 @@ type StudioService interface {
 	UpdateDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int, req models.UpdateDeckRequest) (*models.Deck, error)
 	DeleteDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int) error
 	AddDeckItem(ctx context.Context, userID string, userRole models.AccountRole, deckID int, req models.AddDeckItemRequest) (*models.DeckItem, error)
-	RemoveDeckItem(ctx context.Context, userID string, userRole models.AccountRole, deckID int, senseID int) error
+	RemoveDeckItem(ctx context.Context, userID string, userRole models.AccountRole, deckID, senseID int) error
 	SaveDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int) error
 	UnsaveDeck(ctx context.Context, userID string, deckID int) error
 	SearchDecks(ctx context.Context, query string, limit int) ([]models.DeckSearchResult, error)
@@ -94,7 +103,7 @@ func (s *studioService) ListPublicDecks(ctx context.Context, query *string, offi
 }
 
 func (s *studioService) ListStudioDecks(ctx context.Context, userID string) ([]models.StudioDeckSummary, error) {
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -135,29 +144,45 @@ func (s *studioService) GetDeckDetail(ctx context.Context, viewerID *string, vie
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return nil, MapDBError(err, "Baraja no encontrada")
+		return nil, MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN04: Privacidad de recursos. Si la baraja es privada, solo el dueño o un ADMIN pueden verla
-	if !deckRow.IsPublic {
-		isAllowed := false
-		if viewerID != nil && *viewerID == deckRow.IDUser.String() {
-			isAllowed = true
-		} else if viewerRole != nil && *viewerRole == models.RoleAdmin {
-			isAllowed = true
-		}
-		if !isAllowed {
-			return nil, NewDomainError(ErrForbidden, "Violación de regla RN04: No tienes acceso a esta baraja privada")
-		}
+	if !deckRow.IsPublic && !canViewPrivateDeck(viewerID, viewerRole, deckRow.IDUser.String()) {
+		return nil, NewDomainError(ErrForbidden, "Violación de regla RN04: No tienes acceso a esta baraja privada")
 	}
 
-	// Obtener los sentidos asociados
 	itemsRows, err := s.queries.ListDeckItemsByDeckID(ctx, int32(deckID))
 	if err != nil {
 		return nil, fmt.Errorf("error obteniendo tarjetas de la baraja: %w", err)
 	}
 
-	// Cargar ejemplos para las acepciones
+	examplesMap := s.loadSenseExamplesMap(ctx, itemsRows)
+	deckItems := buildDeckItems(itemsRows, examplesMap)
+
+	return &models.Deck{
+		IDDeck:      int(deckRow.IDDeck),
+		IDUser:      deckRow.IDUser.String(),
+		Title:       deckRow.Title,
+		Description: TextToPtr(deckRow.Description),
+		IsPublic:    deckRow.IsPublic,
+		IsOfficial:  deckRow.IsOfficial,
+		ItemCount:   len(deckItems),
+		RegionNames: nonNilStrings(deckRow.RegionNames),
+		Items:       deckItems,
+		CreatedAt:   deckRow.CreatedAt.Time,
+		UpdatedAt:   deckRow.UpdatedAt.Time,
+	}, nil
+}
+
+func canViewPrivateDeck(viewerID *string, viewerRole *models.AccountRole, ownerID string) bool {
+	if viewerID != nil && *viewerID == ownerID {
+		return true
+	}
+	return viewerRole != nil && *viewerRole == models.RoleAdmin
+}
+
+func (s *studioService) loadSenseExamplesMap(ctx context.Context, itemsRows []db.ListDeckItemsByDeckIDRow) map[int32][]models.Example {
 	senseIDs := make([]int32, len(itemsRows))
 	for i, r := range itemsRows {
 		senseIDs[i] = r.IDSense
@@ -172,7 +197,10 @@ func (s *studioService) GetDeckDetail(ctx context.Context, viewerID *string, vie
 			Source:    TextToPtr(ex.Source),
 		})
 	}
+	return examplesMap
+}
 
+func buildDeckItems(itemsRows []db.ListDeckItemsByDeckIDRow, examplesMap map[int32][]models.Example) []models.DeckItem {
 	deckItems := make([]models.DeckItem, len(itemsRows))
 	for i, r := range itemsRows {
 		countryCode := ""
@@ -212,24 +240,11 @@ func (s *studioService) GetDeckDetail(ctx context.Context, viewerID *string, vie
 			},
 		}
 	}
-
-	return &models.Deck{
-		IDDeck:      int(deckRow.IDDeck),
-		IDUser:      deckRow.IDUser.String(),
-		Title:       deckRow.Title,
-		Description: TextToPtr(deckRow.Description),
-		IsPublic:    deckRow.IsPublic,
-		IsOfficial:  deckRow.IsOfficial,
-		ItemCount:   len(deckItems),
-		RegionNames: nonNilStrings(deckRow.RegionNames),
-		Items:       deckItems,
-		CreatedAt:   deckRow.CreatedAt.Time,
-		UpdatedAt:   deckRow.UpdatedAt.Time,
-	}, nil
+	return deckItems
 }
 
 func (s *studioService) CreateDeck(ctx context.Context, userID string, userRole models.AccountRole, req models.CreateDeckRequest) (*models.Deck, error) {
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -291,17 +306,17 @@ func (s *studioService) CreateDeck(ctx context.Context, userID string, userRole 
 
 func (s *studioService) UpdateDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int, req models.UpdateDeckRequest) (*models.Deck, error) {
 	if deckID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "Identificador de baraja inválido")
+		return nil, NewDomainError(ErrInvalidInput, errStudioInvalidDeckID)
 	}
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return nil, MapDBError(err, "Baraja no encontrada")
+		return nil, MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN03: Solo el propietario o un ADMIN pueden editar la baraja
 	if deckRow.IDUser.String() != userID && userRole != models.RoleAdmin {
-		return nil, NewDomainError(ErrForbidden, "Violación de regla RN03: Solo el propietario o un Administrador pueden modificar esta baraja")
+		return nil, NewDomainError(ErrForbidden, errStudioDeckModifyForbidden)
 	}
 
 	title := strings.TrimSpace(req.Title)
@@ -328,7 +343,7 @@ func (s *studioService) UpdateDeck(ctx context.Context, userID string, userRole 
 
 	refreshed, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return nil, MapDBError(err, "Baraja no encontrada")
+		return nil, MapDBError(err, errStudioDeckNotFound)
 	}
 
 	return &models.Deck{
@@ -347,12 +362,12 @@ func (s *studioService) UpdateDeck(ctx context.Context, userID string, userRole 
 
 func (s *studioService) DeleteDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int) error {
 	if deckID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de baraja inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidDeckID)
 	}
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return MapDBError(err, "Baraja no encontrada")
+		return MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN03: Solo el dueño o un ADMIN pueden eliminarla
@@ -370,12 +385,12 @@ func (s *studioService) AddDeckItem(ctx context.Context, userID string, userRole
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return nil, MapDBError(err, "Baraja no encontrada")
+		return nil, MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN03: Solo el dueño o un ADMIN pueden agregar ítems
 	if deckRow.IDUser.String() != userID && userRole != models.RoleAdmin {
-		return nil, NewDomainError(ErrForbidden, "Violación de regla RN03: Solo el propietario o un Administrador pueden modificar esta baraja")
+		return nil, NewDomainError(ErrForbidden, errStudioDeckModifyForbidden)
 	}
 
 	sortOrder := int32(0)
@@ -401,19 +416,19 @@ func (s *studioService) AddDeckItem(ctx context.Context, userID string, userRole
 	}, nil
 }
 
-func (s *studioService) RemoveDeckItem(ctx context.Context, userID string, userRole models.AccountRole, deckID int, senseID int) error {
+func (s *studioService) RemoveDeckItem(ctx context.Context, userID string, userRole models.AccountRole, deckID, senseID int) error {
 	if deckID <= 0 || senseID <= 0 {
 		return NewDomainError(ErrInvalidInput, "Identificadores de baraja y tarjeta requeridos")
 	}
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return MapDBError(err, "Baraja no encontrada")
+		return MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN03: Solo el dueño o un ADMIN pueden eliminar ítems
 	if deckRow.IDUser.String() != userID && userRole != models.RoleAdmin {
-		return NewDomainError(ErrForbidden, "Violación de regla RN03: Solo el propietario o un Administrador pueden modificar esta baraja")
+		return NewDomainError(ErrForbidden, errStudioDeckModifyForbidden)
 	}
 
 	return s.queries.RemoveDeckItem(ctx, db.RemoveDeckItemParams{
@@ -424,12 +439,12 @@ func (s *studioService) RemoveDeckItem(ctx context.Context, userID string, userR
 
 func (s *studioService) SaveDeck(ctx context.Context, userID string, userRole models.AccountRole, deckID int) error {
 	if deckID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de baraja inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidDeckID)
 	}
 
 	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
 	if err != nil {
-		return MapDBError(err, "Baraja no encontrada")
+		return MapDBError(err, errStudioDeckNotFound)
 	}
 
 	// RN04: No se puede guardar una baraja privada ajena
@@ -437,7 +452,7 @@ func (s *studioService) SaveDeck(ctx context.Context, userID string, userRole mo
 		return NewDomainError(ErrForbidden, "Violación de regla RN04: No puedes guardar una baraja privada ajena")
 	}
 
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return err
 	}
@@ -450,10 +465,10 @@ func (s *studioService) SaveDeck(ctx context.Context, userID string, userRole mo
 
 func (s *studioService) UnsaveDeck(ctx context.Context, userID string, deckID int) error {
 	if deckID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de baraja inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidDeckID)
 	}
 
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return err
 	}
@@ -498,7 +513,7 @@ func (s *studioService) ListPublicCollections(ctx context.Context, featuredOnly 
 }
 
 func (s *studioService) ListStudioCollections(ctx context.Context, userID string) ([]models.Collection, error) {
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -528,12 +543,12 @@ func (s *studioService) ListStudioCollections(ctx context.Context, userID string
 
 func (s *studioService) GetCollectionDetail(ctx context.Context, viewerID *string, viewerRole *models.AccountRole, collectionID int) (*models.Collection, error) {
 	if collectionID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "Identificador de colección inválido")
+		return nil, NewDomainError(ErrInvalidInput, errStudioInvalidCollectionID)
 	}
 
 	colRow, err := s.queries.GetCollectionByID(ctx, int32(collectionID))
 	if err != nil {
-		return nil, MapDBError(err, "Colección no encontrada")
+		return nil, MapDBError(err, errStudioCollectionNotFound)
 	}
 
 	// RN04: Privacidad de recursos. Si la colección es privada, solo dueño o ADMIN pueden verla
@@ -587,7 +602,7 @@ func (s *studioService) GetCollectionDetail(ctx context.Context, viewerID *strin
 }
 
 func (s *studioService) CreateCollection(ctx context.Context, userID string, userRole models.AccountRole, req models.CreateCollectionRequest) (*models.Collection, error) {
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -650,12 +665,12 @@ func (s *studioService) CreateCollection(ctx context.Context, userID string, use
 
 func (s *studioService) UpdateCollection(ctx context.Context, userID string, userRole models.AccountRole, collectionID int, req models.UpdateCollectionRequest) (*models.Collection, error) {
 	if collectionID <= 0 {
-		return nil, NewDomainError(ErrInvalidInput, "Identificador de colección inválido")
+		return nil, NewDomainError(ErrInvalidInput, errStudioInvalidCollectionID)
 	}
 
 	colRow, err := s.queries.GetCollectionByID(ctx, int32(collectionID))
 	if err != nil {
-		return nil, MapDBError(err, "Colección no encontrada")
+		return nil, MapDBError(err, errStudioCollectionNotFound)
 	}
 
 	// RN03: Solo dueño o ADMIN
@@ -701,7 +716,7 @@ func (s *studioService) UpdateCollection(ctx context.Context, userID string, use
 
 	refreshed, err := s.queries.GetCollectionByID(ctx, int32(collectionID))
 	if err != nil {
-		return nil, MapDBError(err, "Colección no encontrada")
+		return nil, MapDBError(err, errStudioCollectionNotFound)
 	}
 
 	return &models.Collection{
@@ -720,12 +735,12 @@ func (s *studioService) UpdateCollection(ctx context.Context, userID string, use
 
 func (s *studioService) DeleteCollection(ctx context.Context, userID string, userRole models.AccountRole, collectionID int) error {
 	if collectionID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de colección inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidCollectionID)
 	}
 
 	colRow, err := s.queries.GetCollectionByID(ctx, int32(collectionID))
 	if err != nil {
-		return MapDBError(err, "Colección no encontrada")
+		return MapDBError(err, errStudioCollectionNotFound)
 	}
 
 	// RN03: Solo dueño o ADMIN
@@ -738,12 +753,12 @@ func (s *studioService) DeleteCollection(ctx context.Context, userID string, use
 
 func (s *studioService) SaveCollection(ctx context.Context, userID string, userRole models.AccountRole, collectionID int) error {
 	if collectionID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de colección inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidCollectionID)
 	}
 
 	colRow, err := s.queries.GetCollectionByID(ctx, int32(collectionID))
 	if err != nil {
-		return MapDBError(err, "Colección no encontrada")
+		return MapDBError(err, errStudioCollectionNotFound)
 	}
 
 	// RN04: No se puede guardar una colección privada ajena
@@ -751,7 +766,7 @@ func (s *studioService) SaveCollection(ctx context.Context, userID string, userR
 		return NewDomainError(ErrForbidden, "Violación de regla RN04: No puedes guardar una colección privada ajena")
 	}
 
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return err
 	}
@@ -764,10 +779,10 @@ func (s *studioService) SaveCollection(ctx context.Context, userID string, userR
 
 func (s *studioService) UnsaveCollection(ctx context.Context, userID string, collectionID int) error {
 	if collectionID <= 0 {
-		return NewDomainError(ErrInvalidInput, "Identificador de colección inválido")
+		return NewDomainError(ErrInvalidInput, errStudioInvalidCollectionID)
 	}
 
-	userUUID, err := ParseDomainUUID(userID, "Identificador de usuario inválido")
+	userUUID, err := ParseDomainUUID(userID, errStudioInvalidUserID)
 	if err != nil {
 		return err
 	}

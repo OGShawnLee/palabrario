@@ -10,9 +10,20 @@ import (
 	"palabrario/pkg/response"
 )
 
+const (
+	errMsgUnauthenticated   = "No autenticado"
+	errMsgAuthRequired      = "Authentication required."
+	errMsgInvalidJSON       = "Cuerpo JSON inválido"
+	errMsgInvalidReqBody    = "Invalid request body."
+	errMsgInvalidWordID     = "El identificador de palabra debe ser un número entero positivo"
+	errMsgInvalidSenseID    = "El identificador de acepción debe ser un número entero positivo"
+	errMsgInvalidDeckID     = "Identificador de baraja inválido"
+	errMsgInvalidCollection = "Identificador de colección inválido"
+)
+
 // parsePositiveIntParam extrae un parámetro entero positivo de la ruta Chi.
 // Si es inválido o <= 0, escribe automáticamente 400 Bad Request y retorna (0, false).
-func parsePositiveIntParam(w http.ResponseWriter, r *http.Request, key string, errMsg string) (int, bool) {
+func parsePositiveIntParam(w http.ResponseWriter, r *http.Request, key, errMsg string) (int, bool) {
 	raw := chi.URLParam(r, key)
 	val, err := strconv.Atoi(raw)
 	if err != nil || val <= 0 {

@@ -25,7 +25,7 @@ func NewArenaHandler(arenaService service.ArenaCatalogService) *ArenaHandler {
 func (h *ArenaHandler) PrepareMatch(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -49,7 +49,7 @@ func (h *ArenaHandler) PrepareMatch(w http.ResponseWriter, r *http.Request) {
 func (h *ArenaHandler) ListHistory(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 
@@ -69,7 +69,7 @@ func (h *ArenaHandler) ListHistory(w http.ResponseWriter, r *http.Request) {
 func (h *ArenaHandler) GetReplay(w http.ResponseWriter, r *http.Request) {
 	claims, ok := r.Context().Value(auth.UserContextKey).(*auth.Claims)
 	if !ok || claims == nil {
-		response.Error(w, http.StatusUnauthorized, "No autenticado")
+		response.Error(w, http.StatusUnauthorized, errMsgUnauthenticated)
 		return
 	}
 

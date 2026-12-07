@@ -45,7 +45,7 @@ func UUIDToPgtype(u uuid.UUID) pgtype.UUID {
 }
 
 // ParseDomainUUID valida y parsea un string UUID o retorna un DomainError(ErrInvalidInput, errMsg).
-func ParseDomainUUID(raw string, errMsg string) (uuid.UUID, error) {
+func ParseDomainUUID(raw, errMsg string) (uuid.UUID, error) {
 	parsed, err := uuid.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return uuid.Nil, NewDomainError(ErrInvalidInput, errMsg)
@@ -97,38 +97,52 @@ func ValidateInternalMediaURL(rawURL *string) error {
 	if u == "" {
 		return nil
 	}
-
-	for _, r := range u {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL contains invalid whitespace or control characters.")
-		}
-	}
-
-	lower := strings.ToLower(u)
-	if strings.HasPrefix(u, "//") || strings.Contains(lower, "javascript:") || strings.Contains(lower, "data:") || strings.Contains(lower, "..") {
-		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: only media URLs processed by image-service are allowed.")
+	if err := validateMediaURLCharsAndScheme(u); err != nil {
+		return err
 	}
 
 	parsed, err := url.Parse(u)
 	if err != nil {
 		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: invalid media URL format.")
 	}
+	if err := validateMediaURLHost(parsed); err != nil {
+		return err
+	}
+	return validateMediaURLPath(parsed.Path)
+}
 
-	if parsed.Scheme != "" || parsed.Host != "" {
-		scheme := strings.ToLower(parsed.Scheme)
-		if scheme != "http" && scheme != "https" {
-			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: unsupported media URL scheme.")
-		}
-		if parsed.User != nil {
-			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL must not contain user credentials.")
-		}
-		if !allowedMediaHosts()[strings.ToLower(parsed.Host)] {
-			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL host is not authorized.")
+func validateMediaURLCharsAndScheme(u string) error {
+	for _, r := range u {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL contains invalid whitespace or control characters.")
 		}
 	}
+	lower := strings.ToLower(u)
+	if strings.HasPrefix(u, "//") || strings.Contains(lower, "javascript:") || strings.Contains(lower, "data:") || strings.Contains(lower, "..") {
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: only media URLs processed by image-service are allowed.")
+	}
+	return nil
+}
 
-	// Normalize URL path and validate /uploads/{category}/{filename}
-	cleanPath := path.Clean(parsed.Path)
+func validateMediaURLHost(parsed *url.URL) error {
+	if parsed.Scheme == "" && parsed.Host == "" {
+		return nil
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: unsupported media URL scheme.")
+	}
+	if parsed.User != nil {
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL must not contain user credentials.")
+	}
+	if !allowedMediaHosts()[strings.ToLower(parsed.Host)] {
+		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media URL host is not authorized.")
+	}
+	return nil
+}
+
+func validateMediaURLPath(rawPath string) error {
+	cleanPath := path.Clean(rawPath)
 	if !strings.HasPrefix(cleanPath, "/uploads/") {
 		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: only media URLs processed by image-service are allowed.")
 	}
@@ -148,6 +162,5 @@ func ValidateInternalMediaURL(rawURL *string) error {
 	if !validCategories[parts[0]] {
 		return NewDomainErrorWithCode(ErrValidation, "VALIDATION_ERROR", "RN12: media storage category is not allowed.")
 	}
-
 	return nil
 }

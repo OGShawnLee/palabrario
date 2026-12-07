@@ -81,8 +81,7 @@ func stripSpanishVowelAccent(r rune) rune {
 // and assembles up to 4 unique options, a spoiler-free hint, and an English explanation.
 func BuildStudyQuestion(
 	card models.StudyCardItem,
-	deckPool []DistractorCandidate,
-	globalPool []DistractorCandidate,
+	deckPool, globalPool []DistractorCandidate,
 	sameLemmaTraps []SameLemmaTrap,
 	visualPool []string,
 ) BuiltStudyQuestion {
@@ -95,44 +94,7 @@ func BuildStudyQuestion(
 
 	switch stage {
 	case models.StageNew:
-		if card.ImageURL != nil && strings.TrimSpace(*card.ImageURL) != "" && len(visualPool) >= 4 {
-			correct := strings.TrimSpace(*card.ImageURL)
-			options := buildUniqueStringOptions(correct, nil, visualPool, false)
-			return BuiltStudyQuestion{
-				IDSense:           card.IDSense,
-				Modality:          "WORD_TO_IMAGE",
-				Prompt:            fmt.Sprintf("Which image represents «%s» (%s)?", card.Lemma, card.RegionName),
-				Options:           options,
-				CorrectAnswer:     correct,
-				AcceptsTypedInput: false,
-				HintText:          buildDefinitionOrImageHint(card),
-				Explanation:       explanation,
-			}
-		}
-
-		correct := card.ShortDefinition
-		var priorityDistractors []string
-		for _, trap := range sameLemmaTraps {
-			def := strings.TrimSpace(trap.ShortDefinition)
-			if def != "" && !strings.EqualFold(def, correct) {
-				priorityDistractors = append(priorityDistractors, def)
-				break
-			}
-		}
-		poolDefs := collectCandidateStrings(deckPool, globalPool, func(c DistractorCandidate) string {
-			return c.ShortDefinition
-		})
-		options := buildUniqueStringOptions(correct, priorityDistractors, poolDefs, false)
-		return BuiltStudyQuestion{
-			IDSense:           card.IDSense,
-			Modality:          "WORD_TO_DEFINITION",
-			Prompt:            fmt.Sprintf("What does «%s» mean in %s?", card.Lemma, card.RegionName),
-			Options:           options,
-			CorrectAnswer:     correct,
-			AcceptsTypedInput: false,
-			HintText:          buildDefinitionOrImageHint(card),
-			Explanation:       explanation,
-		}
+		return buildNewStageQuestion(card, deckPool, globalPool, sameLemmaTraps, visualPool, explanation)
 
 	case models.StageLearning:
 		if masked, ok := findMaskedExampleSentence(card.Examples, card.Lemma); ok {
@@ -199,8 +161,7 @@ func BuildStudyQuestion(
 
 func buildDefinitionToWordQuestion(
 	card models.StudyCardItem,
-	deckPool []DistractorCandidate,
-	globalPool []DistractorCandidate,
+	deckPool, globalPool []DistractorCandidate,
 	acceptsTypedInput bool,
 	explanation string,
 ) BuiltStudyQuestion {
@@ -220,9 +181,55 @@ func buildDefinitionToWordQuestion(
 	}
 }
 
+func buildNewStageQuestion(
+	card models.StudyCardItem,
+	deckPool, globalPool []DistractorCandidate,
+	sameLemmaTraps []SameLemmaTrap,
+	visualPool []string,
+	explanation string,
+) BuiltStudyQuestion {
+	if card.ImageURL != nil && strings.TrimSpace(*card.ImageURL) != "" && len(visualPool) >= 4 {
+		correct := strings.TrimSpace(*card.ImageURL)
+		options := buildUniqueStringOptions(correct, nil, visualPool, false)
+		return BuiltStudyQuestion{
+			IDSense:           card.IDSense,
+			Modality:          "WORD_TO_IMAGE",
+			Prompt:            fmt.Sprintf("Which image represents «%s» (%s)?", card.Lemma, card.RegionName),
+			Options:           options,
+			CorrectAnswer:     correct,
+			AcceptsTypedInput: false,
+			HintText:          buildDefinitionOrImageHint(card),
+			Explanation:       explanation,
+		}
+	}
+
+	correct := card.ShortDefinition
+	var priorityDistractors []string
+	for _, trap := range sameLemmaTraps {
+		def := strings.TrimSpace(trap.ShortDefinition)
+		if def != "" && !strings.EqualFold(def, correct) {
+			priorityDistractors = append(priorityDistractors, def)
+			break
+		}
+	}
+	poolDefs := collectCandidateStrings(deckPool, globalPool, func(c DistractorCandidate) string {
+		return c.ShortDefinition
+	})
+	options := buildUniqueStringOptions(correct, priorityDistractors, poolDefs, false)
+	return BuiltStudyQuestion{
+		IDSense:           card.IDSense,
+		Modality:          "WORD_TO_DEFINITION",
+		Prompt:            fmt.Sprintf("What does «%s» mean in %s?", card.Lemma, card.RegionName),
+		Options:           options,
+		CorrectAnswer:     correct,
+		AcceptsTypedInput: false,
+		HintText:          buildDefinitionOrImageHint(card),
+		Explanation:       explanation,
+	}
+}
+
 func collectCandidateStrings(
-	deckPool []DistractorCandidate,
-	globalPool []DistractorCandidate,
+	deckPool, globalPool []DistractorCandidate,
 	extract func(DistractorCandidate) string,
 ) []string {
 	out := make([]string, 0, len(deckPool)+len(globalPool))
@@ -239,7 +246,7 @@ func collectCandidateStrings(
 	return out
 }
 
-func buildUniqueStringOptions(correct string, priority []string, candidates []string, normalizeKey bool) []string {
+func buildUniqueStringOptions(correct string, priority, candidates []string, normalizeKey bool) []string {
 	keyFn := func(s string) string {
 		if normalizeKey {
 			return NormalizeSpanishAnswer(s)
@@ -247,12 +254,23 @@ func buildUniqueStringOptions(correct string, priority []string, candidates []st
 		return strings.TrimSpace(strings.ToLower(s))
 	}
 
-	seen := make(map[string]struct{})
-	seen[keyFn(correct)] = struct{}{}
+	seen := map[string]struct{}{keyFn(correct): {}}
+	distractors := appendUniqueDistractors(make([]string, 0, 3), seen, priority, keyFn)
+	distractors = appendUniqueDistractors(distractors, seen, candidates, keyFn)
 
-	distractors := make([]string, 0, 3)
-	for _, p := range priority {
-		trimmed := strings.TrimSpace(p)
+	options := append([]string{correct}, distractors...)
+	rand.Shuffle(len(options), func(i, j int) {
+		options[i], options[j] = options[j], options[i]
+	})
+	return options
+}
+
+func appendUniqueDistractors(distractors []string, seen map[string]struct{}, items []string, keyFn func(string) string) []string {
+	for _, item := range items {
+		if len(distractors) >= 3 {
+			break
+		}
+		trimmed := strings.TrimSpace(item)
 		if trimmed == "" {
 			continue
 		}
@@ -262,34 +280,8 @@ func buildUniqueStringOptions(correct string, priority []string, candidates []st
 		}
 		seen[k] = struct{}{}
 		distractors = append(distractors, trimmed)
-		if len(distractors) == 3 {
-			break
-		}
 	}
-
-	if len(distractors) < 3 {
-		for _, c := range candidates {
-			trimmed := strings.TrimSpace(c)
-			if trimmed == "" {
-				continue
-			}
-			k := keyFn(trimmed)
-			if _, exists := seen[k]; exists {
-				continue
-			}
-			seen[k] = struct{}{}
-			distractors = append(distractors, trimmed)
-			if len(distractors) == 3 {
-				break
-			}
-		}
-	}
-
-	options := append([]string{correct}, distractors...)
-	rand.Shuffle(len(options), func(i, j int) {
-		options[i], options[j] = options[j], options[i]
-	})
-	return options
+	return distractors
 }
 
 func findMaskedExampleSentence(examples []models.Example, lemma string) (string, bool) {
@@ -305,7 +297,7 @@ func findMaskedExampleSentence(examples []models.Example, lemma string) (string,
 	return "", false
 }
 
-func maskWordInSentence(sentence string, normLemma string) (string, bool) {
+func maskWordInSentence(sentence, normLemma string) (string, bool) {
 	if strings.TrimSpace(sentence) == "" || normLemma == "" {
 		return "", false
 	}
@@ -362,7 +354,7 @@ func buildStudyExplanation(card models.StudyCardItem) string {
 }
 
 // DeriveSM2Quality maps interactive round answer telemetry to the 1..4 UI SM-2 rating scale.
-func DeriveSM2Quality(isCorrect bool, usedHint bool, timeSpentMs int) int {
+func DeriveSM2Quality(isCorrect, usedHint bool, timeSpentMs int) int {
 	if !isCorrect {
 		return 1
 	}
