@@ -94,6 +94,12 @@ ON CONFLICT (slug) DO UPDATE SET
   is_repeatable = EXCLUDED.is_repeatable,
   milestones_json = EXCLUDED.milestones_json;
 
+SELECT setval(
+  pg_get_serial_sequence('achievements', 'id_achievement'),
+  COALESCE((SELECT MAX(id_achievement) FROM achievements), 1),
+  (SELECT COUNT(*) > 0 FROM achievements)
+);
+
 INSERT INTO achievements (slug, title, description, badge_icon_url, xp_reward, tier, category, is_repeatable, milestones_json) VALUES
 ('answer_chain_5', 'Sharp Chain', 'Hit a chain of 5 consecutive correct answers in a study round.', 'badge_chain_5', 75, 'BRONZE', 'STREAK', true, '[{"target":1,"tier":"BRONZE","xp_bonus":75},{"target":5,"tier":"SILVER","xp_bonus":175},{"target":25,"tier":"GOLD","xp_bonus":450},{"target":100,"tier":"DIAMOND","xp_bonus":1000}]'::jsonb),
 ('answer_chain_10', 'Unbroken Run', 'Hit a chain of 10 consecutive correct answers in a study round.', 'badge_chain_10', 150, 'SILVER', 'STREAK', true, '[{"target":1,"tier":"SILVER","xp_bonus":150},{"target":5,"tier":"GOLD","xp_bonus":350},{"target":20,"tier":"PLATINUM","xp_bonus":750},{"target":50,"tier":"DIAMOND","xp_bonus":1500}]'::jsonb),
