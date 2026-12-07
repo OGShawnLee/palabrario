@@ -94,7 +94,7 @@ SELECT
     u.updated_at
 FROM users u
 JOIN accounts a ON a.id_account = u.id_user
-WHERE LOWER(u.user_name) = LOWER($1) AND a.is_active = true;
+WHERE LOWER(u.user_name) = LOWER($1) AND a.is_active;
 
 -- name: UpdateUserProfile :one
 WITH updated AS (

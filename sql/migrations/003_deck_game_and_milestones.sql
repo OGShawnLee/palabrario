@@ -32,7 +32,8 @@ SET
   first_earned_at = unlocked_at,
   last_earned_at = unlocked_at,
   times_earned = GREATEST(times_earned, 1),
-  progress_current = GREATEST(progress_current, 1);
+  progress_current = GREATEST(progress_current, 1)
+WHERE id_achievement IS NOT NULL;
 
 -- 3. Server-authoritative solo study round tables
 CREATE TABLE IF NOT EXISTS study_rounds (

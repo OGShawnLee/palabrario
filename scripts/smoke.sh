@@ -20,7 +20,7 @@ echo "PASS: GET $BASE_URL/api/v1/regions (200)"
 AUTH_EMAIL="${SMOKE_EMAIL:-}"
 AUTH_PASSWORD="${SMOKE_PASSWORD:-}"
 
-if [ -z "$AUTH_EMAIL" ] || [ -z "$AUTH_PASSWORD" ]; then
+if [[ -z "$AUTH_EMAIL" ]] || [[ -z "$AUTH_PASSWORD" ]]; then
   case "$BASE_URL" in
     http://localhost*|http://127.0.0.1*)
       AUTH_EMAIL="gael@palabrario.org"
@@ -39,7 +39,7 @@ SIGN_IN_BODY="$(curl -fsS --max-time 10 \
   "$BASE_URL/api/v1/auth/sign-in")"
 
 TOKEN="$(printf '%s' "$SIGN_IN_BODY" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-if [ -z "$TOKEN" ]; then
+if [[ -z "$TOKEN" ]]; then
   echo "FAIL: POST $BASE_URL/api/v1/auth/sign-in did not return token" >&2
   exit 1
 fi

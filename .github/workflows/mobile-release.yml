@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - uses: actions/setup-node@v4
         with:
@@ -42,7 +42,7 @@ jobs:
           java-version: "21"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Build frontend
         working-directory: app/frontend
@@ -59,11 +59,11 @@ jobs:
       - name: Generate and sync Android project
         working-directory: app/frontend
         run: |
-          bunx cap add android
+          ./node_modules/.bin/cap add android
           if ! grep -q 'android:usesCleartextTraffic' android/app/src/main/AndroidManifest.xml; then
             sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
           fi
-          bunx cap sync android
+          ./node_modules/.bin/cap sync android
 
       - name: Build debug APK
         working-directory: app/frontend/android
@@ -81,6 +81,6 @@ jobs:
 
       - name: Attach APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: app/frontend/Palabrario.apk

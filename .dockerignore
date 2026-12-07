@@ -3,6 +3,9 @@
 !go.sum
 !pkg/
 !pkg/**
+!sql/
+!sql/migrations/
+!sql/migrations/**
 !core-service/
 !core-service/**
 !realtime-service/

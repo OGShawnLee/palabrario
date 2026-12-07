@@ -1,11 +1,13 @@
 -- Palabrario — Development & Test Seed Data
 -- Loaded into postgres-test and CI after SCHEMA_FINAL.sql.
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- 2. Cuentas y Usuarios demo (Contraseña: 'password123' -> hash bcrypt válido cost 10)
 INSERT INTO accounts (id_account, email, password_hash, role) VALUES
-('b1111111-0000-0000-0000-000000000001', 'admin@palabrario.org', '$2a$10$f6V4aUFb5FkBdEG21Iz1W.5AONrEdWxEKGRtwSzfPEWIwJVe02Rdu', 'ADMIN'),
-('b1111111-0000-0000-0000-000000000002', 'silas@palabrario.org', '$2a$10$f6V4aUFb5FkBdEG21Iz1W.5AONrEdWxEKGRtwSzfPEWIwJVe02Rdu', 'EDITOR'),
-('b1111111-0000-0000-0000-000000000003', 'gael@palabrario.org', '$2a$10$f6V4aUFb5FkBdEG21Iz1W.5AONrEdWxEKGRtwSzfPEWIwJVe02Rdu', 'LEARNER')
+('b1111111-0000-0000-0000-000000000001', 'admin@palabrario.org', crypt('password123', gen_salt('bf', 10)), 'ADMIN'),
+('b1111111-0000-0000-0000-000000000002', 'silas@palabrario.org', crypt('password123', gen_salt('bf', 10)), 'EDITOR'),
+('b1111111-0000-0000-0000-000000000003', 'gael@palabrario.org', crypt('password123', gen_salt('bf', 10)), 'LEARNER')
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO users (id_user, name, user_name, anchor_dialect, total_xp, current_level) VALUES

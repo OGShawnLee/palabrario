@@ -13,7 +13,7 @@ COPY pkg/ ./pkg/
 COPY sql/migrations/ ./sql/migrations/
 COPY ${SERVICE}/ ./${SERVICE}/
 
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/service ./${SERVICE}
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/service "./${SERVICE}"
 
 # Stage 2: Minimal runtime image
 FROM alpine:3.21
