@@ -1,0 +1,88 @@
+name: iOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Backend HTTPS/HTTP URL (defaults to production vars.PUBLIC_BASE_URL)"
+        required: false
+        default: ""
+        type: string
+      api_mode:
+        description: "Frontend API mode"
+        required: false
+        default: "http"
+        type: choice
+        options:
+          - http
+          - mock
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build frontend
+        working-directory: app/frontend
+        env:
+          VITE_API_MODE: ${{ inputs.api_mode || 'http' }}
+          VITE_SERVER_URL: ${{ inputs.server_url || vars.PUBLIC_BASE_URL }}
+        run: |
+          if [ "$VITE_API_MODE" = "http" ] && [ -z "$VITE_SERVER_URL" ]; then
+            echo "Error: VITE_SERVER_URL is empty for api_mode=http (provide server_url input or configure production vars.PUBLIC_BASE_URL)." >&2
+            exit 1
+          fi
+          bun run build
+
+      - name: Generate and sync iOS project
+        working-directory: app/frontend
+        run: |
+          ./node_modules/.bin/cap add ios
+          ./node_modules/.bin/cap sync ios
+
+      - name: Archive unsigned iOS app
+        working-directory: app/frontend
+        run: |
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath build/App.xcarchive archive CODE_SIGNING_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+          else
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -archivePath build/App.xcarchive archive CODE_SIGNING_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+          fi
+
+      - name: Package unsigned IPA
+        working-directory: app/frontend
+        run: |
+          rm -rf Payload Palabrario.ipa
+          mkdir -p Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app Payload/App.app
+          zip -r Palabrario.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Palabrario-ios-ipa
+          path: app/frontend/Palabrario.ipa
+          if-no-files-found: error
+
+      - name: Attach IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: app/frontend/Palabrario.ipa
