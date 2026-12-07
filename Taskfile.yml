@@ -109,7 +109,29 @@ tasks:
     desc: 'Carga datos semilla de desarrollo (sql/seed_dev.sql) en PostgreSQL de Vagrant'
     cmds:
       - vagrant rsync
-      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose exec -T postgres psql -U postgres -d palabrario < sql/seed_dev.sql"
+      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose exec -T -e PGCLIENTENCODING=UTF8 postgres psql -v ON_ERROR_STOP=1 -U postgres -d palabrario < sql/seed_dev.sql"
+
+  vm:update:
+    desc: 'Compila frontend HTTP, sincroniza Vagrant, reconstruye contenedores y ejecuta smoke check'
+    env:
+      VITE_API_MODE: 'http'
+    cmds:
+      - bun run --cwd app/frontend build
+      - vagrant rsync
+      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose up -d --build --remove-orphans && docker compose up -d --force-recreate caddy"
+      - bash ./scripts/smoke.sh http://127.0.0.1:8080
+
+  demo:seed:
+    desc: 'Hidrata la base de datos de Vagrant con el catálogo panhispánico de demostración (sql/seed_demo.sql)'
+    cmds:
+      - vagrant rsync
+      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose exec -T -e PGCLIENTENCODING=UTF8 postgres psql -v ON_ERROR_STOP=1 -U postgres -d palabrario < sql/seed_demo.sql"
+
+  demo:reset:
+    desc: 'Limpia por completo PostgreSQL e imágenes en Vagrant y levanta un stack limpio'
+    cmds:
+      - vagrant rsync
+      - vagrant ssh -c "cd {{.VM_DIR}} && docker compose down -v && docker compose up -d --build"
 
   # ============================================================================
   # 4. GENERACIÓN DE CÓDIGO Y COMPILACIÓN (Contract-First & SQL Schema-First)
