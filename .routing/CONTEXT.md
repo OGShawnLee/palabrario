@@ -13,7 +13,7 @@ Central routing index for all Palabrario agents. Read this first.
 
 ## Project & Stack
 - **Palabrario:** Pan-Hispanic Spanish vocabulary platform featuring a dialectal dictionary, personal Studio (decks & collections), real-time multiplayer Arena, editorial curation quorum, and institutional governance.
-- **Branch:** `main` (all 19 canonical routes built; active work is polish, mobile/iOS refinement, and the deferred spaced-repetition redesign).
+- **Branch:** `main` (all 21 canonical routes built, including the polycentric solo deck game, mastery ledger & repeatable milestones, and embedded `pressly/goose/v3` startup migrations).
 - **Backend (Go 1.25 monorepo):** Chi v5, `sqlc`, `pgxpool/v5`, PostgreSQL 17. Services: [`core-service/`](../core-service) (`:8000`), [`realtime-service/`](../realtime-service) (`:8001`), [`image-service/`](../image-service) (`:8002`), shared [`pkg/`](../pkg), fronted by a single-origin [`Caddyfile`](../Caddyfile) gateway (`:8080` local / `:443` Azure).
 - **Clients:**
   - **Desktop:** Wails v3 + Go BFF (`app/`, single `PALABRARIO_SERVER_URL` support) wrapping a Vue 3 + Vite + Bun + UnoCSS (`presetWind3`, self-hosted Satoshi WOFF2, `lucide-vue-next`) frontend in `app/frontend/`.

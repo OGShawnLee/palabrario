@@ -32,24 +32,24 @@ Azure Ubuntu 24.04 VM (Standard_B1ms / B2s, Static IP + Azure FQDN)
 | [`infra/terraform/outputs.tf`](../infra/terraform/outputs.tf) | Exports `public_ip`, `fqdn`, `app_url`, `ssh_command` | Used to populate GitHub `production` env |
 | [`infra/terraform/terraform.tfvars.example`](../infra/terraform/terraform.tfvars.example) | Local tfvars template | Copy to gitignored `terraform.tfvars` |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR/push validation (`main`) | Postgres 17 + Go `-race`, `bun test`, `vue-tsc`, `vite build`, BFF tests, `docker compose build` |
-| [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Azure VM deploy (`workflow_dispatch` / `v*` tag) | Builds `dist`, `rsync`s, renders `/opt/palabrario/.env` (`0600`), rebuilds stack, runs `smoke.sh` |
+| [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Azure VM deploy (`workflow_dispatch` / `v*` tag) | Builds `dist`, `rsync`s, renders `/opt/palabrario/.env` (`0600`), rebuilds stack + force-recreates `caddy`, auto-runs `goose` migrations on `core-service` boot, runs `smoke.sh` |
 | [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) | Portable Windows `Palabrario-windows-amd64.exe` | Cross-compiles Wails v3 (`CGO_ENABLED=0`) with `-X main.defaultServerURL=` from `vars.PUBLIC_BASE_URL`; attaches to GitHub Release on `v*` tags |
 | [`.github/workflows/mobile-release.yml`](../.github/workflows/mobile-release.yml) | On-demand Android `Palabrario.apk` build | Generates `android/` in CI using `vars.PUBLIC_BASE_URL`; attaches to GitHub Release on `v*` tags |
-| [`Dockerfile`](../Dockerfile) & [`.dockerignore`](../.dockerignore) | Unified multi-stage Go 1.25 image (`ARG SERVICE`) | Non-root `appuser` on `alpine:3.21`; `.dockerignore` allowlists Go sources only |
+| [`Dockerfile`](../Dockerfile) & [`.dockerignore`](../.dockerignore) | Unified multi-stage Go 1.25 image (`ARG SERVICE`) | Non-root `appuser` on `alpine:3.21`; copies `pkg/`, `sql/migrations/` (embedded `goose` SQL), and `${SERVICE}/` |
 | [`docker-compose.yml`](../docker-compose.yml) & [`Caddyfile`](../Caddyfile) | Container stack & single-origin HTTPS gateway | `/api/*` → core, `/ws/*` → realtime, `/uploads/*` → image, `/*` → SPA |
-| [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) vs [`sql/seed_dev.sql`](../sql/seed_dev.sql) | Prod clean schema vs dev/test fixtures | Prod mounts only `SCHEMA_FINAL.sql` (DDL + `regions` + `achievements`) |
+| [`SCHEMA_FINAL.sql`](../SCHEMA_FINAL.sql) + [`sql/migrations/`](../sql/migrations/) vs [`sql/seed_dev.sql`](../sql/seed_dev.sql) | Prod clean schema & embedded `goose` migrations vs dev/test fixtures | Prod mounts only `SCHEMA_FINAL.sql` on fresh DBs; `core-service` automatically runs idempotent `pressly/goose/v3` migrations (`goose_db_version`) on every startup |
 | [`core-service/internal/service/bootstrap.go`](../core-service/internal/service/bootstrap.go) | One-time empty-DB initial `ADMIN` creation | Runs only in `production` when 0 active admins exist |
 | [`scripts/smoke.sh`](../scripts/smoke.sh) | Post-deploy HTTP smoke test | Verifies `GET /`, `GET /api/v1/regions`, and optional JWT sign-in + `/me` |
 
 ## 3. Sequential Deployment Flow
 
-1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Runs 3 jobs: `backend` (Postgres 17 + Go `-race`), `frontend-and-bff` (`bun test`, `vue-tsc`, `vite build`, BFF `-race`), and `fullstack-e2e` (full `docker compose up -d --build` + `sql/seed_dev.sql` + `scripts/smoke.sh` + `chromedp` against live Caddy `:8080`).
+1. **Continuous Integration (`ci.yml`):** Triggers on every push/PR to `main`. Runs 3 jobs: `backend` (Postgres 17 + `go vet` + Go `-race`), `frontend-and-bff` (73 `bun test`, `vue-tsc`, `vite build`, 23 BFF Go `-race` tests), and `fullstack-e2e` (full `docker compose up -d --build` + `sql/seed_dev.sql` + `scripts/smoke.sh` + 19 `chromedp` E2E tests against live Caddy `:8080`).
 2. **Infrastructure Provisioning (`infra/terraform/`):** Human runs `terraform apply` locally against Azure. Terraform creates networking, Static IP + `<dns_label>.<region>.cloudapp.azure.com` FQDN, NSG (`22/80/443`), and Ubuntu 24.04 VM; `cloud-init.yaml` installs Docker, `rsync`, and `/opt/palabrario`.
 3. **Production Deployment (`deploy.yml`):** Triggered via `workflow_dispatch` or `v*` tag under GitHub `production` Environment:
    - Installs Bun deps and builds `app/frontend/dist` (`VITE_API_MODE=http`).
    - Configures SSH deploy key and `rsync --delete`s repo + `dist` to `/opt/palabrario/` (excluding `.git`, `.env`, `node_modules`, `infra`, `.tickets`, `.routing`, `.agents`, `.github`, `Vagrantfile`, `Taskfile.yml`, etc.).
    - Validates required secrets/vars and streams `/opt/palabrario/.env` atomically over SSH stdin (`umask 077`, `chmod 600`, `mv .env.tmp .env`).
-   - Runs `docker compose up -d --build --remove-orphans` (Postgres initializes empty schema; `core-service` bootstraps first `ADMIN` if none exists; Caddy obtains Let's Encrypt TLS certificate automatically).
+   - Runs `docker compose up -d --build --remove-orphans && docker compose up -d --force-recreate caddy` (Postgres initializes empty schema on fresh VMs; `core-service` runs embedded idempotent `pressly/goose/v3` migrations automatically and bootstraps the first `ADMIN` if none exists; Caddy refreshes config/static mounts and obtains Let's Encrypt TLS automatically).
    - Executes `bash scripts/smoke.sh "$PUBLIC_BASE_URL"` (`/` + `/api/v1/regions`).
 4. **Client Distribution (`workflow_dispatch` or `v*` tag Release):**
    - **Windows Desktop:** Run `desktop-release.yml` (or push `v*` tag) → downloads portable `Palabrario-windows-amd64.exe` pre-pointed at `https://<fqdn>` (double-click to run; `PALABRARIO_SERVER_URL` still overrides locally).

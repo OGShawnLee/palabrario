@@ -24,7 +24,7 @@ Each service file combines **Part A (domain entities, ER fragment, business rule
 | `/dictionary`, `/dictionary/word/:id`, `/editor` | [`services/dictionary_service.md`](services/dictionary_service.md) | `DictionaryService` | Lemmas, senses, FTS search, Word of the Day, heteronym concepts (`CU05, CU06`) |
 | `/editor`, `/admin`, `/dictionary/word/:id` | [`services/curation_service.md`](services/curation_service.md) | `CurationService` | Quorum review (`RN06–RN08`), proposals, community reports (`CU07–CU09`) |
 | `/collections*`, `/decks*`, `/studio*` | [`services/studio_service.md`](services/studio_service.md) | `StudioService` | Decks & collections catalog, Studio CRUD, privacy (`RN03–RN05`), `region_names` (`CU10, CU11`) |
-| `/studio/study`, `/studio/mastery` *(deferred `039`/`040`)* | [`services/mastery_service.md`](services/mastery_service.md) | `MasteryService` | Spaced-repetition SM-2 engine (`RN09`), immutable XP ledger (`RN11`) (`CU12, CU13`) |
+| `/studio/study`, `/studio/mastery` | [`services/mastery_service.md`](services/mastery_service.md) | `MasteryService` | Polycentric solo deck game (`study_rounds`), practice-safe SM-2 (`RN09`), immutable XP ledger (`RN11`), repeatable milestone achievements (`CU12, CU13`) |
 | `/arena`, `/arena/room/:roomCode`, `/arena/history` | [`services/arena_service.md`](services/arena_service.md) | `ArenaCatalogService` + `realtime-service` | Live WS hub, rounds, speed scoring (`RN10`, `RN13`), 3NF replay (`CU14–CU16`) |
 | `/settings`, `/editor`, `/admin` *(media uploads)* | [`services/media_service.md`](services/media_service.md) | `image-service` | Magic bytes, EXIF stripping, WebP compression, NSFW filter (`RN12`) |
 
