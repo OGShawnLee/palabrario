@@ -1152,21 +1152,26 @@ func seedFullWaitingMatchParticipants(t *testing.T, ctx context.Context, testDB 
 	}
 }
 
+func assertPublicMatchMetadata(t *testing.T, m models.PublicMatchItem, matchPkg *models.MatchPackage, gaelID string) {
+	t.Helper()
+	if m.RoomCode != matchPkg.RoomCode || m.IDDeck != 1 || m.DeckTitle == "" {
+		t.Errorf("metadatos de partida pública inesperados: %+v", m)
+	}
+	if m.HostUserID == nil || *m.HostUserID != gaelID || m.HostUserName != "gael_learner" {
+		t.Errorf("anfitrión inesperado: %+v", m)
+	}
+	if m.TotalRounds != 8 || m.RoundTimeSec != 15 || m.ParticipantCount != 0 {
+		t.Errorf("configuración de partida inesperada: %+v", m)
+	}
+}
+
 func assertWaitingMatchesListResult(t *testing.T, matches []models.PublicMatchItem, matchPkg *models.MatchPackage, privateMatchID, gaelID string) {
 	t.Helper()
 	foundValid := false
 	for _, m := range matches {
 		if m.IDMatch == matchPkg.IDMatch {
 			foundValid = true
-			if m.RoomCode != matchPkg.RoomCode || m.IDDeck != 1 || m.DeckTitle == "" {
-				t.Errorf("metadatos de partida pública inesperados: %+v", m)
-			}
-			if m.HostUserID == nil || *m.HostUserID != gaelID || m.HostUserName != "gael_learner" {
-				t.Errorf("anfitrión inesperado: %+v", m)
-			}
-			if m.TotalRounds != 8 || m.RoundTimeSec != 15 || m.ParticipantCount != 0 {
-				t.Errorf("configuración de partida inesperada: %+v", m)
-			}
+			assertPublicMatchMetadata(t, m, matchPkg, gaelID)
 		}
 		if m.IDMatch == privateMatchID || m.RoomCode == "INPROG" || m.RoomCode == "OLDROO" || m.RoomCode == "FULLRM" {
 			t.Errorf("partida inválida %s (%s) no debe ser devuelta", m.IDMatch, m.RoomCode)

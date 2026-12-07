@@ -3065,17 +3065,23 @@ function collectMasteryRegionStats(
   return { masteredCount, distinctRegions, topRegionCount }
 }
 
+interface EvaluateAnswerBadgesInput {
+  userId: string
+  round: MockStudyRoundRecord
+  item: MockStudyRoundItemRecord
+  req: SubmitRoundAnswerRequest
+  isCorrect: boolean
+  updatedMastery: UserMastery
+  userMastery: UserMastery[]
+  nowIso: string
+  userLedger: XPTransactionItem[]
+}
+
 function evaluateAnswerBadges(
-  userId: string,
-  round: MockStudyRoundRecord,
-  item: MockStudyRoundItemRecord,
-  req: SubmitRoundAnswerRequest,
-  isCorrect: boolean,
-  updatedMastery: UserMastery,
-  userMastery: UserMastery[],
-  nowIso: string,
-  userLedger: XPTransactionItem[],
+  input: EvaluateAnswerBadgesInput,
 ): { bonusXP: number; newlyUnlockedBadges: AchievementStatus[] } {
+  const { userId, round, item, req, isCorrect, updatedMastery, userMastery, nowIso, userLedger } =
+    input
   const newlyUnlockedBadges: AchievementStatus[] = []
   const award = (slug: string, newProg: number, inc: number): number =>
     awardBadgeAndLedgerEntry(userId, slug, newProg, inc, nowIso, userLedger, newlyUnlockedBadges)
@@ -3102,6 +3108,170 @@ function evaluateAnswerBadges(
     }
   }
   return { bonusXP, newlyUnlockedBadges }
+}
+
+function computeRoundCompletionStats(round: MockStudyRoundRecord) {
+  const totalQuestions = round.total_questions
+  const correctFirstTry = round.correct_first_try
+  const accuracyPercent =
+    totalQuestions > 0 ? Math.round((correctFirstTry / totalQuestions) * 1000) / 10 : 0
+
+  let itemXPSum = 0
+  let timeSum = 0
+  let answeredCount = 0
+  for (const it of round.items) {
+    itemXPSum += it.xp_awarded
+    if (it.is_answered) {
+      timeSum += it.time_spent_ms
+      answeredCount += 1
+    }
+  }
+  const avgTimeMs = answeredCount > 0 ? Math.round(timeSum / answeredCount) : 0
+  const chainBonus = round.best_chain >= 5 ? round.best_chain * 5 : 0
+  const completionBonus = 25
+
+  return {
+    totalQuestions,
+    correctFirstTry,
+    accuracyPercent,
+    itemXPSum,
+    avgTimeMs,
+    chainBonus,
+    completionBonus,
+  }
+}
+
+function buildRoundXPBreakdown(
+  itemXPSum: number,
+  chainBonus: number,
+  completionBonus: number,
+  achievementBonusXP: number,
+): RoundXPBreakdownItem[] {
+  const xpBreakdown: RoundXPBreakdownItem[] = []
+  if (itemXPSum > 0) {
+    xpBreakdown.push(
+      new RoundXPBreakdownItem({
+        reason: "QUIZ_CORRECT",
+        label: "Answers & Redemptions",
+        amount_xp: itemXPSum,
+      }),
+    )
+  }
+  if (chainBonus > 0) {
+    xpBreakdown.push(
+      new RoundXPBreakdownItem({
+        reason: "QUIZ_CORRECT",
+        label: "Answer Chain Bonus",
+        amount_xp: chainBonus,
+      }),
+    )
+  }
+  xpBreakdown.push(
+    new RoundXPBreakdownItem({
+      reason: "DECK_COMPLETED",
+      label: "Round Completion Bonus",
+      amount_xp: completionBonus,
+    }),
+  )
+  if (achievementBonusXP > 0) {
+    xpBreakdown.push(
+      new RoundXPBreakdownItem({
+        reason: "ACHIEVEMENT_UNLOCKED",
+        label: "Achievement Milestones",
+        amount_xp: achievementBonusXP,
+      }),
+    )
+  }
+  return xpBreakdown
+}
+
+function findWordAndSenseForItem(
+  words: WordDetail[],
+  senseId: number,
+): { word: WordDetail; sense: SenseDetail } | null {
+  for (const w of words) {
+    const s = w.senses.find((cand) => cand.id_sense === senseId)
+    if (s) {
+      return { word: w, sense: s }
+    }
+  }
+  return null
+}
+
+function buildRoundWordDeltas(
+  roundItems: MockStudyRoundItemRecord[],
+  words: WordDetail[],
+  userMastery: UserMastery[],
+): RoundWordDelta[] {
+  const masteryBySense = new Map(userMastery.map((m) => [m.id_sense, m]))
+  const wordDeltas: RoundWordDelta[] = []
+  for (const it of roundItems) {
+    const matched = findWordAndSenseForItem(words, it.id_sense)
+    if (!matched) continue
+    const um = masteryBySense.get(it.id_sense)
+    wordDeltas.push(
+      new RoundWordDelta({
+        id_sense: it.id_sense,
+        id_word: matched.word.id_word,
+        lemma: matched.word.lemma,
+        region_name: matched.sense.region_name,
+        short_definition: matched.sense.short_definition,
+        previous_stage: it.prev_stage,
+        previous_mastery_percent: it.prev_mastery_percentage,
+        updated_stage: um?.progress_stage ?? it.prev_stage,
+        updated_mastery_percent: um?.mastery_percentage ?? it.prev_mastery_percentage,
+        next_interval_days: um?.current_interval_days ?? 1,
+        first_try_correct: it.answered_correctly,
+        was_redeemed: it.was_redeemed,
+        xp_awarded: it.xp_awarded,
+      }),
+    )
+  }
+  return wordDeltas
+}
+
+function awardRoundCompletionBadges(params: {
+  userId: string
+  currentStreak: number
+  nowIso: string
+  userLedger: XPTransactionItem[]
+  completedRoundsCount: number
+  totalQuestions: number
+  correctFirstTry: number
+  distinctRegionsCount: number
+  masteredCount: number
+  topRegionCount: number
+}): { achievementBonusXP: number; roundAchievements: AchievementStatus[] } {
+  let achievementBonusXP = 0
+  const roundAchievements: AchievementStatus[] = []
+  const evalCompleteBadge = (slug: string, newProg: number, inc: number) => {
+    achievementBonusXP += awardBadgeAndLedgerEntry(
+      params.userId,
+      slug,
+      newProg,
+      inc,
+      params.nowIso,
+      params.userLedger,
+      roundAchievements,
+    )
+  }
+
+  evalCompleteBadge("primeros_pasos", 1, 0)
+  evalCompleteBadge("deck_finisher", params.completedRoundsCount, 0)
+  if (params.totalQuestions >= 5 && params.correctFirstTry === params.totalQuestions) {
+    evalCompleteBadge("clean_sweep", 0, 1)
+  }
+  evalCompleteBadge("daily_streak", params.currentStreak, 0)
+  if (params.distinctRegionsCount > 0) {
+    evalCompleteBadge("polyglot_explorer", params.distinctRegionsCount, 0)
+  }
+  if (params.masteredCount > 0) {
+    evalCompleteBadge("sense_mastered", params.masteredCount, 0)
+  }
+  if (params.topRegionCount > 0) {
+    evalCompleteBadge("chilango_master", params.topRegionCount, 0)
+  }
+  return { achievementBonusXP, roundAchievements }
 }
 
 class MockMasteryAPI implements IMasteryAPI {
@@ -3577,8 +3747,8 @@ class MockMasteryAPI implements IMasteryAPI {
         : user.current_streak
     const nextLongestStreak = Math.max(user.longest_streak, nextStreak)
 
-    const { bonusXP, newlyUnlockedBadges } = evaluateAnswerBadges(
-      user.id_user,
+    const { bonusXP, newlyUnlockedBadges } = evaluateAnswerBadges({
+      userId: user.id_user,
       round,
       item,
       req,
@@ -3587,7 +3757,7 @@ class MockMasteryAPI implements IMasteryAPI {
       userMastery,
       nowIso,
       userLedger,
-    )
+    })
     const totalXP = user.total_xp + xpAwarded + bonusXP
 
     ledgerAll[user.id_user] = userLedger
@@ -3651,26 +3821,15 @@ class MockMasteryAPI implements IMasteryAPI {
     }
 
     const nowIso = new Date().toISOString()
-    const totalQuestions = round.total_questions
-    const correctFirstTry = round.correct_first_try
-    const accuracyPercent =
-      totalQuestions > 0
-        ? Math.round((correctFirstTry / totalQuestions) * 1000) / 10
-        : 0
-
-    let itemXPSum = 0
-    let timeSum = 0
-    let answeredCount = 0
-    for (const it of round.items) {
-      itemXPSum += it.xp_awarded
-      if (it.is_answered) {
-        timeSum += it.time_spent_ms
-        answeredCount += 1
-      }
-    }
-    const avgTimeMs = answeredCount > 0 ? Math.round(timeSum / answeredCount) : 0
-    const chainBonus = round.best_chain >= 5 ? round.best_chain * 5 : 0
-    const completionBonus = 25
+    const {
+      totalQuestions,
+      correctFirstTry,
+      accuracyPercent,
+      itemXPSum,
+      avgTimeMs,
+      chainBonus,
+      completionBonus,
+    } = computeRoundCompletionStats(round)
 
     const ledgerAll = readXPLedgerStorage()
     const userLedger = ledgerAll[user.id_user] ?? []
@@ -3698,24 +3857,6 @@ class MockMasteryAPI implements IMasteryAPI {
     round.status = "COMPLETED"
     round.completed_at = nowIso
 
-    let totalXP = user.total_xp + chainBonus + completionBonus
-    let achievementBonusXP = 0
-    const roundAchievements: AchievementStatus[] = []
-
-    const evalCompleteBadge = (slug: string, newProg: number, inc: number) => {
-      const bonusXP = awardBadgeAndLedgerEntry(
-        user.id_user,
-        slug,
-        newProg,
-        inc,
-        nowIso,
-        userLedger,
-        roundAchievements,
-      )
-      achievementBonusXP += bonusXP
-      totalXP += bonusXP
-    }
-
     const completedRoundsCount = rounds.filter(
       (r) => r.id_user === user.id_user && r.status === "COMPLETED",
     ).length
@@ -3726,21 +3867,19 @@ class MockMasteryAPI implements IMasteryAPI {
       words,
     )
 
-    evalCompleteBadge("primeros_pasos", 1, 0)
-    evalCompleteBadge("deck_finisher", completedRoundsCount, 0)
-    if (totalQuestions >= 5 && correctFirstTry === totalQuestions) {
-      evalCompleteBadge("clean_sweep", 0, 1)
-    }
-    evalCompleteBadge("daily_streak", user.current_streak, 0)
-    if (distinctRegions.size > 0) {
-      evalCompleteBadge("polyglot_explorer", distinctRegions.size, 0)
-    }
-    if (masteredCount > 0) {
-      evalCompleteBadge("sense_mastered", masteredCount, 0)
-    }
-    if (topRegionCount > 0) {
-      evalCompleteBadge("chilango_master", topRegionCount, 0)
-    }
+    const { achievementBonusXP, roundAchievements } = awardRoundCompletionBadges({
+      userId: user.id_user,
+      currentStreak: user.current_streak,
+      nowIso,
+      userLedger,
+      completedRoundsCount,
+      totalQuestions,
+      correctFirstTry,
+      distinctRegionsCount: distinctRegions.size,
+      masteredCount,
+      topRegionCount,
+    })
+    const totalXP = user.total_xp + chainBonus + completionBonus + achievementBonusXP
 
     ledgerAll[user.id_user] = userLedger
     writeXPLedgerStorage(ledgerAll)
@@ -3754,75 +3893,13 @@ class MockMasteryAPI implements IMasteryAPI {
     })
     syncUserGamification(updatedUser)
 
-    const xpBreakdown: RoundXPBreakdownItem[] = []
-    if (itemXPSum > 0) {
-      xpBreakdown.push(
-        new RoundXPBreakdownItem({
-          reason: "QUIZ_CORRECT",
-          label: "Answers & Redemptions",
-          amount_xp: itemXPSum,
-        }),
-      )
-    }
-    if (chainBonus > 0) {
-      xpBreakdown.push(
-        new RoundXPBreakdownItem({
-          reason: "QUIZ_CORRECT",
-          label: "Answer Chain Bonus",
-          amount_xp: chainBonus,
-        }),
-      )
-    }
-    xpBreakdown.push(
-      new RoundXPBreakdownItem({
-        reason: "DECK_COMPLETED",
-        label: "Round Completion Bonus",
-        amount_xp: completionBonus,
-      }),
+    const xpBreakdown = buildRoundXPBreakdown(
+      itemXPSum,
+      chainBonus,
+      completionBonus,
+      achievementBonusXP,
     )
-    if (achievementBonusXP > 0) {
-      xpBreakdown.push(
-        new RoundXPBreakdownItem({
-          reason: "ACHIEVEMENT_UNLOCKED",
-          label: "Achievement Milestones",
-          amount_xp: achievementBonusXP,
-        }),
-      )
-    }
-
-    const masteryBySense = new Map(userMastery.map((m) => [m.id_sense, m]))
-    const wordDeltas: RoundWordDelta[] = []
-    for (const it of round.items) {
-      let matchedWord = words[0]
-      let matchedSense: SenseDetail | undefined
-      for (const w of words) {
-        const s = w.senses.find((cand) => cand.id_sense === it.id_sense)
-        if (s) {
-          matchedWord = w
-          matchedSense = s
-          break
-        }
-      }
-      if (!matchedSense) continue
-      const um = masteryBySense.get(it.id_sense)
-      wordDeltas.push(
-        new RoundWordDelta({
-          id_sense: it.id_sense,
-          id_word: matchedWord.id_word,
-          lemma: matchedWord.lemma,
-          region_name: matchedSense.region_name,
-          short_definition: matchedSense.short_definition,
-          previous_stage: it.prev_stage,
-          previous_mastery_percent: it.prev_mastery_percentage,
-          updated_stage: um?.progress_stage ?? it.prev_stage,
-          updated_mastery_percent: um?.mastery_percentage ?? it.prev_mastery_percentage,
-          next_interval_days: um?.current_interval_days ?? 1,
-          first_try_correct: it.answered_correctly,
-          was_redeemed: it.was_redeemed,
-          xp_awarded: it.xp_awarded,
-        }),
-      )
-    }
+    const wordDeltas = buildRoundWordDeltas(round.items, words, userMastery)
 
     const unlockedRecords = readUnlockedAchievementsStorage()[user.id_user] ?? []
     const hydratedAll = hydrateAchievementsForUser(

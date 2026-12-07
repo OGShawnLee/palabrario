@@ -419,18 +419,17 @@ function onInputKeydown(e: KeyboardEvent) {
                 </div>
 
                 <div class="flex flex-col gap-1">
-                  <div
+                  <button
                     v-for="item in dictionaryResults"
                     :key="`word-${item.id_word}`"
-                    tabindex="0"
+                    type="button"
                     :class="[
-                      'px-3.5 py-2.5 rounded-none cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-1 transition-colors',
+                      'w-full text-left px-3.5 py-2.5 rounded-none cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-1 transition-colors',
                       isItemSelected(`word-${item.id_word}`) ? 'bg-ground' : '',
                     ]"
                     @click="selectDictionaryResult(item)"
                     @mouseenter="highlightItem(`word-${item.id_word}`)"
                     @focus="highlightItem(`word-${item.id_word}`)"
-                    @keydown.enter.prevent="selectDictionaryResult(item)"
                   >
                     <div class="flex flex-col">
                       <span class="text-sm font-bold text-main">{{ item.lemma }}</span>
@@ -439,7 +438,7 @@ function onInputKeydown(e: KeyboardEvent) {
                     <div class="text-sm text-side md:text-right">
                       {{ item.short_definition }}
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
 
@@ -457,15 +456,14 @@ function onInputKeydown(e: KeyboardEvent) {
                       : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3',
                   ]"
                 >
-                  <div
+                  <button
                     v-for="col in collectionResults"
                     :key="`col-${col.id_collection}`"
-                    tabindex="0"
-                    :class="['deck-item', isItemSelected(`col-${col.id_collection}`) ? 'deck-item--selected' : 'deck-item--unselected']"
+                    type="button"
+                    :class="['w-full text-left deck-item', isItemSelected(`col-${col.id_collection}`) ? 'deck-item--selected' : 'deck-item--unselected']"
                     @click="selectCollectionResult(col)"
                     @mouseenter="highlightItem(`col-${col.id_collection}`)"
                     @focus="highlightItem(`col-${col.id_collection}`)"
-                    @keydown.enter.prevent="selectCollectionResult(col)"
                   >
                     <div class="text-sm font-bold text-main">{{ col.title }}</div>
                     <p
@@ -478,7 +476,7 @@ function onInputKeydown(e: KeyboardEvent) {
                       <span class="badge-side">{{ col.deck_count }} decks</span>
                       <span class="text-xs text-dull">@{{ col.owner_user_name }}</span>
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
 
@@ -496,21 +494,20 @@ function onInputKeydown(e: KeyboardEvent) {
                       : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3',
                   ]"
                 >
-                  <div
+                  <button
                     v-for="deck in deckResults"
                     :key="`deck-${deck.id_deck}`"
-                    tabindex="0"
-                    :class="['deck-item', isItemSelected(`deck-${deck.id_deck}`) ? 'deck-item--selected' : 'deck-item--unselected']"
+                    type="button"
+                    :class="['w-full text-left deck-item', isItemSelected(`deck-${deck.id_deck}`) ? 'deck-item--selected' : 'deck-item--unselected']"
                     @click="selectDeckResult(deck)"
                     @mouseenter="highlightItem(`deck-${deck.id_deck}`)"
                     @focus="highlightItem(`deck-${deck.id_deck}`)"
-                    @keydown.enter.prevent="selectDeckResult(deck)"
                   >
                     <div class="text-sm font-bold text-main">{{ deck.title }}</div>
                     <div class="text-xs text-dull mt-1">
                       {{ deck.region_name }} · @{{ deck.owner_user_name }}
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
             </div>

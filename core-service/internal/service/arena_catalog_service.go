@@ -93,7 +93,16 @@ func (s *arenaCatalogService) PrepareMatch(ctx context.Context, hostUserID strin
 		questions[i] = buildArenaQuestionForSense(i+1, roundTimeSec, sense, curatedMap, senses, visualPool)
 	}
 
-	return s.persistPreparedMatch(ctx, hostUserID, hostUUID, req.IDDeck, deck.Title, isPublic, totalRounds, roundTimeSec, questions)
+	return s.persistPreparedMatch(ctx, persistPreparedMatchInput{
+		hostUserID:   hostUserID,
+		hostUUID:     hostUUID,
+		deckID:       req.IDDeck,
+		deckTitle:    deck.Title,
+		isPublic:     isPublic,
+		totalRounds:  totalRounds,
+		roundTimeSec: roundTimeSec,
+		questions:    questions,
+	})
 }
 
 func (s *arenaCatalogService) GetMatchPackageByRoomCode(ctx context.Context, roomCode string) (*models.MatchPackage, error) {
@@ -729,16 +738,18 @@ func shuffleArenaOptions(correctOption string, distractors []string) []string {
 	return opts
 }
 
-func (s *arenaCatalogService) persistPreparedMatch(
-	ctx context.Context,
-	hostUserID string,
-	hostUUID uuid.UUID,
-	deckID int,
-	deckTitle string,
-	isPublic bool,
-	totalRounds, roundTimeSec int,
-	questions []models.InternalArenaQuestion,
-) (*models.MatchPackage, error) {
+type persistPreparedMatchInput struct {
+	hostUserID   string
+	hostUUID     uuid.UUID
+	deckID       int
+	deckTitle    string
+	isPublic     bool
+	totalRounds  int
+	roundTimeSec int
+	questions    []models.InternalArenaQuestion
+}
+
+func (s *arenaCatalogService) persistPreparedMatch(ctx context.Context, in persistPreparedMatchInput) (*models.MatchPackage, error) {
 	tx, err := s.databaseInstance.Pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("error al iniciar transacción de preparación de sala: %w", err)
@@ -750,12 +761,12 @@ func (s *arenaCatalogService) persistPreparedMatch(
 	var match db.Match
 	for attempts := 0; attempts < 5; attempts++ {
 		match, err = qtx.CreateMatch(ctx, db.CreateMatchParams{
-			IDDeck:       int32(deckID),
-			HostUserID:   UUIDToPgtype(hostUUID),
+			IDDeck:       int32(in.deckID),
+			HostUserID:   UUIDToPgtype(in.hostUUID),
 			RoomCode:     generateRoomCode(),
-			IsPublic:     isPublic,
-			TotalRounds:  int32(totalRounds),
-			RoundTimeSec: int32(roundTimeSec),
+			IsPublic:     in.isPublic,
+			TotalRounds:  int32(in.totalRounds),
+			RoundTimeSec: int32(in.roundTimeSec),
 		})
 		if err == nil {
 			break
@@ -765,7 +776,7 @@ func (s *arenaCatalogService) persistPreparedMatch(
 		return nil, MapDBError(err, "Error al crear la partida en base de datos")
 	}
 
-	for _, q := range questions {
+	for _, q := range in.questions {
 		var qID pgtype.Int4
 		if q.IDQuestion != nil {
 			qID = pgtype.Int4{Int32: int32(*q.IDQuestion), Valid: true}
@@ -795,13 +806,13 @@ func (s *arenaCatalogService) persistPreparedMatch(
 	return &models.MatchPackage{
 		IDMatch:      match.IDMatch.String(),
 		RoomCode:     match.RoomCode,
-		HostUserID:   hostUserID,
-		IDDeck:       deckID,
-		DeckTitle:    deckTitle,
+		HostUserID:   in.hostUserID,
+		IDDeck:       in.deckID,
+		DeckTitle:    in.deckTitle,
 		IsPublic:     match.IsPublic,
 		TotalRounds:  int(match.TotalRounds),
 		RoundTimeSec: int(match.RoundTimeSec),
-		Questions:    questions,
+		Questions:    in.questions,
 	}, nil
 }
 

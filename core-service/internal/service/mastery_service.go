@@ -242,45 +242,9 @@ func (s *masteryService) SubmitReview(ctx context.Context, userID string, req mo
 	}
 
 	// 2.4. Evaluación de logros
-	var newlyUnlocked []models.AchievementStatus
-	totalBonusXP := 0
-	if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "primeros_pasos", 1, 0); err != nil {
+	newlyUnlocked, totalBonusXP, err := evaluateReviewAchievements(ctx, txQueries, userUUID, int(gamifRow.CurrentStreak), updatedMastery.ProgressStage)
+	if err != nil {
 		return nil, err
-	} else if badge != nil {
-		newlyUnlocked = append(newlyUnlocked, *badge)
-		totalBonusXP += bonus
-	}
-	if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "daily_streak", int(gamifRow.CurrentStreak), 0); err != nil {
-		return nil, err
-	} else if badge != nil {
-		newlyUnlocked = append(newlyUnlocked, *badge)
-		totalBonusXP += bonus
-	}
-	if distinctRegions, err := txQueries.CountUserDistinctRegionsStudied(ctx, userUUID); err == nil {
-		if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "polyglot_explorer", int(distinctRegions), 0); err != nil {
-			return nil, err
-		} else if badge != nil {
-			newlyUnlocked = append(newlyUnlocked, *badge)
-			totalBonusXP += bonus
-		}
-	}
-	if updatedMastery.ProgressStage == models.StageMastered {
-		if masteredCount, err := txQueries.CountUserMasteredSenses(ctx, userUUID); err == nil {
-			if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "sense_mastered", int(masteredCount), 0); err != nil {
-				return nil, err
-			} else if badge != nil {
-				newlyUnlocked = append(newlyUnlocked, *badge)
-				totalBonusXP += bonus
-			}
-		}
-		if topRegionCount, err := txQueries.GetUserTopMasteredRegionCount(ctx, userUUID); err == nil {
-			if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "chilango_master", int(topRegionCount), 0); err != nil {
-				return nil, err
-			} else if badge != nil {
-				newlyUnlocked = append(newlyUnlocked, *badge)
-				totalBonusXP += bonus
-			}
-		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -311,6 +275,53 @@ func (s *masteryService) SubmitReview(ctx context.Context, userID string, req mo
 	}, nil
 }
 
+func evaluateReviewAchievements(
+	ctx context.Context,
+	txQueries *db.Queries,
+	userUUID uuid.UUID,
+	currentStreak int,
+	stage models.MasteryStage,
+) ([]models.AchievementStatus, int, error) {
+	var newlyUnlocked []models.AchievementStatus
+	totalBonusXP := 0
+	appendBadge := func(slug string, prog int) error {
+		badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, slug, prog, 0)
+		if err != nil {
+			return err
+		}
+		if badge != nil {
+			newlyUnlocked = append(newlyUnlocked, *badge)
+			totalBonusXP += bonus
+		}
+		return nil
+	}
+
+	if err := appendBadge("primeros_pasos", 1); err != nil {
+		return nil, 0, err
+	}
+	if err := appendBadge("daily_streak", currentStreak); err != nil {
+		return nil, 0, err
+	}
+	if distinctRegions, err := txQueries.CountUserDistinctRegionsStudied(ctx, userUUID); err == nil {
+		if err := appendBadge("polyglot_explorer", int(distinctRegions)); err != nil {
+			return nil, 0, err
+		}
+	}
+	if stage == models.StageMastered {
+		if masteredCount, err := txQueries.CountUserMasteredSenses(ctx, userUUID); err == nil {
+			if err := appendBadge("sense_mastered", int(masteredCount)); err != nil {
+				return nil, 0, err
+			}
+		}
+		if topRegionCount, err := txQueries.GetUserTopMasteredRegionCount(ctx, userUUID); err == nil {
+			if err := appendBadge("chilango_master", int(topRegionCount)); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	return newlyUnlocked, totalBonusXP, nil
+}
+
 func (s *masteryService) GetStudySession(ctx context.Context, userID string, userRole models.AccountRole, deckID *int, limit int) (*models.StudySessionPayload, error) {
 	if limit <= 0 {
 		limit = 15
@@ -326,52 +337,13 @@ func (s *masteryService) GetStudySession(ctx context.Context, userID string, use
 
 	var sessionCards []models.StudyCardItem
 	var totalDue int
-
 	if deckID != nil && *deckID > 0 {
-		// Validar RN04 si la baraja es privada
-		deckRow, err := s.queries.GetDeckByID(ctx, int32(*deckID))
-		if err != nil {
-			return nil, MapDBError(err, "Baraja no encontrada")
-		}
-		if !deckRow.IsPublic && deckRow.IDUser.String() != userID && userRole != models.RoleAdmin {
-			return nil, NewDomainError(ErrForbidden, "Violación de regla RN04: No tienes acceso a esta baraja privada")
-		}
-
-		dueCount, err := s.queries.CountDueStudySessionCardsByDeck(ctx, db.CountDueStudySessionCardsByDeckParams{
-			DeckID: int32(*deckID),
-			UserID: userUUID,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("error contando tarjetas pendientes: %w", err)
-		}
-		totalDue = int(dueCount)
-
-		cardsRows, err := s.queries.GetStudySessionCardsByDeck(ctx, db.GetStudySessionCardsByDeckParams{
-			DeckID:   int32(*deckID),
-			UserID:   userUUID,
-			LimitVal: int32(limit),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("error obteniendo tarjetas de estudio: %w", err)
-		}
-
-		sessionCards = s.buildStudyCardItemsFromDeck(ctx, userID, cardsRows)
+		sessionCards, totalDue, err = s.loadDeckStudySession(ctx, userID, userUUID, userRole, *deckID, limit)
 	} else {
-		dueCount, err := s.queries.CountDueStudySessionCardsAll(ctx, userUUID)
-		if err != nil {
-			return nil, fmt.Errorf("error contando tarjetas pendientes en todo el studio: %w", err)
-		}
-		totalDue = int(dueCount)
-
-		cardsRows, err := s.queries.GetStudySessionCardsAll(ctx, db.GetStudySessionCardsAllParams{
-			UserID:   userUUID,
-			LimitVal: int32(limit),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("error obteniendo tarjetas de estudio: %w", err)
-		}
-
-		sessionCards = s.buildStudyCardItemsFromAll(ctx, userID, cardsRows)
+		sessionCards, totalDue, err = s.loadAllStudySession(ctx, userID, userUUID, limit)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return &models.StudySessionPayload{
@@ -379,6 +351,53 @@ func (s *masteryService) GetStudySession(ctx context.Context, userID string, use
 		TotalDue:     totalDue,
 		SessionCards: sessionCards,
 	}, nil
+}
+
+func (s *masteryService) loadDeckStudySession(ctx context.Context, userID string, userUUID uuid.UUID, userRole models.AccountRole, deckID, limit int) ([]models.StudyCardItem, int, error) {
+	// Validar RN04 si la baraja es privada
+	deckRow, err := s.queries.GetDeckByID(ctx, int32(deckID))
+	if err != nil {
+		return nil, 0, MapDBError(err, "Baraja no encontrada")
+	}
+	if !deckRow.IsPublic && deckRow.IDUser.String() != userID && userRole != models.RoleAdmin {
+		return nil, 0, NewDomainError(ErrForbidden, "Violación de regla RN04: No tienes acceso a esta baraja privada")
+	}
+
+	dueCount, err := s.queries.CountDueStudySessionCardsByDeck(ctx, db.CountDueStudySessionCardsByDeckParams{
+		DeckID: int32(deckID),
+		UserID: userUUID,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("error contando tarjetas pendientes: %w", err)
+	}
+
+	cardsRows, err := s.queries.GetStudySessionCardsByDeck(ctx, db.GetStudySessionCardsByDeckParams{
+		DeckID:   int32(deckID),
+		UserID:   userUUID,
+		LimitVal: int32(limit),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("error obteniendo tarjetas de estudio: %w", err)
+	}
+
+	return s.buildStudyCardItemsFromDeck(ctx, userID, cardsRows), int(dueCount), nil
+}
+
+func (s *masteryService) loadAllStudySession(ctx context.Context, userID string, userUUID uuid.UUID, limit int) ([]models.StudyCardItem, int, error) {
+	dueCount, err := s.queries.CountDueStudySessionCardsAll(ctx, userUUID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("error contando tarjetas pendientes en todo el studio: %w", err)
+	}
+
+	cardsRows, err := s.queries.GetStudySessionCardsAll(ctx, db.GetStudySessionCardsAllParams{
+		UserID:   userUUID,
+		LimitVal: int32(limit),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("error obteniendo tarjetas de estudio: %w", err)
+	}
+
+	return s.buildStudyCardItemsFromAll(ctx, userID, cardsRows), int(dueCount), nil
 }
 
 func (s *masteryService) buildStudyCardItemsFromDeck(ctx context.Context, userID string, rows []db.GetStudySessionCardsByDeckRow) []models.StudyCardItem {
@@ -778,7 +797,18 @@ func (s *masteryService) StartStudyRound(ctx context.Context, userID string, use
 	trapsMap := s.loadSameLemmaTrapsMap(ctx, senseIDs)
 	deckPool, globalPool, visualPool := s.loadRoundDistractorPools(ctx, req.IDDeck, cards, senseIDs)
 
-	return s.persistStudyRound(ctx, userUUID, req.IDDeck, deckTitle, resolvedMode, totalDue, cards, deckPool, globalPool, trapsMap, visualPool)
+	return s.persistStudyRound(ctx, persistStudyRoundInput{
+		userUUID:     userUUID,
+		deckID:       req.IDDeck,
+		deckTitle:    deckTitle,
+		resolvedMode: resolvedMode,
+		totalDue:     totalDue,
+		cards:        cards,
+		deckPool:     deckPool,
+		globalPool:   globalPool,
+		trapsMap:     trapsMap,
+		visualPool:   visualPool,
+	})
 }
 
 func (s *masteryService) SubmitRoundAnswer(ctx context.Context, userID, roundID string, req models.SubmitRoundAnswerRequest) (*models.RoundAnswerResult, error) {
@@ -821,9 +851,27 @@ func (s *masteryService) SubmitRoundAnswer(ctx context.Context, userID, roundID 
 	var xpAwarded, qualityRating int
 
 	if !req.IsRedemption {
-		updatedMastery, xpAwarded, qualityRating, err = applyNormalRoundAnswer(ctx, txQueries, userUUID, roundUUID, userID, req, item.WasDue, isCorrect, prevMastery, now, &progress)
+		updatedMastery, xpAwarded, qualityRating, err = applyNormalRoundAnswer(ctx, txQueries, normalRoundAnswerInput{
+			userUUID:    userUUID,
+			roundUUID:   roundUUID,
+			userID:      userID,
+			req:         req,
+			wasDue:      item.WasDue,
+			isCorrect:   isCorrect,
+			prevMastery: prevMastery,
+			now:         now,
+			progress:    &progress,
+		})
 	} else {
-		updatedMastery, xpAwarded, qualityRating, err = applyRedemptionRoundAnswer(ctx, txQueries, roundUUID, userID, req.IDSense, isCorrect, prevMastery, now, &progress)
+		updatedMastery, xpAwarded, qualityRating, err = applyRedemptionRoundAnswer(ctx, txQueries, redemptionRoundAnswerInput{
+			roundUUID:   roundUUID,
+			userID:      userID,
+			senseID:     req.IDSense,
+			isCorrect:   isCorrect,
+			prevMastery: prevMastery,
+			now:         now,
+			progress:    &progress,
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -852,90 +900,26 @@ func (s *masteryService) SubmitRoundAnswer(ctx context.Context, userID, roundID 
 		return nil, fmt.Errorf("error recording solo quiz attempt: %w", err)
 	}
 
-	var newTotalXP, newLevel, currentStreak int
-	if xpAwarded > 0 {
-		metaID := fmt.Sprintf("round:%s:sense:%d", roundID, req.IDSense)
-		if req.IsRedemption {
-			metaID = fmt.Sprintf("round:%s:sense:%d:redeem", roundID, req.IDSense)
-		}
-		if _, err := txQueries.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
-			IDUser:     userUUID,
-			AmountXp:   int32(xpAwarded),
-			Reason:     db.XpReason(models.XPReasonQuizCorrect),
-			MetadataID: StringToText(metaID),
-		}); err != nil {
-			return nil, fmt.Errorf("error inserting XP transaction: %w", err)
-		}
-
-		gamifRow, err := txQueries.AddUserXPAndUpdateStreak(ctx, db.AddUserXPAndUpdateStreakParams{
-			AmountXp: int32(xpAwarded),
-			IDUser:   userUUID,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("error updating user XP: %w", err)
-		}
-		newTotalXP = int(gamifRow.TotalXp)
-		newLevel = int(gamifRow.CurrentLevel)
-		currentStreak = int(gamifRow.CurrentStreak)
-	} else {
-		gamifRow, err := txQueries.GetUserGamificationProfile(ctx, userUUID)
-		if err != nil {
-			return nil, fmt.Errorf("error fetching user profile: %w", err)
-		}
-		newTotalXP = int(gamifRow.TotalXp)
-		newLevel = int(gamifRow.CurrentLevel)
-		currentStreak = int(gamifRow.CurrentStreak)
+	newTotalXP, _, currentStreak, err := recordRoundAnswerXP(ctx, txQueries, userUUID, roundID, req, xpAwarded)
+	if err != nil {
+		return nil, err
 	}
 
-	var newlyUnlocked []models.AchievementStatus
-	bonusXPSum := 0
-
-	if !req.IsRedemption && isCorrect {
-		if progress.currentChain == 5 {
-			if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "answer_chain_5", 0, 1); err != nil {
-				return nil, err
-			} else if badge != nil {
-				newlyUnlocked = append(newlyUnlocked, *badge)
-				bonusXPSum += bonus
-			}
-		}
-		if progress.currentChain == 10 {
-			if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "answer_chain_10", 0, 1); err != nil {
-				return nil, err
-			} else if badge != nil {
-				newlyUnlocked = append(newlyUnlocked, *badge)
-				bonusXPSum += bonus
-			}
-		}
-		if item.Modality == "REGIONAL_EQUIVALENT" {
-			if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "dialect_bridge", 0, 1); err != nil {
-				return nil, err
-			} else if badge != nil {
-				newlyUnlocked = append(newlyUnlocked, *badge)
-				bonusXPSum += bonus
-			}
-		}
-		if updatedMastery.ProgressStage == models.StageMastered && (prevMastery == nil || prevMastery.ProgressStage != models.StageMastered) {
-			if masteredCount, err := txQueries.CountUserMasteredSenses(ctx, userUUID); err == nil {
-				if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "sense_mastered", int(masteredCount), 0); err != nil {
-					return nil, err
-				} else if badge != nil {
-					newlyUnlocked = append(newlyUnlocked, *badge)
-					bonusXPSum += bonus
-				}
-			}
-		}
-	} else if req.IsRedemption && isCorrect {
-		if badge, bonus, err := recordAchievementProgress(ctx, txQueries, userUUID, "redemption_arc", 0, 1); err != nil {
-			return nil, err
-		} else if badge != nil {
-			newlyUnlocked = append(newlyUnlocked, *badge)
-			bonusXPSum += bonus
-		}
+	newlyUnlocked, bonusXPSum, err := evaluateRoundAnswerBadges(ctx, txQueries, roundAnswerBadgeInput{
+		userUUID:     userUUID,
+		isRedemption: req.IsRedemption,
+		isCorrect:    isCorrect,
+		currentChain: progress.currentChain,
+		modality:     string(item.Modality),
+		updatedStage: updatedMastery.ProgressStage,
+		prevMastery:  prevMastery,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	newTotalXP += bonusXPSum
-	newLevel = (newTotalXP / 1000) + 1
+	newLevel := (newTotalXP / 1000) + 1
 
 	card, err := s.loadStudyCardDossier(ctx, txQueries, userID, req.IDSense, &updatedMastery)
 	if err != nil {
@@ -1011,7 +995,15 @@ func (s *masteryService) CompleteStudyRound(ctx context.Context, userID, roundID
 	achievementBonusXP := 0
 
 	if round.Status != "COMPLETED" {
-		roundAchievements, achievementBonusXP, err = finalizeStudyRoundRewards(ctx, txQueries, userUUID, roundUUID, roundID, chainBonus, completionBonus, totalQuestions, correctFirstTry)
+		roundAchievements, achievementBonusXP, err = finalizeStudyRoundRewards(ctx, txQueries, studyRoundRewardsInput{
+			userUUID:        userUUID,
+			roundUUID:       roundUUID,
+			roundID:         roundID,
+			chainBonus:      chainBonus,
+			completionBonus: completionBonus,
+			totalQuestions:  totalQuestions,
+			correctFirstTry: correctFirstTry,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -1022,73 +1014,8 @@ func (s *masteryService) CompleteStudyRound(ctx context.Context, userID, roundID
 		return nil, fmt.Errorf("error reading user gamification profile: %w", err)
 	}
 
-	xpBreakdown := make([]models.RoundXPBreakdownItem, 0, 4)
-	if itemXPSum > 0 {
-		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
-			Reason:   models.XPReasonQuizCorrect,
-			Label:    "Answers & Redemptions",
-			AmountXP: itemXPSum,
-		})
-	}
-	if chainBonus > 0 {
-		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
-			Reason:   models.XPReasonQuizCorrect,
-			Label:    "Answer Chain Bonus",
-			AmountXP: chainBonus,
-		})
-	}
-	xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
-		Reason:   models.XPReasonDeckCompleted,
-		Label:    "Round Completion Bonus",
-		AmountXP: completionBonus,
-	})
-	if achievementBonusXP > 0 {
-		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
-			Reason:   models.XPReasonAchievementUnlocked,
-			Label:    "Achievement Milestones",
-			AmountXP: achievementBonusXP,
-		})
-	}
-
-	wordDeltas := make([]models.RoundWordDelta, 0, len(items))
-	for _, it := range items {
-		senseRow, sErr := txQueries.GetSenseByID(ctx, it.IDSense)
-		if sErr != nil {
-			continue
-		}
-		wordRow, wErr := txQueries.GetWordDetailByID(ctx, senseRow.IDWord)
-		if wErr != nil {
-			continue
-		}
-
-		updatedStage := models.MasteryStage(it.PrevStage)
-		updatedPct := it.PrevMasteryPercentage
-		nextInterval := 1
-		if umRow, uErr := txQueries.GetUserMasteryForSense(ctx, db.GetUserMasteryForSenseParams{
-			IDUser:  userUUID,
-			IDSense: it.IDSense,
-		}); uErr == nil {
-			updatedStage = models.MasteryStage(umRow.ProgressStage)
-			updatedPct = umRow.MasteryPercentage
-			nextInterval = int(umRow.CurrentIntervalDays)
-		}
-
-		wordDeltas = append(wordDeltas, models.RoundWordDelta{
-			IDSense:                int(it.IDSense),
-			IDWord:                 int(senseRow.IDWord),
-			Lemma:                  wordRow.Lemma,
-			RegionName:             senseRow.RegionName,
-			ShortDefinition:        senseRow.ShortDefinition,
-			PreviousStage:          models.MasteryStage(it.PrevStage),
-			PreviousMasteryPercent: it.PrevMasteryPercentage,
-			UpdatedStage:           updatedStage,
-			UpdatedMasteryPercent:  updatedPct,
-			NextIntervalDays:       nextInterval,
-			FirstTryCorrect:        it.AnsweredCorrectly,
-			WasRedeemed:            it.WasRedeemed,
-			XPAwarded:              int(it.XpAwarded),
-		})
-	}
+	xpBreakdown := buildRoundXPBreakdown(itemXPSum, chainBonus, completionBonus, achievementBonusXP)
+	wordDeltas := buildRoundWordDeltas(ctx, txQueries, userUUID, items)
 
 	achRows, err := txQueries.ListUserAchievements(ctx, userUUID)
 	var closestMilestone *models.AchievementStatus
@@ -1436,18 +1363,20 @@ func collectUniqueVisualPool(cards []models.StudyCardItem, deckPool, globalPool 
 	return visualPool
 }
 
-func (s *masteryService) persistStudyRound(
-	ctx context.Context,
-	userUUID uuid.UUID,
-	deckID *int,
-	deckTitle *string,
-	resolvedMode models.StudyRoundMode,
-	totalDue int,
-	cards []models.StudyCardItem,
-	deckPool, globalPool []DistractorCandidate,
-	trapsMap map[int][]SameLemmaTrap,
-	visualPool []string,
-) (*models.StudyRoundPayload, error) {
+type persistStudyRoundInput struct {
+	userUUID     uuid.UUID
+	deckID       *int
+	deckTitle    *string
+	resolvedMode models.StudyRoundMode
+	totalDue     int
+	cards        []models.StudyCardItem
+	deckPool     []DistractorCandidate
+	globalPool   []DistractorCandidate
+	trapsMap     map[int][]SameLemmaTrap
+	visualPool   []string
+}
+
+func (s *masteryService) persistStudyRound(ctx context.Context, in persistStudyRoundInput) (*models.StudyRoundPayload, error) {
 	tx, err := s.databaseInstance.Pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("error starting study round transaction: %w", err)
@@ -1457,26 +1386,26 @@ func (s *masteryService) persistStudyRound(
 	txQueries := s.queries.WithTx(tx)
 
 	var idDeckPg pgtype.Int4
-	if deckID != nil && *deckID > 0 {
-		idDeckPg = pgtype.Int4{Int32: int32(*deckID), Valid: true}
+	if in.deckID != nil && *in.deckID > 0 {
+		idDeckPg = pgtype.Int4{Int32: int32(*in.deckID), Valid: true}
 	}
 
 	createdRound, err := txQueries.CreateStudyRound(ctx, db.CreateStudyRoundParams{
-		IDUser:         userUUID,
+		IDUser:         in.userUUID,
 		IDDeck:         idDeckPg,
-		Mode:           string(resolvedMode),
-		TotalQuestions: int32(len(cards)),
+		Mode:           string(in.resolvedMode),
+		TotalQuestions: int32(len(in.cards)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error creating study round: %w", err)
 	}
 
 	now := time.Now().UTC()
-	questions := make([]models.StudyRoundQuestion, len(cards))
+	questions := make([]models.StudyRoundQuestion, len(in.cards))
 
-	for i, card := range cards {
+	for i, card := range in.cards {
 		wasDue := card.CurrentMastery == nil || !card.CurrentMastery.NextReviewAt.After(now)
-		built := BuildStudyQuestion(card, deckPool, globalPool, trapsMap[card.IDSense], visualPool)
+		built := BuildStudyQuestion(card, in.deckPool, in.globalPool, in.trapsMap[card.IDSense], in.visualPool)
 
 		prevStage := models.StageNew
 		prevPct := float32(0)
@@ -1528,10 +1457,10 @@ func (s *masteryService) persistStudyRound(
 
 	return &models.StudyRoundPayload{
 		IDRound:   createdRound.IDRound.String(),
-		DeckID:    deckID,
-		DeckTitle: deckTitle,
-		Mode:      string(resolvedMode),
-		TotalDue:  totalDue,
+		DeckID:    in.deckID,
+		DeckTitle: in.deckTitle,
+		Mode:      string(in.resolvedMode),
+		TotalDue:  in.totalDue,
 		Questions: questions,
 	}, nil
 }
@@ -1602,25 +1531,27 @@ func evaluateRoundAnswerCorrectness(selectedOption string, item db.GetStudyRound
 	return false
 }
 
-func applyNormalRoundAnswer(
-	ctx context.Context,
-	txQueries *db.Queries,
-	userUUID, roundUUID uuid.UUID,
-	userID string,
-	req models.SubmitRoundAnswerRequest,
-	wasDue, isCorrect bool,
-	prevMastery *models.UserMastery,
-	now time.Time,
-	progress *roundProgressState,
-) (models.UserMastery, int, int, error) {
-	qualityRating := DeriveSM2Quality(isCorrect, req.UsedHint, req.TimeSpentMs)
-	updatedMastery, xpAwarded := ApplyPracticeSafeSM2(prevMastery, qualityRating, wasDue, now)
-	updatedMastery.IDUser = userID
-	updatedMastery.IDSense = req.IDSense
+type normalRoundAnswerInput struct {
+	userUUID    uuid.UUID
+	roundUUID   uuid.UUID
+	userID      string
+	req         models.SubmitRoundAnswerRequest
+	wasDue      bool
+	isCorrect   bool
+	prevMastery *models.UserMastery
+	now         time.Time
+	progress    *roundProgressState
+}
+
+func applyNormalRoundAnswer(ctx context.Context, txQueries *db.Queries, in normalRoundAnswerInput) (models.UserMastery, int, int, error) {
+	qualityRating := DeriveSM2Quality(in.isCorrect, in.req.UsedHint, in.req.TimeSpentMs)
+	updatedMastery, xpAwarded := ApplyPracticeSafeSM2(in.prevMastery, qualityRating, in.wasDue, in.now)
+	updatedMastery.IDUser = in.userID
+	updatedMastery.IDSense = in.req.IDSense
 
 	if _, err := txQueries.UpsertUserMastery(ctx, db.UpsertUserMasteryParams{
-		IDUser:              userUUID,
-		IDSense:             int32(req.IDSense),
+		IDUser:              in.userUUID,
+		IDSense:             int32(in.req.IDSense),
 		ProgressStage:       db.MasteryStage(updatedMastery.ProgressStage),
 		MasteryPercentage:   updatedMastery.MasteryPercentage,
 		ConsecutiveCorrect:  int32(updatedMastery.ConsecutiveCorrect),
@@ -1634,72 +1565,246 @@ func applyNormalRoundAnswer(
 	}
 
 	if _, err := txQueries.UpdateStudyRoundItemAnswer(ctx, db.UpdateStudyRoundItemAnswerParams{
-		AnsweredCorrectly: isCorrect,
-		UsedHint:          req.UsedHint,
-		TimeSpentMs:       int32(maxInt(req.TimeSpentMs, 0)),
+		AnsweredCorrectly: in.isCorrect,
+		UsedHint:          in.req.UsedHint,
+		TimeSpentMs:       int32(maxInt(in.req.TimeSpentMs, 0)),
 		XpAwarded:         int32(xpAwarded),
-		IDRound:           roundUUID,
-		IDSense:           int32(req.IDSense),
+		IDRound:           in.roundUUID,
+		IDSense:           int32(in.req.IDSense),
 	}); err != nil {
 		return models.UserMastery{}, 0, 0, fmt.Errorf("error updating study round item: %w", err)
 	}
 
-	if isCorrect {
-		progress.correctFirstTry++
-		progress.currentChain++
-		if progress.currentChain > progress.bestChain {
-			progress.bestChain = progress.currentChain
+	if in.isCorrect {
+		in.progress.correctFirstTry++
+		in.progress.currentChain++
+		if in.progress.currentChain > in.progress.bestChain {
+			in.progress.bestChain = in.progress.currentChain
 		}
 	} else {
-		progress.currentChain = 0
+		in.progress.currentChain = 0
 	}
 
 	return updatedMastery, xpAwarded, qualityRating, nil
 }
 
-func applyRedemptionRoundAnswer(
-	ctx context.Context,
-	txQueries *db.Queries,
-	roundUUID uuid.UUID,
-	userID string,
-	senseID int,
-	isCorrect bool,
-	prevMastery *models.UserMastery,
-	now time.Time,
-	progress *roundProgressState,
-) (models.UserMastery, int, int, error) {
+type redemptionRoundAnswerInput struct {
+	roundUUID   uuid.UUID
+	userID      string
+	senseID     int
+	isCorrect   bool
+	prevMastery *models.UserMastery
+	now         time.Time
+	progress    *roundProgressState
+}
+
+func applyRedemptionRoundAnswer(ctx context.Context, txQueries *db.Queries, in redemptionRoundAnswerInput) (models.UserMastery, int, int, error) {
 	var updatedMastery models.UserMastery
-	if prevMastery != nil {
-		updatedMastery = *prevMastery
+	if in.prevMastery != nil {
+		updatedMastery = *in.prevMastery
 	} else {
 		updatedMastery = models.UserMastery{
-			IDUser:              userID,
-			IDSense:             senseID,
+			IDUser:              in.userID,
+			IDSense:             in.senseID,
 			ProgressStage:       models.StageNew,
 			EasinessFactor:      2.5,
 			CurrentIntervalDays: 1,
-			NextReviewAt:        now,
-			LastReviewedAt:      now,
+			NextReviewAt:        in.now,
+			LastReviewedAt:      in.now,
 		}
 	}
 
 	xpAwarded := 0
 	qualityRating := 1
-	if isCorrect {
+	if in.isCorrect {
 		xpAwarded = 8
 		qualityRating = 2
-		progress.redeemedCount++
+		in.progress.redeemedCount++
 	}
 
 	if _, err := txQueries.UpdateStudyRoundItemRedemption(ctx, db.UpdateStudyRoundItemRedemptionParams{
 		XpAwarded: int32(xpAwarded),
-		IDRound:   roundUUID,
-		IDSense:   int32(senseID),
+		IDRound:   in.roundUUID,
+		IDSense:   int32(in.senseID),
 	}); err != nil {
 		return models.UserMastery{}, 0, 0, fmt.Errorf("error updating study round redemption: %w", err)
 	}
 
 	return updatedMastery, xpAwarded, qualityRating, nil
+}
+
+func recordRoundAnswerXP(
+	ctx context.Context,
+	txQueries *db.Queries,
+	userUUID uuid.UUID,
+	roundID string,
+	req models.SubmitRoundAnswerRequest,
+	xpAwarded int,
+) (newTotalXP, newLevel, currentStreak int, err error) {
+	if xpAwarded <= 0 {
+		gamifRow, err := txQueries.GetUserGamificationProfile(ctx, userUUID)
+		if err != nil {
+			return 0, 0, 0, fmt.Errorf("error fetching user profile: %w", err)
+		}
+		return int(gamifRow.TotalXp), int(gamifRow.CurrentLevel), int(gamifRow.CurrentStreak), nil
+	}
+
+	metaID := fmt.Sprintf("round:%s:sense:%d", roundID, req.IDSense)
+	if req.IsRedemption {
+		metaID = fmt.Sprintf("round:%s:sense:%d:redeem", roundID, req.IDSense)
+	}
+	if _, err := txQueries.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
+		IDUser:     userUUID,
+		AmountXp:   int32(xpAwarded),
+		Reason:     db.XpReason(models.XPReasonQuizCorrect),
+		MetadataID: StringToText(metaID),
+	}); err != nil {
+		return 0, 0, 0, fmt.Errorf("error inserting XP transaction: %w", err)
+	}
+
+	gamifRow, err := txQueries.AddUserXPAndUpdateStreak(ctx, db.AddUserXPAndUpdateStreakParams{
+		AmountXp: int32(xpAwarded),
+		IDUser:   userUUID,
+	})
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("error updating user XP: %w", err)
+	}
+	return int(gamifRow.TotalXp), int(gamifRow.CurrentLevel), int(gamifRow.CurrentStreak), nil
+}
+
+type roundAnswerBadgeInput struct {
+	userUUID     uuid.UUID
+	isRedemption bool
+	isCorrect    bool
+	currentChain int
+	modality     string
+	updatedStage models.MasteryStage
+	prevMastery  *models.UserMastery
+}
+
+func evaluateRoundAnswerBadges(ctx context.Context, txQueries *db.Queries, in roundAnswerBadgeInput) ([]models.AchievementStatus, int, error) {
+	if !in.isCorrect {
+		return nil, 0, nil
+	}
+
+	var newlyUnlocked []models.AchievementStatus
+	bonusXPSum := 0
+	award := func(slug string, prog, inc int) error {
+		badge, bonus, err := recordAchievementProgress(ctx, txQueries, in.userUUID, slug, prog, inc)
+		if err != nil {
+			return err
+		}
+		if badge != nil {
+			newlyUnlocked = append(newlyUnlocked, *badge)
+			bonusXPSum += bonus
+		}
+		return nil
+	}
+
+	if in.isRedemption {
+		if err := award("redemption_arc", 0, 1); err != nil {
+			return nil, 0, err
+		}
+		return newlyUnlocked, bonusXPSum, nil
+	}
+
+	if in.currentChain == 5 {
+		if err := award("answer_chain_5", 0, 1); err != nil {
+			return nil, 0, err
+		}
+	}
+	if in.currentChain == 10 {
+		if err := award("answer_chain_10", 0, 1); err != nil {
+			return nil, 0, err
+		}
+	}
+	if in.modality == "REGIONAL_EQUIVALENT" {
+		if err := award("dialect_bridge", 0, 1); err != nil {
+			return nil, 0, err
+		}
+	}
+	if in.updatedStage == models.StageMastered && (in.prevMastery == nil || in.prevMastery.ProgressStage != models.StageMastered) {
+		if masteredCount, err := txQueries.CountUserMasteredSenses(ctx, in.userUUID); err == nil {
+			if err := award("sense_mastered", int(masteredCount), 0); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	return newlyUnlocked, bonusXPSum, nil
+}
+
+func buildRoundXPBreakdown(itemXPSum, chainBonus, completionBonus, achievementBonusXP int) []models.RoundXPBreakdownItem {
+	xpBreakdown := make([]models.RoundXPBreakdownItem, 0, 4)
+	if itemXPSum > 0 {
+		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
+			Reason:   models.XPReasonQuizCorrect,
+			Label:    "Answers & Redemptions",
+			AmountXP: itemXPSum,
+		})
+	}
+	if chainBonus > 0 {
+		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
+			Reason:   models.XPReasonQuizCorrect,
+			Label:    "Answer Chain Bonus",
+			AmountXP: chainBonus,
+		})
+	}
+	xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
+		Reason:   models.XPReasonDeckCompleted,
+		Label:    "Round Completion Bonus",
+		AmountXP: completionBonus,
+	})
+	if achievementBonusXP > 0 {
+		xpBreakdown = append(xpBreakdown, models.RoundXPBreakdownItem{
+			Reason:   models.XPReasonAchievementUnlocked,
+			Label:    "Achievement Milestones",
+			AmountXP: achievementBonusXP,
+		})
+	}
+	return xpBreakdown
+}
+
+func buildRoundWordDeltas(ctx context.Context, txQueries *db.Queries, userUUID uuid.UUID, items []db.ListStudyRoundItemsRow) []models.RoundWordDelta {
+	wordDeltas := make([]models.RoundWordDelta, 0, len(items))
+	for _, it := range items {
+		senseRow, sErr := txQueries.GetSenseByID(ctx, it.IDSense)
+		if sErr != nil {
+			continue
+		}
+		wordRow, wErr := txQueries.GetWordDetailByID(ctx, senseRow.IDWord)
+		if wErr != nil {
+			continue
+		}
+
+		updatedStage := models.MasteryStage(it.PrevStage)
+		updatedPct := it.PrevMasteryPercentage
+		nextInterval := 1
+		if umRow, uErr := txQueries.GetUserMasteryForSense(ctx, db.GetUserMasteryForSenseParams{
+			IDUser:  userUUID,
+			IDSense: it.IDSense,
+		}); uErr == nil {
+			updatedStage = models.MasteryStage(umRow.ProgressStage)
+			updatedPct = umRow.MasteryPercentage
+			nextInterval = int(umRow.CurrentIntervalDays)
+		}
+
+		wordDeltas = append(wordDeltas, models.RoundWordDelta{
+			IDSense:                int(it.IDSense),
+			IDWord:                 int(senseRow.IDWord),
+			Lemma:                  wordRow.Lemma,
+			RegionName:             senseRow.RegionName,
+			ShortDefinition:        senseRow.ShortDefinition,
+			PreviousStage:          models.MasteryStage(it.PrevStage),
+			PreviousMasteryPercent: it.PrevMasteryPercentage,
+			UpdatedStage:           updatedStage,
+			UpdatedMasteryPercent:  updatedPct,
+			NextIntervalDays:       nextInterval,
+			FirstTryCorrect:        it.AnsweredCorrectly,
+			WasRedeemed:            it.WasRedeemed,
+			XPAwarded:              int(it.XpAwarded),
+		})
+	}
+	return wordDeltas
 }
 
 func resolveRoundDeckMeta(ctx context.Context, txQueries *db.Queries, idDeck pgtype.Int4) (*int, *string) {
@@ -1733,49 +1838,53 @@ func computeRoundItemTotals(items []db.ListStudyRoundItemsRow) (itemXPSum, avgTi
 	return itemXPSum, avgTimeMs
 }
 
-func finalizeStudyRoundRewards(
-	ctx context.Context,
-	txQueries *db.Queries,
-	userUUID, roundUUID uuid.UUID,
-	roundID string,
-	chainBonus, completionBonus, totalQuestions, correctFirstTry int,
-) ([]models.AchievementStatus, int, error) {
+type studyRoundRewardsInput struct {
+	userUUID        uuid.UUID
+	roundUUID       uuid.UUID
+	roundID         string
+	chainBonus      int
+	completionBonus int
+	totalQuestions  int
+	correctFirstTry int
+}
+
+func finalizeStudyRoundRewards(ctx context.Context, txQueries *db.Queries, in studyRoundRewardsInput) ([]models.AchievementStatus, int, error) {
 	if _, err := txQueries.CompleteStudyRoundRecord(ctx, db.CompleteStudyRoundRecordParams{
-		IDRound: roundUUID,
-		IDUser:  userUUID,
+		IDRound: in.roundUUID,
+		IDUser:  in.userUUID,
 	}); err != nil {
 		return nil, 0, fmt.Errorf("error completing study round: %w", err)
 	}
 
-	if chainBonus > 0 {
+	if in.chainBonus > 0 {
 		if _, err := txQueries.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
-			IDUser:     userUUID,
-			AmountXp:   int32(chainBonus),
+			IDUser:     in.userUUID,
+			AmountXp:   int32(in.chainBonus),
 			Reason:     db.XpReason(models.XPReasonQuizCorrect),
-			MetadataID: StringToText(fmt.Sprintf("round:%s:chain", roundID)),
+			MetadataID: StringToText(fmt.Sprintf("round:%s:chain", in.roundID)),
 		}); err != nil {
 			return nil, 0, fmt.Errorf("error recording chain bonus XP: %w", err)
 		}
 	}
 
 	if _, err := txQueries.InsertXPTransaction(ctx, db.InsertXPTransactionParams{
-		IDUser:     userUUID,
-		AmountXp:   int32(completionBonus),
+		IDUser:     in.userUUID,
+		AmountXp:   int32(in.completionBonus),
 		Reason:     db.XpReason(models.XPReasonDeckCompleted),
-		MetadataID: StringToText(fmt.Sprintf("round:%s", roundID)),
+		MetadataID: StringToText(fmt.Sprintf("round:%s", in.roundID)),
 	}); err != nil {
 		return nil, 0, fmt.Errorf("error recording round completion XP: %w", err)
 	}
 
 	gamifRow, err := txQueries.AddUserXPAndUpdateStreak(ctx, db.AddUserXPAndUpdateStreakParams{
-		AmountXp: int32(chainBonus + completionBonus),
-		IDUser:   userUUID,
+		AmountXp: int32(in.chainBonus + in.completionBonus),
+		IDUser:   in.userUUID,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("error updating user XP on completion: %w", err)
 	}
 
-	return evaluateRoundCompletionBadges(ctx, txQueries, userUUID, int(gamifRow.CurrentStreak), totalQuestions, correctFirstTry)
+	return evaluateRoundCompletionBadges(ctx, txQueries, in.userUUID, int(gamifRow.CurrentStreak), in.totalQuestions, in.correctFirstTry)
 }
 
 func evaluateRoundCompletionBadges(

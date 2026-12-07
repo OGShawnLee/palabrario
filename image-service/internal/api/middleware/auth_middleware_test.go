@@ -74,8 +74,7 @@ func assertAuthMiddlewareRejected(
 	t *testing.T,
 	handler http.Handler,
 	nextCalled *bool,
-	authHeader string,
-	wantCode string,
+	authHeader, wantCode string,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	*nextCalled = false

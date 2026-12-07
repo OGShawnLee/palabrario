@@ -153,7 +153,9 @@ func newAppWithConfig(coreURL, realtimeURL, imageURL, sessionFilePath string) *A
 }
 
 // SetContext sets the context from Wails runtime.
-func (a *App) SetContext(_ context.Context) {}
+func (a *App) SetContext(_ context.Context) {
+	// Intentionally empty: context is not retained on the struct (go:S8242); calls use context.Background() via a.context().
+}
 
 func (a *App) context() context.Context {
 	return context.Background()

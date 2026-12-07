@@ -218,40 +218,49 @@ func TestMasteryService_CalculateSM2_MathematicalPrecision(t *testing.T) {
 
 	// 1. Primera revisión con dificultad 4 (Fácil):
 	m1, xp1 := service.CalculateSM2(nil, 4, now)
-	assertSM2Step(t, m1, xp1, 1, 1, 2.6, models.StageLearning, 40.0, 20)
+	assertSM2Step(t, m1, xp1, sm2Expectation{consec: 1, interval: 1, ef: 2.6, stage: models.StageLearning, pct: 40.0, xp: 20})
 
 	// 2. Segunda revisión consecutiva con dificultad 3 (Bueno):
 	m2, xp2 := service.CalculateSM2(&m1, 3, now)
-	assertSM2Step(t, m2, xp2, 2, 6, 2.6, models.StageLearning, 40.0, 15)
+	assertSM2Step(t, m2, xp2, sm2Expectation{consec: 2, interval: 6, ef: 2.6, stage: models.StageLearning, pct: 40.0, xp: 15})
 
 	// 3. Tercera revisión consecutiva con dificultad 4 (Fácil):
 	m3, xp3 := service.CalculateSM2(&m2, 4, now)
-	assertSM2Step(t, m3, xp3, 3, 16, 2.7, models.StageReviewing, 75.0, 20)
+	assertSM2Step(t, m3, xp3, sm2Expectation{consec: 3, interval: 16, ef: 2.7, stage: models.StageReviewing, pct: 75.0, xp: 20})
 
 	// 4. Cuarta revisión: Fallo (calificación 1):
 	m4, xp4 := service.CalculateSM2(&m3, 1, now)
-	assertSM2Step(t, m4, xp4, 0, 1, 2.5, models.StageLearning, 20.0, 5)
+	assertSM2Step(t, m4, xp4, sm2Expectation{consec: 0, interval: 1, ef: 2.5, stage: models.StageLearning, pct: 20.0, xp: 5})
 }
 
-func assertSM2Step(t *testing.T, m models.UserMastery, xp, wantConsec, wantInterval int, wantEF float32, wantStage models.MasteryStage, wantPct float32, wantXP int) {
+type sm2Expectation struct {
+	consec   int
+	interval int
+	ef       float32
+	stage    models.MasteryStage
+	pct      float32
+	xp       int
+}
+
+func assertSM2Step(t *testing.T, m models.UserMastery, xp int, want sm2Expectation) {
 	t.Helper()
-	if m.ConsecutiveCorrect != wantConsec {
-		t.Errorf("se esperaba consecutive %d, obtenido %d", wantConsec, m.ConsecutiveCorrect)
+	if m.ConsecutiveCorrect != want.consec {
+		t.Errorf("se esperaba consecutive %d, obtenido %d", want.consec, m.ConsecutiveCorrect)
 	}
-	if m.CurrentIntervalDays != wantInterval {
-		t.Errorf("se esperaba intervalo %d, obtenido %d", wantInterval, m.CurrentIntervalDays)
+	if m.CurrentIntervalDays != want.interval {
+		t.Errorf("se esperaba intervalo %d, obtenido %d", want.interval, m.CurrentIntervalDays)
 	}
-	if !almostEqual(m.EasinessFactor, wantEF) {
-		t.Errorf("se esperaba EF %f, obtenido %f", wantEF, m.EasinessFactor)
+	if !almostEqual(m.EasinessFactor, want.ef) {
+		t.Errorf("se esperaba EF %f, obtenido %f", want.ef, m.EasinessFactor)
 	}
-	if m.ProgressStage != wantStage {
-		t.Errorf("se esperaba stage %s, obtenido %s", wantStage, m.ProgressStage)
+	if m.ProgressStage != want.stage {
+		t.Errorf("se esperaba stage %s, obtenido %s", want.stage, m.ProgressStage)
 	}
-	if m.MasteryPercentage != wantPct {
-		t.Errorf("se esperaba mastery %.1f%%, obtenido %.1f%%", wantPct, m.MasteryPercentage)
+	if m.MasteryPercentage != want.pct {
+		t.Errorf("se esperaba mastery %.1f%%, obtenido %.1f%%", want.pct, m.MasteryPercentage)
 	}
-	if xp != wantXP {
-		t.Errorf("se esperaba XP %d, obtenido %d", wantXP, xp)
+	if xp != want.xp {
+		t.Errorf("se esperaba XP %d, obtenido %d", want.xp, xp)
 	}
 }
 
@@ -539,7 +548,13 @@ func TestStudioService_DynamicRegionDetection(t *testing.T) {
 	// 4. Empty & populated collections.
 	emptyCol := verifyEmptyCollectionRegions(t, ctx, studioSvc, gaelID)
 	expectedColRegions := []string{"Chile", "España", "México"}
-	popCol := verifyPopulatedCollectionRegions(t, ctx, studioSvc, adminID, multiDeck.IDDeck, secondaryDeck.IDDeck, expectedMulti, expectedColRegions)
+	popCol := verifyPopulatedCollectionRegions(t, ctx, studioSvc, populatedCollectionCheck{
+		adminID:            adminID,
+		multiDeckID:        multiDeck.IDDeck,
+		secondaryDeckID:    secondaryDeck.IDDeck,
+		expectedMulti:      expectedMulti,
+		expectedColRegions: expectedColRegions,
+	})
 	verifyCollectionListingsRegions(t, ctx, studioSvc, adminID, popCol.IDCollection, emptyCol.IDCollection, expectedColRegions)
 }
 
@@ -692,33 +707,41 @@ func verifyEmptyCollectionRegions(t *testing.T, ctx context.Context, studioSvc s
 	return emptyCol
 }
 
-func verifyPopulatedCollectionRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, adminID string, multiDeckID, secondaryDeckID int, expectedMulti, expectedColRegions []string) *models.Collection {
+type populatedCollectionCheck struct {
+	adminID            string
+	multiDeckID        int
+	secondaryDeckID    int
+	expectedMulti      []string
+	expectedColRegions []string
+}
+
+func verifyPopulatedCollectionRegions(t *testing.T, ctx context.Context, studioSvc service.StudioService, in populatedCollectionCheck) *models.Collection {
 	t.Helper()
-	popCol, err := studioSvc.CreateCollection(ctx, adminID, models.RoleAdmin, models.CreateCollectionRequest{
-		Title: "Ruta Dialectal Variada", IsPublic: true, IsOfficial: true, DeckIDs: []int{multiDeckID, secondaryDeckID},
+	popCol, err := studioSvc.CreateCollection(ctx, in.adminID, models.RoleAdmin, models.CreateCollectionRequest{
+		Title: "Ruta Dialectal Variada", IsPublic: true, IsOfficial: true, DeckIDs: []int{in.multiDeckID, in.secondaryDeckID},
 	})
 	if err != nil {
 		t.Fatalf("CreateCollection populated failed: %v", err)
 	}
-	assertRegionNamesEqual(t, "CreateCollection", popCol.RegionNames, expectedColRegions)
+	assertRegionNamesEqual(t, "CreateCollection", popCol.RegionNames, in.expectedColRegions)
 
-	updated, err := studioSvc.UpdateCollection(ctx, adminID, models.RoleAdmin, popCol.IDCollection, models.UpdateCollectionRequest{
+	updated, err := studioSvc.UpdateCollection(ctx, in.adminID, models.RoleAdmin, popCol.IDCollection, models.UpdateCollectionRequest{
 		Title: "Ruta Dialectal Variada Editada", IsPublic: true, IsOfficial: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateCollection populated failed: %v", err)
 	}
-	assertRegionNamesEqual(t, "UpdateCollection", updated.RegionNames, expectedColRegions)
+	assertRegionNamesEqual(t, "UpdateCollection", updated.RegionNames, in.expectedColRegions)
 
-	colDetail, err := studioSvc.GetCollectionDetail(ctx, &adminID, utils.ToPtr(models.RoleAdmin), popCol.IDCollection)
+	colDetail, err := studioSvc.GetCollectionDetail(ctx, &in.adminID, utils.ToPtr(models.RoleAdmin), popCol.IDCollection)
 	if err != nil {
 		t.Fatalf("GetCollectionDetail populated failed: %v", err)
 	}
-	assertRegionNamesEqual(t, "GetCollectionDetail", colDetail.RegionNames, expectedColRegions)
+	assertRegionNamesEqual(t, "GetCollectionDetail", colDetail.RegionNames, in.expectedColRegions)
 	if len(colDetail.Decks) != 2 {
 		t.Fatalf("expected 2 nested decks, got %d", len(colDetail.Decks))
 	}
-	assertRegionNamesEqual(t, "nested deck[0]", colDetail.Decks[0].RegionNames, expectedMulti)
+	assertRegionNamesEqual(t, "nested deck[0]", colDetail.Decks[0].RegionNames, in.expectedMulti)
 	assertRegionNamesEqual(t, "nested deck[1]", colDetail.Decks[1].RegionNames, []string{"Chile", "España"})
 	return popCol
 }

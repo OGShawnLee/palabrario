@@ -458,8 +458,16 @@ func TestActiveRoom_FullMatchFlow_And_BatchFlushS2S(t *testing.T) {
 	_ = waitForEventType(t, rHost, "COUNTDOWN", 2*time.Second)
 	_ = waitForEventType(t, rP2, "COUNTDOWN", 2*time.Second)
 
-	playVerifiedRound(t, wsHost, rHost, wsP2, rP2, 1, "Pajilla", "Vaso", true)
-	playVerifiedRound(t, wsHost, rHost, wsP2, rP2, 2, "Chaqueta", "Chaqueta", false)
+	playVerifiedRound(t, verifiedRoundInput{
+		wsHost: wsHost, rHost: rHost,
+		wsP2: wsP2, rP2: rP2,
+		round: 1, hostAnswer: "Pajilla", p2Answer: "Vaso", checkLeakAndResult: true,
+	})
+	playVerifiedRound(t, verifiedRoundInput{
+		wsHost: wsHost, rHost: rHost,
+		wsP2: wsP2, rP2: rP2,
+		round: 2, hostAnswer: "Chaqueta", p2Answer: "Chaqueta", checkLeakAndResult: false,
+	})
 
 	podiumHost := waitForEventType(t, rHost, "PODIUM", 2*time.Second)
 	_ = waitForEventType(t, rP2, "PODIUM", 2*time.Second)
@@ -586,32 +594,36 @@ func handleMockConsolidate(
 	})
 }
 
-func playVerifiedRound(
-	t *testing.T,
-	wsHost *websocket.Conn, rHost *wsReader,
-	wsP2 *websocket.Conn, rP2 *wsReader,
-	round int,
-	hostAnswer, p2Answer string,
-	checkLeakAndResult bool,
-) {
+type verifiedRoundInput struct {
+	wsHost             *websocket.Conn
+	rHost              *wsReader
+	wsP2               *websocket.Conn
+	rP2                *wsReader
+	round              int
+	hostAnswer         string
+	p2Answer           string
+	checkLeakAndResult bool
+}
+
+func playVerifiedRound(t *testing.T, in verifiedRoundInput) {
 	t.Helper()
-	qHost := waitForEventType(t, rHost, "QUESTION", 2*time.Second)
-	_ = waitForEventType(t, rP2, "QUESTION", 2*time.Second)
-	if checkLeakAndResult {
+	qHost := waitForEventType(t, in.rHost, "QUESTION", 2*time.Second)
+	_ = waitForEventType(t, in.rP2, "QUESTION", 2*time.Second)
+	if in.checkLeakAndResult {
 		qBytes, _ := json.Marshal(qHost.Payload)
 		if strings.Contains(string(qBytes), "correct_option") {
 			t.Fatalf("QUESTION event must not contain correct_option: %s", string(qBytes))
 		}
 	}
 
-	submitTestAnswer(t, wsHost, "host", round, hostAnswer)
-	submitTestAnswer(t, wsP2, "p2", round, p2Answer)
+	submitTestAnswer(t, in.wsHost, "host", in.round, in.hostAnswer)
+	submitTestAnswer(t, in.wsP2, "p2", in.round, in.p2Answer)
 
-	rrHost := waitForEventType(t, rHost, "ROUND_RESULT", 2*time.Second)
-	_ = waitForEventType(t, rP2, "ROUND_RESULT", 2*time.Second)
-	if checkLeakAndResult {
+	rrHost := waitForEventType(t, in.rHost, "ROUND_RESULT", 2*time.Second)
+	_ = waitForEventType(t, in.rP2, "ROUND_RESULT", 2*time.Second)
+	if in.checkLeakAndResult {
 		rrBytes, _ := json.Marshal(rrHost.Payload)
-		if !strings.Contains(string(rrBytes), hostAnswer) {
+		if !strings.Contains(string(rrBytes), in.hostAnswer) {
 			t.Fatalf("ROUND_RESULT must include correct option: %s", string(rrBytes))
 		}
 	}

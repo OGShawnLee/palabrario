@@ -538,30 +538,35 @@ func assertMatchXPTransaction(t *testing.T, ctx context.Context, queries *db.Que
 	t.Fatalf("No se encontró la transacción de +%d XP para %s", expectedXP, label)
 }
 
+func assertSingleReplayRound(t *testing.T, roundIdx int, r models.MatchRoundReplay, gaelID, silasID string) {
+	t.Helper()
+	if len(r.Answers) != 2 {
+		t.Fatalf("Ronda %d debe tener exactamente 2 respuestas de participantes, obtenidas: %d", roundIdx+1, len(r.Answers))
+	}
+	var foundGael, foundSilas bool
+	for _, ans := range r.Answers {
+		if ans.IDUser == gaelID {
+			foundGael = true
+			if (roundIdx < 4) != ans.IsCorrect {
+				t.Fatalf("Ronda %d: estado de acierto inesperado para Gael (%v)", roundIdx+1, ans.IsCorrect)
+			}
+		}
+		if ans.IDUser == silasID {
+			foundSilas = true
+		}
+	}
+	if !foundGael || !foundSilas {
+		t.Fatalf("Ronda %d: no se encontraron las respuestas de ambos jugadores", roundIdx+1)
+	}
+}
+
 func assertReplayRoundAnswers(t *testing.T, replay *models.MatchReplayDetail, matchID, gaelID, silasID string) {
 	t.Helper()
 	if replay.IDMatch != matchID || len(replay.Rounds) != 8 {
 		t.Fatalf("El replay no contiene las 8 rondas esperadas: %+v", replay)
 	}
 	for i, r := range replay.Rounds {
-		if len(r.Answers) != 2 {
-			t.Fatalf("Ronda %d debe tener exactamente 2 respuestas de participantes, obtenidas: %d", i+1, len(r.Answers))
-		}
-		var foundGael, foundSilas bool
-		for _, ans := range r.Answers {
-			if ans.IDUser == gaelID {
-				foundGael = true
-				if (i < 4) != ans.IsCorrect {
-					t.Fatalf("Ronda %d: estado de acierto inesperado para Gael (%v)", i+1, ans.IsCorrect)
-				}
-			}
-			if ans.IDUser == silasID {
-				foundSilas = true
-			}
-		}
-		if !foundGael || !foundSilas {
-			t.Fatalf("Ronda %d: no se encontraron las respuestas de ambos jugadores", i+1)
-		}
+		assertSingleReplayRound(t, i, r, gaelID, silasID)
 	}
 }
 

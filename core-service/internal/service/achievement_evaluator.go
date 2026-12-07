@@ -201,6 +201,64 @@ func recordAchievementProgress(
 	return &status, totalBonusXP, nil
 }
 
+type achievementMetricNeeds struct {
+	mastered     bool
+	chilango     bool
+	polyglot     bool
+	deckFinisher bool
+	ojoCritico   bool
+}
+
+func collectNeededAchievementMetrics(achievements []models.AchievementStatus) achievementMetricNeeds {
+	var needs achievementMetricNeeds
+	for _, a := range achievements {
+		if a.IsUnlocked {
+			continue
+		}
+		switch a.Code {
+		case "sense_mastered":
+			needs.mastered = true
+		case "chilango_master":
+			needs.chilango = true
+		case "polyglot_explorer":
+			needs.polyglot = true
+		case "deck_finisher":
+			needs.deckFinisher = true
+		case "ojo_critico":
+			needs.ojoCritico = true
+		}
+	}
+	return needs
+}
+
+func queryAchievementMetric(needed bool, fn func() (int32, error)) int {
+	if !needed {
+		return 0
+	}
+	c, err := fn()
+	if err != nil {
+		return 0
+	}
+	return int(c)
+}
+
+func fetchAchievementMetrics(
+	ctx context.Context,
+	q *db.Queries,
+	userUUID uuid.UUID,
+	needs achievementMetricNeeds,
+	currentStreak int,
+) map[string]int {
+	return map[string]int{
+		"daily_streak":      currentStreak,
+		"sense_mastered":    queryAchievementMetric(needs.mastered, func() (int32, error) { return q.CountUserMasteredSenses(ctx, userUUID) }),
+		"chilango_master":   queryAchievementMetric(needs.chilango, func() (int32, error) { return q.GetUserTopMasteredRegionCount(ctx, userUUID) }),
+		"polyglot_explorer": queryAchievementMetric(needs.polyglot, func() (int32, error) { return q.CountUserDistinctRegionsStudied(ctx, userUUID) }),
+		"deck_finisher":     queryAchievementMetric(needs.deckFinisher, func() (int32, error) { return q.CountUserCompletedStudyRounds(ctx, userUUID) }),
+		"ojo_critico":       queryAchievementMetric(needs.ojoCritico, func() (int32, error) { return q.CountUserArenaMatchesFinished(ctx, userUUID) }),
+	}
+}
+
 // hydrateLiveAchievementProgress populates live progress_current on locked cumulative badges
 // without marking them unlocked, so UIs can show progress toward Bronze (e.g. 2/3 days).
 func hydrateLiveAchievementProgress(
@@ -210,74 +268,15 @@ func hydrateLiveAchievementProgress(
 	achievements []models.AchievementStatus,
 	currentStreak int,
 ) {
-	needMastered := false
-	needChilango := false
-	needPolyglot := false
-	needDeckFinisher := false
-	needOjoCritico := false
-
-	for _, a := range achievements {
-		if a.IsUnlocked {
-			continue
-		}
-		switch a.Code {
-		case "sense_mastered":
-			needMastered = true
-		case "chilango_master":
-			needChilango = true
-		case "polyglot_explorer":
-			needPolyglot = true
-		case "deck_finisher":
-			needDeckFinisher = true
-		case "ojo_critico":
-			needOjoCritico = true
-		}
-	}
-
-	var masteredCount, topRegionCount, distinctRegions, completedRounds, finishedMatches int
-	if needMastered {
-		if c, err := q.CountUserMasteredSenses(ctx, userUUID); err == nil {
-			masteredCount = int(c)
-		}
-	}
-	if needChilango {
-		if c, err := q.GetUserTopMasteredRegionCount(ctx, userUUID); err == nil {
-			topRegionCount = int(c)
-		}
-	}
-	if needPolyglot {
-		if c, err := q.CountUserDistinctRegionsStudied(ctx, userUUID); err == nil {
-			distinctRegions = int(c)
-		}
-	}
-	if needDeckFinisher {
-		if c, err := q.CountUserCompletedStudyRounds(ctx, userUUID); err == nil {
-			completedRounds = int(c)
-		}
-	}
-	if needOjoCritico {
-		if c, err := q.CountUserArenaMatchesFinished(ctx, userUUID); err == nil {
-			finishedMatches = int(c)
-		}
-	}
+	needs := collectNeededAchievementMetrics(achievements)
+	metrics := fetchAchievementMetrics(ctx, q, userUUID, needs, currentStreak)
 
 	for i := range achievements {
 		if achievements[i].IsUnlocked {
 			continue
 		}
-		switch achievements[i].Code {
-		case "daily_streak":
-			achievements[i].ProgressCurrent = currentStreak
-		case "sense_mastered":
-			achievements[i].ProgressCurrent = masteredCount
-		case "chilango_master":
-			achievements[i].ProgressCurrent = topRegionCount
-		case "polyglot_explorer":
-			achievements[i].ProgressCurrent = distinctRegions
-		case "deck_finisher":
-			achievements[i].ProgressCurrent = completedRounds
-		case "ojo_critico":
-			achievements[i].ProgressCurrent = finishedMatches
+		if val, ok := metrics[achievements[i].Code]; ok {
+			achievements[i].ProgressCurrent = val
 		}
 	}
 }
