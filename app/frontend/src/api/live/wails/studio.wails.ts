@@ -15,7 +15,12 @@ import type {
 } from "@bindings/palabrario/pkg/models/index.js"
 
 function isNotFoundError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? "")
+  let msg = ""
+  if (err instanceof Error) {
+    msg = err.message
+  } else if (typeof err === "string") {
+    msg = err
+  }
   const lower = msg.toLowerCase()
   return (
     lower.includes("not found") ||

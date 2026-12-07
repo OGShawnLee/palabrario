@@ -119,6 +119,137 @@ export function getRemainingMissedCount(state: StudyRoundState): number {
   return Math.max(0, state.redemptionQueue.length - state.currentIndex - 1)
 }
 
+function handleLoadSuccess(
+  event: Extract<StudyRoundEvent, { type: "LOAD_SUCCESS" }>,
+): StudyRoundState {
+  const questions = event.payload.questions ?? []
+  if (questions.length === 0) {
+    return {
+      ...createInitialStudyRoundState(),
+      phase: "EMPTY",
+      roundId: event.payload.id_round,
+      deckId: event.payload.deck_id ?? null,
+      deckTitle: event.payload.deck_title ?? null,
+      mode: event.payload.mode,
+      totalDue: event.payload.total_due,
+      questions: [],
+    }
+  }
+  return {
+    ...createInitialStudyRoundState(),
+    phase: "QUESTION",
+    roundId: event.payload.id_round,
+    deckId: event.payload.deck_id ?? null,
+    deckTitle: event.payload.deck_title ?? null,
+    mode: event.payload.mode,
+    totalDue: event.payload.total_due,
+    questions,
+    currentIndex: 0,
+    inRedemptionPass: false,
+    questionStartedAtMs: event.nowMs ?? 0,
+  }
+}
+
+function handleSubmitSuccess(
+  state: StudyRoundState,
+  event: Extract<StudyRoundEvent, { type: "SUBMIT_SUCCESS" }>,
+): StudyRoundState {
+  if (state.phase !== "SUBMITTING") {
+    return state
+  }
+  const current = getCurrentQuestion(state)
+  const isCorrect = event.result.is_correct
+
+  let redemptionQueue = state.redemptionQueue
+  let answeredCount = state.answeredCount
+  let firstTryCorrectCount = state.firstTryCorrectCount
+  let redeemedCount = state.redeemedCount
+
+  if (!state.inRedemptionPass) {
+    answeredCount += 1
+    if (isCorrect) {
+      firstTryCorrectCount += 1
+    } else if (current) {
+      redemptionQueue = [...state.redemptionQueue, current]
+    }
+  } else if (isCorrect) {
+    redeemedCount += 1
+  }
+
+  return {
+    ...state,
+    phase: "REVIEW_REVEAL",
+    lastAnswerResult: event.result,
+    redemptionQueue,
+    currentChain: event.result.current_chain,
+    bestChain: event.result.best_chain,
+    answeredCount,
+    firstTryCorrectCount,
+    redeemedCount,
+    errorMessage: null,
+  }
+}
+
+function handleNextQuestion(
+  state: StudyRoundState,
+  event: Extract<StudyRoundEvent, { type: "NEXT_QUESTION" }>,
+): StudyRoundState {
+  if (state.phase !== "REVIEW_REVEAL") {
+    return state
+  }
+  const resetPerQuestion = {
+    hintRevealed: false,
+    usedHintForCurrent: false,
+    eliminatedOptions: [] as string[],
+    preferChoicesOverTyped: false,
+    selectedOption: null,
+    typedAnswer: "",
+    lastAnswerResult: null,
+    errorMessage: null,
+    questionStartedAtMs: event.nowMs ?? 0,
+  }
+
+  if (!state.inRedemptionPass) {
+    if (state.currentIndex + 1 < state.questions.length) {
+      return {
+        ...state,
+        ...resetPerQuestion,
+        phase: "QUESTION",
+        currentIndex: state.currentIndex + 1,
+      }
+    }
+    if (state.redemptionQueue.length > 0) {
+      return {
+        ...state,
+        ...resetPerQuestion,
+        phase: "QUESTION",
+        inRedemptionPass: true,
+        currentIndex: 0,
+      }
+    }
+    return {
+      ...state,
+      ...resetPerQuestion,
+      phase: "COMPLETING",
+    }
+  }
+
+  if (state.currentIndex + 1 < state.redemptionQueue.length) {
+    return {
+      ...state,
+      ...resetPerQuestion,
+      phase: "QUESTION",
+      currentIndex: state.currentIndex + 1,
+    }
+  }
+
+  return {
+    ...state,
+    ...resetPerQuestion,
+    phase: "COMPLETING",
+  }
+}
+
 export function studyRoundReducer(
   state: StudyRoundState,
   event: StudyRoundEvent,
@@ -132,36 +263,11 @@ export function studyRoundReducer(
         mode: event.mode ?? "AUTO",
       }
 
-    case "LOAD_SUCCESS": {
-      const questions = event.payload.questions ?? []
-      if (questions.length === 0) {
-        return {
-          ...createInitialStudyRoundState(),
-          phase: "EMPTY",
-          roundId: event.payload.id_round,
-          deckId: event.payload.deck_id ?? null,
-          deckTitle: event.payload.deck_title ?? null,
-          mode: event.payload.mode,
-          totalDue: event.payload.total_due,
-          questions: [],
-        }
-      }
-      return {
-        ...createInitialStudyRoundState(),
-        phase: "QUESTION",
-        roundId: event.payload.id_round,
-        deckId: event.payload.deck_id ?? null,
-        deckTitle: event.payload.deck_title ?? null,
-        mode: event.payload.mode,
-        totalDue: event.payload.total_due,
-        questions,
-        currentIndex: 0,
-        inRedemptionPass: false,
-        questionStartedAtMs: event.nowMs ?? 0,
-      }
-    }
+    case "LOAD_SUCCESS":
+      return handleLoadSuccess(event)
 
     case "LOAD_ERROR":
+    case "COMPLETE_ERROR":
       return {
         ...state,
         phase: "ERROR",
@@ -209,42 +315,8 @@ export function studyRoundReducer(
       }
     }
 
-    case "SUBMIT_SUCCESS": {
-      if (state.phase !== "SUBMITTING") {
-        return state
-      }
-      const current = getCurrentQuestion(state)
-      const isCorrect = event.result.is_correct
-
-      let redemptionQueue = state.redemptionQueue
-      let answeredCount = state.answeredCount
-      let firstTryCorrectCount = state.firstTryCorrectCount
-      let redeemedCount = state.redeemedCount
-
-      if (!state.inRedemptionPass) {
-        answeredCount += 1
-        if (isCorrect) {
-          firstTryCorrectCount += 1
-        } else if (current) {
-          redemptionQueue = [...state.redemptionQueue, current]
-        }
-      } else if (isCorrect) {
-        redeemedCount += 1
-      }
-
-      return {
-        ...state,
-        phase: "REVIEW_REVEAL",
-        lastAnswerResult: event.result,
-        redemptionQueue,
-        currentChain: event.result.current_chain,
-        bestChain: event.result.best_chain,
-        answeredCount,
-        firstTryCorrectCount,
-        redeemedCount,
-        errorMessage: null,
-      }
-    }
+    case "SUBMIT_SUCCESS":
+      return handleSubmitSuccess(state, event)
 
     case "SUBMIT_ERROR":
       if (state.phase !== "SUBMITTING") {
@@ -257,62 +329,8 @@ export function studyRoundReducer(
         errorMessage: event.message,
       }
 
-    case "NEXT_QUESTION": {
-      if (state.phase !== "REVIEW_REVEAL") {
-        return state
-      }
-      const resetPerQuestion = {
-        hintRevealed: false,
-        usedHintForCurrent: false,
-        eliminatedOptions: [] as string[],
-        preferChoicesOverTyped: false,
-        selectedOption: null,
-        typedAnswer: "",
-        lastAnswerResult: null,
-        errorMessage: null,
-        questionStartedAtMs: event.nowMs ?? 0,
-      }
-
-      if (!state.inRedemptionPass) {
-        if (state.currentIndex + 1 < state.questions.length) {
-          return {
-            ...state,
-            ...resetPerQuestion,
-            phase: "QUESTION",
-            currentIndex: state.currentIndex + 1,
-          }
-        }
-        if (state.redemptionQueue.length > 0) {
-          return {
-            ...state,
-            ...resetPerQuestion,
-            phase: "QUESTION",
-            inRedemptionPass: true,
-            currentIndex: 0,
-          }
-        }
-        return {
-          ...state,
-          ...resetPerQuestion,
-          phase: "COMPLETING",
-        }
-      }
-
-      if (state.currentIndex + 1 < state.redemptionQueue.length) {
-        return {
-          ...state,
-          ...resetPerQuestion,
-          phase: "QUESTION",
-          currentIndex: state.currentIndex + 1,
-        }
-      }
-
-      return {
-        ...state,
-        ...resetPerQuestion,
-        phase: "COMPLETING",
-      }
-    }
+    case "NEXT_QUESTION":
+      return handleNextQuestion(state, event)
 
     case "COMPLETE_START":
       return {
@@ -327,13 +345,6 @@ export function studyRoundReducer(
         phase: "ROUND_DOSSIER",
         summary: event.summary,
         errorMessage: null,
-      }
-
-    case "COMPLETE_ERROR":
-      return {
-        ...state,
-        phase: "ERROR",
-        errorMessage: event.message,
       }
   }
 }

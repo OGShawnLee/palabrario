@@ -8,7 +8,7 @@ function bytesToBase64(bytes: number[]): string {
   let binary = ""
   for (let i = 0; i < uint8.length; i += chunkSize) {
     const slice = uint8.subarray(i, i + chunkSize)
-    binary += String.fromCharCode(...slice)
+    binary += String.fromCodePoint(...slice)
   }
   return btoa(binary)
 }

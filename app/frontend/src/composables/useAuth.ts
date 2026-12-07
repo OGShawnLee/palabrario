@@ -34,9 +34,7 @@ function init(): Promise<void> {
   if (isInitialized.value) {
     return Promise.resolve()
   }
-  if (!initPromise) {
-    initPromise = loadSession()
-  }
+  initPromise ??= loadSession()
   return initPromise
 }
 

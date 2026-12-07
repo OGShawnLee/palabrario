@@ -7,7 +7,11 @@ const DEFAULT_EXPIRED_MESSAGE = "Your session has expired. Please sign in again.
 
 function normalizeBaseUrl(raw: unknown): string {
   if (typeof raw !== "string") return ""
-  return raw.trim().replace(/\/+$/, "")
+  let clean = raw.trim()
+  while (clean.endsWith("/")) {
+    clean = clean.slice(0, -1)
+  }
+  return clean
 }
 
 function normalizePath(path: string): string {
@@ -234,33 +238,67 @@ export interface RequestJSONOptions extends RequestInit {
   retryOnUnauthorized?: boolean
 }
 
+function buildRequestHeaders(
+  customHeaders: HeadersInit | undefined,
+  body: BodyInit | null | undefined,
+  sentToken: string,
+): Headers {
+  const headers = new Headers(customHeaders)
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json")
+  }
+  if (body !== undefined && !(body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+  if (sentToken.length > 0) {
+    headers.set("Authorization", `Bearer ${sentToken}`)
+  }
+  return headers
+}
+
+async function handleFailedResponse<T>(
+  response: Response,
+  path: string,
+  options: RequestJSONOptions,
+  sentToken: string,
+): Promise<T> {
+  const apiErr = await parseAPIError(response)
+  const isRefreshEndpoint = normalizePath(path) === "/api/v1/auth/refresh"
+  const retryOnUnauthorized = options.retryOnUnauthorized ?? true
+  const tokenWasSent = sentToken.length > 0
+
+  if (response.status === 401) {
+    if (retryOnUnauthorized && tokenWasSent && !isRefreshEndpoint && (await getRefreshToken())) {
+      await refreshSessionSingleFlight(sentToken)
+      return requestJSON<T>(path, {
+        ...options,
+        retryOnUnauthorized: false,
+      })
+    }
+    if (tokenWasSent) {
+      await clearSessionTokens()
+      notifySessionExpired(apiErr.message)
+    }
+  } else if (response.status === 403 && apiErr.code === "ACCOUNT_SUSPENDED") {
+    await clearSessionTokens()
+    notifySessionExpired(apiErr.message)
+  }
+
+  throw apiErr
+}
+
 export async function requestJSON<T>(path: string, options: RequestJSONOptions = {}): Promise<T> {
   const {
     baseUrl = "core",
     skipAuth = false,
-    retryOnUnauthorized = true,
+    retryOnUnauthorized: _retryOnUnauthorized,
     headers: customHeaders,
     ...fetchInit
   } = options
 
   const url = baseUrl === "image" ? buildImageUrl(path) : buildCoreUrl(path)
-  const headers = new Headers(customHeaders)
-  if (!headers.has("Accept")) {
-    headers.set("Accept", "application/json")
-  }
-  if (
-    fetchInit.body !== undefined &&
-    !(fetchInit.body instanceof FormData) &&
-    !headers.has("Content-Type")
-  ) {
-    headers.set("Content-Type", "application/json")
-  }
-
   const sentToken = !skipAuth ? accessToken : ""
-  const tokenWasSent = sentToken.length > 0
-  if (tokenWasSent) {
-    headers.set("Authorization", `Bearer ${sentToken}`)
-  }
+  const headers = buildRequestHeaders(customHeaders, fetchInit.body, sentToken)
 
   let response: Response
   try {
@@ -277,27 +315,7 @@ export async function requestJSON<T>(path: string, options: RequestJSONOptions =
   }
 
   if (!response.ok) {
-    const apiErr = await parseAPIError(response)
-    const isRefreshEndpoint = normalizePath(path) === "/api/v1/auth/refresh"
-
-    if (response.status === 401) {
-      if (retryOnUnauthorized && tokenWasSent && !isRefreshEndpoint && (await getRefreshToken())) {
-        await refreshSessionSingleFlight(sentToken)
-        return requestJSON<T>(path, {
-          ...options,
-          retryOnUnauthorized: false,
-        })
-      }
-      if (tokenWasSent) {
-        await clearSessionTokens()
-        notifySessionExpired(apiErr.message)
-      }
-    } else if (response.status === 403 && apiErr.code === "ACCOUNT_SUSPENDED") {
-      await clearSessionTokens()
-      notifySessionExpired(apiErr.message)
-    }
-
-    throw apiErr
+    return handleFailedResponse<T>(response, path, options, sentToken)
   }
 
   if (response.status === 204) {

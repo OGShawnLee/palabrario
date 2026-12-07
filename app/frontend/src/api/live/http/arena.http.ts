@@ -247,14 +247,14 @@ export class HTTPArenaAdapter implements IArenaAPI {
   }
 
   async startMatch(): Promise<void> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (this.ws?.readyState !== WebSocket.OPEN) {
       throw new Error("No active connection to the arena room.")
     }
     this.ws.send(JSON.stringify({ type: "START_MATCH" }))
   }
 
   async submitAnswer(roundNumber: number, selectedOption: string): Promise<void> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (this.ws?.readyState !== WebSocket.OPEN) {
       throw new Error("No active connection to the arena room.")
     }
     this.ws.send(

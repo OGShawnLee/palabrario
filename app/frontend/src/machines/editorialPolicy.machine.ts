@@ -3,7 +3,7 @@ import { AccountRole } from "@bindings/palabrario/pkg/models/index.js"
 export type EditorialProposalState = "DRAFT" | "PROPOSED" | "APPROVED" | "HIDDEN"
 
 export interface EditorialPolicyInput {
-  state: EditorialProposalState | string
+  state: EditorialProposalState | (string & {})
   authorId: string | number
   viewerId: string | number | null | undefined
   viewerRole: AccountRole | string | null | undefined

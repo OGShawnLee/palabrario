@@ -73,22 +73,78 @@ export function createInitialArenaRoomState(): ArenaRoomMachineState {
   }
 }
 
+function handleConnectRequest(
+  event: Extract<ArenaRoomEvent, { type: "CONNECT_REQUEST" }>,
+): ArenaRoomMachineState {
+  if (!event.codeValid) {
+    return {
+      ...createInitialArenaRoomState(),
+      stage: "ERROR",
+      connection: "DISCONNECTED",
+      errorMessage: event.errorMessage || "Invalid room code.",
+    }
+  }
+  return createInitialArenaRoomState()
+}
+
+function handleWsClosed(state: ArenaRoomMachineState): ArenaRoomMachineState {
+  if (
+    state.hasPodiumArrived ||
+    state.hasLeftDeliberately ||
+    state.stage === "PODIUM" ||
+    state.stage === "ERROR"
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    connection: "DISCONNECTED",
+  }
+}
+
+function handleReconnectRequest(state: ArenaRoomMachineState): ArenaRoomMachineState {
+  if (
+    state.connection === "RECONNECTING" ||
+    state.stage === "PODIUM" ||
+    state.stage === "ERROR" ||
+    state.hasLeftDeliberately
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    connection: "RECONNECTING",
+    actionError: "",
+  }
+}
+
+function handleAnswerSubmitRequest(
+  state: ArenaRoomMachineState,
+  option: string,
+): ArenaRoomMachineState {
+  if (
+    state.stage !== "QUESTION" ||
+    state.currentQuestion === null ||
+    state.selectedOption !== null ||
+    state.isSubmittingAnswer
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    selectedOption: option,
+    isSubmittingAnswer: true,
+    actionError: "",
+  }
+}
+
 export function transitionArenaRoom(
   state: ArenaRoomMachineState,
   event: ArenaRoomEvent,
 ): ArenaRoomMachineState {
   switch (event.type) {
-    case "CONNECT_REQUEST": {
-      if (!event.codeValid) {
-        return {
-          ...createInitialArenaRoomState(),
-          stage: "ERROR",
-          connection: "DISCONNECTED",
-          errorMessage: event.errorMessage || "Invalid room code.",
-        }
-      }
-      return createInitialArenaRoomState()
-    }
+    case "CONNECT_REQUEST":
+      return handleConnectRequest(event)
 
     case "CONNECT_FAILED":
       return {
@@ -180,33 +236,10 @@ export function transitionArenaRoom(
       }
 
     case "WS_CLOSED":
-      if (
-        state.hasPodiumArrived ||
-        state.hasLeftDeliberately ||
-        state.stage === "PODIUM" ||
-        state.stage === "ERROR"
-      ) {
-        return state
-      }
-      return {
-        ...state,
-        connection: "DISCONNECTED",
-      }
+      return handleWsClosed(state)
 
     case "RECONNECT_REQUEST":
-      if (
-        state.connection === "RECONNECTING" ||
-        state.stage === "PODIUM" ||
-        state.stage === "ERROR" ||
-        state.hasLeftDeliberately
-      ) {
-        return state
-      }
-      return {
-        ...state,
-        connection: "RECONNECTING",
-        actionError: "",
-      }
+      return handleReconnectRequest(state)
 
     case "RECONNECT_SUCCESS":
       return {
@@ -240,20 +273,7 @@ export function transitionArenaRoom(
       }
 
     case "ANSWER_SUBMIT_REQUEST":
-      if (
-        state.stage !== "QUESTION" ||
-        state.currentQuestion === null ||
-        state.selectedOption !== null ||
-        state.isSubmittingAnswer
-      ) {
-        return state
-      }
-      return {
-        ...state,
-        selectedOption: event.option,
-        isSubmittingAnswer: true,
-        actionError: "",
-      }
+      return handleAnswerSubmitRequest(state, event.option)
 
     case "ANSWER_SUBMIT_SETTLED":
       if (event.error) {

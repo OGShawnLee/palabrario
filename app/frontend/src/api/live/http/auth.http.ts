@@ -85,6 +85,19 @@ export class HTTPAuthAdapter implements IAuthAPI {
     }
   }
 
+  private async fetchMeProfile(): Promise<UserProfile | null> {
+    try {
+      return await requestJSON<UserProfile>("/api/v1/auth/me", {
+        method: "GET",
+      })
+    } catch (err) {
+      if (err instanceof HTTPAPIError && (err.status === 401 || err.status === 403)) {
+        return null
+      }
+      throw err
+    }
+  }
+
   async getMe(): Promise<UserProfile | null> {
     const access = getAccessToken()
     const refresh = await getRefreshToken()
@@ -106,16 +119,7 @@ export class HTTPAuthAdapter implements IAuthAPI {
       }
     }
 
-    try {
-      return await requestJSON<UserProfile>("/api/v1/auth/me", {
-        method: "GET",
-      })
-    } catch (err) {
-      if (err instanceof HTTPAPIError && (err.status === 401 || err.status === 403)) {
-        return null
-      }
-      throw err
-    }
+    return this.fetchMeProfile()
   }
 
   async getPublicProfileByUsername(username: string): Promise<PublicUserProfile | null> {

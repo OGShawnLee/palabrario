@@ -144,8 +144,12 @@ const allFixtureAccounts: MockAccountRecord[] = [...mockAccountRecords, mockAdmi
 
 const VALID_DIALECTS = new Set(["MX", "ES", "AR", "CO", "CL", "CU", "CAM", "PAN"])
 const USERNAME_REGEX = /^[a-z0-9][a-z0-9_-]{2,49}$/
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
 const utf8Encoder = new TextEncoder()
+
+function cryptoRandomFraction(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000
+}
 
 const SYSTEM_OWNER_USERNAMES: Record<string, string> = {
   "00000000-0000-4000-8000-000000000099": "palabrario",
@@ -155,7 +159,7 @@ const SYSTEM_OWNER_USERNAMES: Record<string, string> = {
 }
 
 function delay(): Promise<void> {
-  const ms = 50 + Math.floor(Math.random() * 71) // 50-120ms
+  const ms = 50 + Math.floor(cryptoRandomFraction() * 71) // 50-120ms
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
@@ -208,6 +212,38 @@ function cloneAccountRecords(records: MockAccountRecord[]): MockAccountRecord[] 
   }))
 }
 
+function hydrateAccountRecord(item: unknown): MockAccountRecord | null {
+  if (!item || typeof item !== "object") return null
+  if ("user" in item) {
+    const record = item as { user: unknown; password?: unknown; is_active?: unknown }
+    return {
+      user: UserProfile.createFrom(record.user),
+      password: typeof record.password === "string" ? record.password : MOCK_DEMO_PASSWORD,
+      is_active: typeof record.is_active === "boolean" ? record.is_active : true,
+    }
+  }
+  return {
+    user: UserProfile.createFrom(item),
+    password: MOCK_DEMO_PASSWORD,
+    is_active: true,
+  }
+}
+
+function appendMissingFixtures(hydrated: MockAccountRecord[]): void {
+  for (const fixture of allFixtureAccounts) {
+    const exists = hydrated.some(
+      (candidate) => candidate.user.email.toLowerCase() === fixture.user.email.toLowerCase(),
+    )
+    if (!exists) {
+      hydrated.push({
+        user: clone(fixture.user),
+        password: fixture.password,
+        is_active: fixture.is_active,
+      })
+    }
+  }
+}
+
 function readAccountsStorage(): MockAccountRecord[] {
   try {
     const raw = localStorage.getItem(MOCK_USERS_KEY)
@@ -217,35 +253,12 @@ function readAccountsStorage(): MockAccountRecord[] {
 
     const hydrated: MockAccountRecord[] = []
     for (const item of parsed) {
-      if (item && typeof item === "object" && "user" in item) {
-        const record = item as { user: unknown; password?: unknown; is_active?: unknown }
-        hydrated.push({
-          user: UserProfile.createFrom(record.user),
-          password: typeof record.password === "string" ? record.password : MOCK_DEMO_PASSWORD,
-          is_active: typeof record.is_active === "boolean" ? record.is_active : true,
-        })
-      } else if (item && typeof item === "object") {
-        hydrated.push({
-          user: UserProfile.createFrom(item),
-          password: MOCK_DEMO_PASSWORD,
-          is_active: true,
-        })
-      }
+      const record = hydrateAccountRecord(item)
+      if (record) hydrated.push(record)
     }
 
     // Ensure built-in fixture accounts (including admin and suspended fixtures) remain available.
-    for (const fixture of allFixtureAccounts) {
-      const exists = hydrated.some(
-        (candidate) => candidate.user.email.toLowerCase() === fixture.user.email.toLowerCase(),
-      )
-      if (!exists) {
-        hydrated.push({
-          user: clone(fixture.user),
-          password: fixture.password,
-          is_active: fixture.is_active,
-        })
-      }
-    }
+    appendMissingFixtures(hydrated)
     return hydrated
   } catch {
     return cloneAccountRecords(allFixtureAccounts)
@@ -691,24 +704,24 @@ function computeDeckRegionNames(items: DeckItem[]): string[] {
   return topRegionsFromCounts(counts)
 }
 
+function accumulateDeckRegions(deck: Deck, counts: Map<string, number>): void {
+  const rawRegions =
+    deck.items && deck.items.length > 0
+      ? deck.items.map((item) => item.sense?.region_name)
+      : deck.region_names
+
+  for (const raw of rawRegions) {
+    const region = raw?.trim()
+    if (region) {
+      counts.set(region, (counts.get(region) ?? 0) + 1)
+    }
+  }
+}
+
 function computeCollectionRegionNames(decks: Deck[]): string[] {
   const counts = new Map<string, number>()
   for (const deck of decks) {
-    if (deck.items && deck.items.length > 0) {
-      for (const item of deck.items) {
-        const region = item.sense?.region_name?.trim()
-        if (region) {
-          counts.set(region, (counts.get(region) ?? 0) + 1)
-        }
-      }
-    } else {
-      for (const region of deck.region_names) {
-        const trimmed = region.trim()
-        if (trimmed) {
-          counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1)
-        }
-      }
-    }
+    accumulateDeckRegions(deck, counts)
   }
   return topRegionsFromCounts(counts)
 }
@@ -720,6 +733,66 @@ function resolveOwnerUserName(idUser: string): string {
   return SYSTEM_OWNER_USERNAMES[idUser] ?? "palabrario"
 }
 
+const SM2_QUALITY_MAP: Record<number, number> = {
+  1: 1,
+  2: 3,
+  3: 4,
+  4: 5,
+}
+
+function resolvePassingStage(
+  consecutiveCorrect: number,
+  currentIntervalDays: number,
+): { progressStage: MasteryStage; masteryPercentage: number } {
+  if (consecutiveCorrect >= 5 && currentIntervalDays >= 21) {
+    return { progressStage: MasteryStage.StageMastered, masteryPercentage: 100.0 }
+  }
+  if (consecutiveCorrect >= 3 && currentIntervalDays >= 6) {
+    return { progressStage: MasteryStage.StageReviewing, masteryPercentage: 75.0 }
+  }
+  return { progressStage: MasteryStage.StageLearning, masteryPercentage: 40.0 }
+}
+
+function calculatePassingSM2(
+  prevConsecutive: number,
+  prevInterval: number,
+  prevEf: number,
+  q: number,
+  qualityRating: number,
+): {
+  ef: number
+  consecutiveCorrect: number
+  currentIntervalDays: number
+  progressStage: MasteryStage
+  masteryPercentage: number
+  xpAwarded: number
+} {
+  const consecutiveCorrect = prevConsecutive + 1
+  let currentIntervalDays = Math.ceil(prevInterval * prevEf)
+  if (consecutiveCorrect === 1) {
+    currentIntervalDays = 1
+  } else if (consecutiveCorrect === 2) {
+    currentIntervalDays = 6
+  }
+
+  const diff = 5 - q
+  const efAdjustment = 0.1 - diff * (0.08 + diff * 0.02)
+  const ef = Math.max(1.3, prevEf + efAdjustment)
+  const { progressStage, masteryPercentage } = resolvePassingStage(
+    consecutiveCorrect,
+    currentIntervalDays,
+  )
+  const xpAwarded = qualityRating === 4 ? 20 : 15
+  return {
+    ef,
+    consecutiveCorrect,
+    currentIntervalDays,
+    progressStage,
+    masteryPercentage,
+    xpAwarded,
+  }
+}
+
 function calculateSM2(
   prev: UserMastery | null,
   qualityRating: number,
@@ -727,68 +800,26 @@ function calculateSM2(
   userId: string,
   senseId: number,
 ): { mastery: UserMastery; xpAwarded: number } {
-  let q = 1
-  switch (qualityRating) {
-    case 1:
-      q = 1
-      break
-    case 2:
-      q = 3
-      break
-    case 3:
-      q = 4
-      break
-    case 4:
-      q = 5
-      break
-    default:
-      q = 1
-  }
-
-  let ef = prev ? prev.easiness_factor : 2.5
-  let consecutiveCorrect = prev ? prev.consecutive_correct : 0
+  const q = SM2_QUALITY_MAP[qualityRating] ?? 1
+  const baseEf = prev ? prev.easiness_factor : 2.5
+  const baseConsecutive = prev ? prev.consecutive_correct : 0
   const timesReviewed = (prev ? prev.times_reviewed : 0) + 1
   const prevInterval = prev ? prev.current_interval_days : 1
 
-  let currentIntervalDays = 1
-  let progressStage = MasteryStage.StageLearning
-  let masteryPercentage = 20.0
-  let xpAwarded = 5
+  const outcome =
+    qualityRating === 1
+      ? {
+          ef: Math.max(1.3, baseEf - 0.2),
+          consecutiveCorrect: 0,
+          currentIntervalDays: 1,
+          progressStage: MasteryStage.StageLearning,
+          masteryPercentage: 20.0,
+          xpAwarded: 5,
+        }
+      : calculatePassingSM2(baseConsecutive, prevInterval, baseEf, q, qualityRating)
 
-  if (qualityRating === 1) {
-    consecutiveCorrect = 0
-    currentIntervalDays = 1
-    ef = Math.max(1.3, ef - 0.2)
-    progressStage = MasteryStage.StageLearning
-    masteryPercentage = 20.0
-    xpAwarded = 5
-  } else {
-    consecutiveCorrect += 1
-    if (consecutiveCorrect === 1) {
-      currentIntervalDays = 1
-    } else if (consecutiveCorrect === 2) {
-      currentIntervalDays = 6
-    } else {
-      currentIntervalDays = Math.ceil(prevInterval * ef)
-    }
-
-    const diff = 5 - q
-    const efAdjustment = 0.1 - diff * (0.08 + diff * 0.02)
-    ef = Math.max(1.3, ef + efAdjustment)
-
-    if (consecutiveCorrect >= 5 && currentIntervalDays >= 21) {
-      progressStage = MasteryStage.StageMastered
-      masteryPercentage = 100.0
-    } else if (consecutiveCorrect >= 3 && currentIntervalDays >= 6) {
-      progressStage = MasteryStage.StageReviewing
-      masteryPercentage = 75.0
-    } else {
-      progressStage = MasteryStage.StageLearning
-      masteryPercentage = 40.0
-    }
-
-    xpAwarded = qualityRating === 4 ? 20 : 15
-  }
+  const { ef, consecutiveCorrect, currentIntervalDays, progressStage, masteryPercentage, xpAwarded } =
+    outcome
 
   const nextReviewAt = new Date(now.getTime() + currentIntervalDays * 86_400_000).toISOString()
   const lastReviewedAt = now.toISOString()
@@ -929,6 +960,35 @@ function findClosestMilestone(achievements: AchievementStatus[]): AchievementSta
   return best
 }
 
+function resolveEffectiveProgress(
+  existing: UnlockedAchievementRecord | null,
+  newProgress: number,
+  incrementTimesEarnedBy: number,
+): number {
+  const prevProgress = existing ? existing.progress_current : 0
+  if (incrementTimesEarnedBy > 0) {
+    return prevProgress + incrementTimesEarnedBy
+  }
+  if (existing && newProgress < prevProgress) {
+    return prevProgress
+  }
+  return newProgress
+}
+
+function resolveBadgeMilestones(badgeDef: AchievementStatus): AchievementMilestone[] {
+  if (badgeDef.milestones && badgeDef.milestones.length > 0) {
+    return badgeDef.milestones
+  }
+  return [
+    new AchievementMilestone({
+      target: 1,
+      tier: badgeDef.tier,
+      xp_bonus: badgeDef.xp_reward,
+      is_reached: false,
+    }),
+  ]
+}
+
 function recordMockAchievementProgress(
   userId: string,
   slug: string,
@@ -945,24 +1005,8 @@ function recordMockAchievementProgress(
   const existing = existingIdx !== -1 ? userRecords[existingIdx] : null
 
   const prevProgress = existing ? existing.progress_current : 0
-  let effectiveProgress = newProgress
-  if (incrementTimesEarnedBy > 0) {
-    effectiveProgress = prevProgress + incrementTimesEarnedBy
-  } else if (existing && effectiveProgress < prevProgress) {
-    effectiveProgress = prevProgress
-  }
-
-  const milestones =
-    badgeDef.milestones && badgeDef.milestones.length > 0
-      ? badgeDef.milestones
-      : [
-          new AchievementMilestone({
-            target: 1,
-            tier: badgeDef.tier,
-            xp_bonus: badgeDef.xp_reward,
-            is_reached: false,
-          }),
-        ]
+  const effectiveProgress = resolveEffectiveProgress(existing, newProgress, incrementTimesEarnedBy)
+  const milestones = resolveBadgeMilestones(badgeDef)
 
   const { crossed, currentTier, totalBonusXP } = evaluateMilestoneProgress(
     milestones,
@@ -972,22 +1016,18 @@ function recordMockAchievementProgress(
   )
 
   const firstTarget = [...milestones].sort((a, b) => a.target - b.target)[0]?.target ?? 1
-  const shouldPersist = existing !== null || effectiveProgress >= firstTarget
-  if (!shouldPersist) {
-    return { badge: null, bonusXP: 0 }
-  }
-
-  if (!existing && crossed.length === 0) {
+  if (existing === null && (effectiveProgress < firstTarget || crossed.length === 0)) {
     return { badge: null, bonusXP: 0 }
   }
 
   const timesDelta =
-    incrementTimesEarnedBy > 0 ? incrementTimesEarnedBy : crossed.length > 0 ? crossed.length : 0
-  const nextTimesEarned = existing
-    ? badgeDef.is_repeatable
+    incrementTimesEarnedBy > 0 ? incrementTimesEarnedBy : Math.max(0, crossed.length)
+  let nextTimesEarned = Math.max(1, timesDelta)
+  if (existing) {
+    nextTimesEarned = badgeDef.is_repeatable
       ? existing.times_earned + timesDelta
       : Math.max(1, existing.times_earned)
-    : Math.max(1, timesDelta)
+  }
 
   const updatedRecord: UnlockedAchievementRecord = {
     code: slug,
@@ -1063,7 +1103,7 @@ const SPANISH_ACCENT_MAP: Record<string, string> = {
 function normalizeSpanishAnswer(raw: string): string {
   const trimmed = raw.trim().toLowerCase()
   if (!trimmed) return ""
-  const collapsed = trimmed.split(/\s+/).join(" ")
+  const collapsed = trimmed.replaceAll(/\s+/g, " ")
   let out = ""
   for (const ch of collapsed) {
     out += SPANISH_ACCENT_MAP[ch] ?? ch
@@ -1074,10 +1114,27 @@ function normalizeSpanishAnswer(raw: string): string {
 function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items]
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(cryptoRandomFraction() * (i + 1))
     ;[arr[i], arr[j]] = [arr[j], arr[i]]
   }
   return arr
+}
+
+function collectUniqueOptions(
+  sources: string[],
+  target: string[],
+  seen: Set<string>,
+  keyFn: (s: string) => string,
+): void {
+  for (const item of sources) {
+    if (target.length >= 3) break
+    const trimmed = item.trim()
+    if (!trimmed) continue
+    const k = keyFn(trimmed)
+    if (seen.has(k)) continue
+    seen.add(k)
+    target.push(trimmed)
+  }
 }
 
 function buildUniqueStringOptions(
@@ -1092,26 +1149,9 @@ function buildUniqueStringOptions(
   const seen = new Set<string>([keyFn(correct)])
   const distractors: string[] = []
 
-  for (const p of priority) {
-    const trimmed = p.trim()
-    if (!trimmed) continue
-    const k = keyFn(trimmed)
-    if (seen.has(k)) continue
-    seen.add(k)
-    distractors.push(trimmed)
-    if (distractors.length === 3) break
-  }
-
+  collectUniqueOptions(priority, distractors, seen, keyFn)
   if (distractors.length < 3) {
-    for (const c of candidates) {
-      const trimmed = c.trim()
-      if (!trimmed) continue
-      const k = keyFn(trimmed)
-      if (seen.has(k)) continue
-      seen.add(k)
-      distractors.push(trimmed)
-      if (distractors.length === 3) break
-    }
+    collectUniqueOptions(candidates, distractors, seen, keyFn)
   }
 
   return shuffleArray([correct, ...distractors])
@@ -1167,6 +1207,46 @@ interface MockDistractorCandidate {
   image_url: string
 }
 
+function buildNewStageQuestion(
+  card: StudyCardItem,
+  sameLemmaTraps: MockDistractorCandidate[],
+  visualPool: string[],
+  poolDefs: string[],
+  explanation: string,
+): MockBuiltQuestion {
+  const imgUrl = card.image_url?.trim() ?? ""
+  if (imgUrl && visualPool.length >= 4) {
+    return {
+      id_sense: card.id_sense,
+      modality: "WORD_TO_IMAGE",
+      prompt: `Which image represents «${card.lemma}» (${card.region_name})?`,
+      options: buildUniqueStringOptions(imgUrl, [], visualPool, false),
+      correct_answer: imgUrl,
+      accepts_typed_input: false,
+      hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
+      explanation,
+    }
+  }
+  const priority: string[] = []
+  for (const trap of sameLemmaTraps) {
+    const def = trap.short_definition.trim()
+    if (def && def.toLowerCase() !== card.short_definition.toLowerCase()) {
+      priority.push(def)
+      break
+    }
+  }
+  return {
+    id_sense: card.id_sense,
+    modality: "WORD_TO_DEFINITION",
+    prompt: `What does «${card.lemma}» mean in ${card.region_name}?`,
+    options: buildUniqueStringOptions(card.short_definition, priority, poolDefs, false),
+    correct_answer: card.short_definition,
+    accepts_typed_input: false,
+    hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
+    explanation,
+  }
+}
+
 function buildMockStudyQuestion(
   card: StudyCardItem,
   deckPool: MockDistractorCandidate[],
@@ -1191,39 +1271,8 @@ function buildMockStudyQuestion(
   })
 
   switch (stage) {
-    case MasteryStage.StageNew: {
-      const imgUrl = card.image_url?.trim() ?? ""
-      if (imgUrl && visualPool.length >= 4) {
-        return {
-          id_sense: card.id_sense,
-          modality: "WORD_TO_IMAGE",
-          prompt: `Which image represents «${card.lemma}» (${card.region_name})?`,
-          options: buildUniqueStringOptions(imgUrl, [], visualPool, false),
-          correct_answer: imgUrl,
-          accepts_typed_input: false,
-          hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
-          explanation,
-        }
-      }
-      const priority: string[] = []
-      for (const trap of sameLemmaTraps) {
-        const def = trap.short_definition.trim()
-        if (def && def.toLowerCase() !== card.short_definition.toLowerCase()) {
-          priority.push(def)
-          break
-        }
-      }
-      return {
-        id_sense: card.id_sense,
-        modality: "WORD_TO_DEFINITION",
-        prompt: `What does «${card.lemma}» mean in ${card.region_name}?`,
-        options: buildUniqueStringOptions(card.short_definition, priority, poolDefs, false),
-        correct_answer: card.short_definition,
-        accepts_typed_input: false,
-        hint_text: `${card.region_name} · ${card.part_of_speech} · usage: ${(card.usage_frequency || "common").toLowerCase()}`,
-        explanation,
-      }
-    }
+    case MasteryStage.StageNew:
+      return buildNewStageQuestion(card, sameLemmaTraps, visualPool, poolDefs, explanation)
 
     case MasteryStage.StageLearning: {
       const masked = findMaskedExampleSentence(card.examples, card.lemma)
@@ -1391,7 +1440,7 @@ function writeStudyRoundsStorage(rounds: MockStudyRoundRecord[]): void {
 }
 
 class MockAuthAPI implements IAuthAPI {
-  private sessionExpiredListeners = new Set<(reason: string) => void>()
+  private readonly sessionExpiredListeners = new Set<(reason: string) => void>()
 
   private persist(profile: UserProfile | null): void {
     writeStorage(profile)
@@ -1422,7 +1471,7 @@ class MockAuthAPI implements IAuthAPI {
 
     const accounts = readAccountsStorage()
     const account = accounts.find((candidate) => candidate.user.email.toLowerCase() === email)
-    if (!account || account.password !== password) {
+    if (account?.password !== password) {
       throw new Error("Invalid email or password.")
     }
     if (!account.is_active) {
@@ -1528,7 +1577,7 @@ class MockAuthAPI implements IAuthAPI {
     const account = accounts.find(
       (candidate) => candidate.user.user_name.toLowerCase() === normalized,
     )
-    if (!account || !account.is_active) return null
+    if (!account?.is_active) return null
 
     const session = readStorage()
     const user = account.user
@@ -1827,11 +1876,12 @@ class MockDictionaryAPI implements IDictionaryAPI {
 
     const existing = words[idx]
     const lemma = req.lemma.trim() || existing.lemma
-    const originRegion = req.origin_region_code
-      ? resolveRegionByCode(req.origin_region_code)
-      : req.origin_region_code === null
-        ? null
-        : existing.origin_region
+    let originRegion = existing.origin_region
+    if (req.origin_region_code) {
+      originRegion = resolveRegionByCode(req.origin_region_code)
+    } else if (req.origin_region_code === null) {
+      originRegion = null
+    }
 
     const updated = new WordDetail({
       ...existing,
@@ -1851,7 +1901,7 @@ class MockDictionaryAPI implements IDictionaryAPI {
     return clone(updated)
   }
 
-  private async createSenseInternal(
+  private createSenseInternal(
     user: UserProfile,
     wordId: number,
     req: CreateSenseRequest,
@@ -1860,7 +1910,7 @@ class MockDictionaryAPI implements IDictionaryAPI {
   ): Promise<SenseDetail> {
     const word = words.find((w) => w.id_word === wordId)
     if (!word) {
-      throw new Error("Word not found.")
+      return Promise.reject(new Error("Word not found."))
     }
     const region = resolveRegionByCode(req.region_code)
     const senseId = nextSenseId(words, proposals)
@@ -1875,11 +1925,10 @@ class MockDictionaryAPI implements IDictionaryAPI {
         }),
     )
 
-    const state = !req.submit_for_review
-      ? "DRAFT"
-      : user.role === AccountRole.RoleAdmin
-        ? "APPROVED"
-        : "PROPOSED"
+    let state = "DRAFT"
+    if (req.submit_for_review) {
+      state = user.role === AccountRole.RoleAdmin ? "APPROVED" : "PROPOSED"
+    }
     const sense = new SenseDetail({
       id_sense: senseId,
       id_word: wordId,
@@ -1961,7 +2010,7 @@ class MockDictionaryAPI implements IDictionaryAPI {
       sense.concept_ids = uniqueConceptIds
     }
 
-    return clone(sense)
+    return Promise.resolve(clone(sense))
   }
 
   async createSense(wordId: number, req: CreateSenseRequest): Promise<SenseDetail> {
@@ -2043,26 +2092,24 @@ class MockDictionaryAPI implements IDictionaryAPI {
         usage_frequency: req.usage_frequency || existingProp.proposal.usage_frequency,
       })
       writeProposalsStorage(proposals)
-      if (!updatedSense) {
-        updatedSense = new SenseDetail({
-          id_sense: existingProp.proposal.id_sense,
-          id_word: existingProp.proposal.id_word,
-          region_code: region.code,
-          region_name: region.name,
-          country_code: region.country_code ?? "",
-          flag_emoji: "",
-          short_definition: existingProp.proposal.short_definition,
-          definition: existingProp.proposal.definition,
-          is_primary: req.is_primary,
-          is_taboo_or_vulgar: existingProp.proposal.is_taboo_or_vulgar,
-          cultural_note: existingProp.proposal.cultural_note,
-          image_url: existingProp.proposal.image_url,
-          cefr_level: existingProp.proposal.cefr_level,
-          usage_frequency: existingProp.proposal.usage_frequency,
-          state: existingProp.proposal.state,
-          examples: clone(existingProp.examples),
-        })
-      }
+      updatedSense ??= new SenseDetail({
+        id_sense: existingProp.proposal.id_sense,
+        id_word: existingProp.proposal.id_word,
+        region_code: region.code,
+        region_name: region.name,
+        country_code: region.country_code ?? "",
+        flag_emoji: "",
+        short_definition: existingProp.proposal.short_definition,
+        definition: existingProp.proposal.definition,
+        is_primary: req.is_primary,
+        is_taboo_or_vulgar: existingProp.proposal.is_taboo_or_vulgar,
+        cultural_note: existingProp.proposal.cultural_note,
+        image_url: existingProp.proposal.image_url,
+        cefr_level: existingProp.proposal.cefr_level,
+        usage_frequency: existingProp.proposal.usage_frequency,
+        state: existingProp.proposal.state,
+        examples: clone(existingProp.examples),
+      })
     }
 
     if (!updatedSense) {
@@ -2889,6 +2936,174 @@ class MockStudioAPI implements IStudioAPI {
   }
 }
 
+function resolveDeckCandidateSenseIds(
+  deckId: number,
+  user: UserProfile,
+): { deckTitle: string; senseIds: number[] } {
+  const decks = readDecksStorage()
+  const deck = decks.find((candidate) => candidate.id_deck === deckId)
+  if (!deck) {
+    throw new Error("Deck not found.")
+  }
+  if (
+    !deck.is_public &&
+    deck.id_user !== user.id_user &&
+    user.role !== AccountRole.RoleAdmin
+  ) {
+    throw new Error("Forbidden (RN04): you do not have access to this private deck.")
+  }
+  return {
+    deckTitle: deck.title,
+    senseIds: (deck.items ?? []).map((item) => item.id_sense),
+  }
+}
+
+function buildGlobalDistractorPools(words: WordDetail[]): {
+  globalPool: MockDistractorCandidate[]
+  visualPool: string[]
+} {
+  const globalPool: MockDistractorCandidate[] = []
+  const visualPoolSet = new Set<string>()
+  for (const w of words) {
+    for (const s of w.senses) {
+      if (s.state !== "APPROVED") continue
+      const img = (s.image_url ?? w.image_url ?? "").trim()
+      if (img) visualPoolSet.add(img)
+      globalPool.push({
+        id_sense: s.id_sense,
+        id_word: w.id_word,
+        lemma: w.lemma,
+        region_code: s.region_code,
+        region_name: s.region_name,
+        short_definition: s.short_definition,
+        image_url: img,
+      })
+    }
+  }
+  return { globalPool, visualPool: Array.from(visualPoolSet) }
+}
+
+function awardBadgeAndLedgerEntry(
+  userId: string,
+  slug: string,
+  newProg: number,
+  inc: number,
+  nowIso: string,
+  userLedger: XPTransactionItem[],
+  newlyUnlocked: AchievementStatus[],
+): number {
+  const { badge, bonusXP } = recordMockAchievementProgress(userId, slug, newProg, inc, nowIso)
+  if (!badge) return 0
+  userLedger.unshift(
+    new XPTransactionItem({
+      id_transaction: crypto.randomUUID(),
+      amount_xp: bonusXP,
+      reason: "ACHIEVEMENT_UNLOCKED",
+      metadata_id: badge.code,
+      created_at: nowIso,
+    }),
+  )
+  newlyUnlocked.push(badge)
+  return bonusXP
+}
+
+function applyRoundItemResult(
+  round: MockStudyRoundRecord,
+  item: MockStudyRoundItemRecord,
+  isCorrect: boolean,
+  req: SubmitRoundAnswerRequest,
+  xpAwarded: number,
+): void {
+  if (!req.is_redemption) {
+    item.is_answered = true
+    item.answered_correctly = isCorrect
+    item.used_hint = req.used_hint
+    item.time_spent_ms = Math.max(0, req.time_spent_ms)
+    item.xp_awarded += xpAwarded
+    if (isCorrect) {
+      round.correct_first_try += 1
+      round.current_chain += 1
+      round.best_chain = Math.max(round.best_chain, round.current_chain)
+    } else {
+      round.current_chain = 0
+    }
+    return
+  }
+  item.xp_awarded += xpAwarded
+  if (isCorrect) {
+    item.was_redeemed = true
+    round.redeemed_count += 1
+  }
+}
+
+function collectMasteryRegionStats(
+  userMastery: UserMastery[],
+  words: WordDetail[],
+): { masteredCount: number; distinctRegions: Set<string>; topRegionCount: number } {
+  const distinctRegions = new Set<string>()
+  const regionMasteredCounts = new Map<string, number>()
+  let masteredCount = 0
+
+  for (const m of userMastery) {
+    const isMastered = m.progress_stage === MasteryStage.StageMastered
+    if (isMastered) {
+      masteredCount += 1
+    }
+    const sense = words.flatMap((w) => w.senses).find((cand) => cand.id_sense === m.id_sense)
+    if (sense) {
+      distinctRegions.add(sense.region_code)
+      if (isMastered) {
+        regionMasteredCounts.set(
+          sense.region_code,
+          (regionMasteredCounts.get(sense.region_code) ?? 0) + 1,
+        )
+      }
+    }
+  }
+
+  const topRegionCount = Math.max(0, ...Array.from(regionMasteredCounts.values()))
+  return { masteredCount, distinctRegions, topRegionCount }
+}
+
+function evaluateAnswerBadges(
+  userId: string,
+  round: MockStudyRoundRecord,
+  item: MockStudyRoundItemRecord,
+  req: SubmitRoundAnswerRequest,
+  isCorrect: boolean,
+  updatedMastery: UserMastery,
+  userMastery: UserMastery[],
+  nowIso: string,
+  userLedger: XPTransactionItem[],
+): { bonusXP: number; newlyUnlockedBadges: AchievementStatus[] } {
+  const newlyUnlockedBadges: AchievementStatus[] = []
+  const award = (slug: string, newProg: number, inc: number): number =>
+    awardBadgeAndLedgerEntry(userId, slug, newProg, inc, nowIso, userLedger, newlyUnlockedBadges)
+
+  let bonusXP = award("primeros_pasos", 1, 0)
+  if (!req.is_redemption && isCorrect) {
+    if (round.current_chain >= 5) bonusXP += award("answer_chain_5", 0, 1)
+    if (round.current_chain >= 10) bonusXP += award("answer_chain_10", 0, 1)
+  }
+  if (req.is_redemption && isCorrect) {
+    bonusXP += award("redemption_arc", 0, 1)
+  }
+  if (item.modality === "REGIONAL_EQUIVALENT" && isCorrect) {
+    bonusXP += award("dialect_bridge", 0, 1)
+  }
+  if (updatedMastery.progress_stage === MasteryStage.StageMastered) {
+    const masteredItems = userMastery.filter(
+      (m) => m.progress_stage === MasteryStage.StageMastered,
+    )
+    bonusXP += award("sense_mastered", masteredItems.length, 0)
+    const { topRegionCount } = collectMasteryRegionStats(masteredItems, readWordsStorage())
+    if (topRegionCount > 0) {
+      bonusXP += award("chilango_master", topRegionCount, 0)
+    }
+  }
+  return { bonusXP, newlyUnlockedBadges }
+}
+
 class MockMasteryAPI implements IMasteryAPI {
   private getUserStudioSenseIds(userId: string): number[] {
     const decks = readDecksStorage()
@@ -2914,26 +3129,11 @@ class MockMasteryAPI implements IMasteryAPI {
     const user = requireActiveSession()
     const clampedLimit = limit <= 0 ? 15 : Math.min(limit, 50)
 
-    let candidateSenseIds: number[] = []
     const requestedDeckId = deckId && deckId > 0 ? deckId : null
-
-    if (requestedDeckId !== null) {
-      const decks = readDecksStorage()
-      const deck = decks.find((candidate) => candidate.id_deck === requestedDeckId)
-      if (!deck) {
-        throw new Error("Deck not found.")
-      }
-      if (
-        !deck.is_public &&
-        deck.id_user !== user.id_user &&
-        user.role !== AccountRole.RoleAdmin
-      ) {
-        throw new Error("Forbidden (RN04): you do not have access to this private deck.")
-      }
-      candidateSenseIds = (deck.items ?? []).map((item) => item.id_sense)
-    } else {
-      candidateSenseIds = this.getUserStudioSenseIds(user.id_user)
-    }
+    const candidateSenseIds =
+      requestedDeckId !== null
+        ? resolveDeckCandidateSenseIds(requestedDeckId, user).senseIds
+        : this.getUserStudioSenseIds(user.id_user)
 
     const masteryList = readMasteryStorage()[user.id_user] ?? []
     const masteryBySense = new Map(masteryList.map((m) => [m.id_sense, m]))
@@ -3017,31 +3217,24 @@ class MockMasteryAPI implements IMasteryAPI {
     let totalXP = user.total_xp + xpAwarded
     const newlyUnlockedBadges: AchievementStatus[] = []
 
-    const evalReviewBadge = (slug: string, newProg: number, inc: number) => {
-      const { badge, bonusXP } = recordMockAchievementProgress(
-        user.id_user,
-        slug,
-        newProg,
-        inc,
-        nowIso,
-      )
-      if (badge) {
-        totalXP += bonusXP
-        userLedger.unshift(
-          new XPTransactionItem({
-            id_transaction: crypto.randomUUID(),
-            amount_xp: bonusXP,
-            reason: "ACHIEVEMENT_UNLOCKED",
-            metadata_id: badge.code,
-            created_at: nowIso,
-          }),
-        )
-        newlyUnlockedBadges.push(badge)
-      }
-    }
-
-    evalReviewBadge("primeros_pasos", 1, 0)
-    evalReviewBadge("daily_streak", nextStreak, 0)
+    totalXP += awardBadgeAndLedgerEntry(
+      user.id_user,
+      "primeros_pasos",
+      1,
+      0,
+      nowIso,
+      userLedger,
+      newlyUnlockedBadges,
+    )
+    totalXP += awardBadgeAndLedgerEntry(
+      user.id_user,
+      "daily_streak",
+      nextStreak,
+      0,
+      nowIso,
+      userLedger,
+      newlyUnlockedBadges,
+    )
 
     ledgerAll[user.id_user] = userLedger
     writeXPLedgerStorage(ledgerAll)
@@ -3160,20 +3353,9 @@ class MockMasteryAPI implements IMasteryAPI {
     let candidateSenseIds: number[] = []
 
     if (requestedDeckId !== null) {
-      const decks = readDecksStorage()
-      const deck = decks.find((candidate) => candidate.id_deck === requestedDeckId)
-      if (!deck) {
-        throw new Error("Deck not found.")
-      }
-      if (
-        !deck.is_public &&
-        deck.id_user !== user.id_user &&
-        user.role !== AccountRole.RoleAdmin
-      ) {
-        throw new Error("Forbidden (RN04): you do not have access to this private deck.")
-      }
-      deckTitle = deck.title
-      candidateSenseIds = (deck.items ?? []).map((item) => item.id_sense)
+      const resolvedDeck = resolveDeckCandidateSenseIds(requestedDeckId, user)
+      deckTitle = resolvedDeck.deckTitle
+      candidateSenseIds = resolvedDeck.senseIds
     } else {
       candidateSenseIds = this.getUserStudioSenseIds(user.id_user)
     }
@@ -3206,21 +3388,9 @@ class MockMasteryAPI implements IMasteryAPI {
     const totalDue = dueEntries.length
     let resolvedMode = "DUE"
     let selectedEntries = dueEntries
-
-    if (requestedMode === "PRACTICE") {
+    if (requestedMode === "PRACTICE" || (requestedMode === "AUTO" && dueEntries.length === 0)) {
       resolvedMode = "PRACTICE"
       selectedEntries = allEntries
-    } else if (requestedMode === "AUTO") {
-      if (dueEntries.length > 0) {
-        resolvedMode = "DUE"
-        selectedEntries = dueEntries
-      } else {
-        resolvedMode = "PRACTICE"
-        selectedEntries = allEntries
-      }
-    } else {
-      resolvedMode = "DUE"
-      selectedEntries = dueEntries
     }
 
     selectedEntries = selectedEntries.slice(0, clampedLimit)
@@ -3235,25 +3405,7 @@ class MockMasteryAPI implements IMasteryAPI {
       image_url: card.image_url ?? "",
     }))
 
-    const globalPool: MockDistractorCandidate[] = []
-    const visualPoolSet = new Set<string>()
-    for (const w of words) {
-      for (const s of w.senses) {
-        if (s.state !== "APPROVED") continue
-        const img = (s.image_url ?? w.image_url ?? "").trim()
-        if (img) visualPoolSet.add(img)
-        globalPool.push({
-          id_sense: s.id_sense,
-          id_word: w.id_word,
-          lemma: w.lemma,
-          region_code: s.region_code,
-          region_name: s.region_name,
-          short_definition: s.short_definition,
-          image_url: img,
-        })
-      }
-    }
-    const visualPool = Array.from(visualPoolSet)
+    const { globalPool, visualPool } = buildGlobalDistractorPools(words)
 
     const roundId = crypto.randomUUID()
     const nowIso = new Date().toISOString()
@@ -3364,10 +3516,8 @@ class MockMasteryAPI implements IMasteryAPI {
       if (item.is_answered) {
         throw new Error("Question has already been answered.")
       }
-    } else {
-      if (!item.is_answered || item.answered_correctly || item.was_redeemed) {
-        throw new Error("Question is not eligible for redemption.")
-      }
+    } else if (!item.is_answered || item.answered_correctly || item.was_redeemed) {
+      throw new Error("Question is not eligible for redemption.")
     }
 
     const isCorrect =
@@ -3405,27 +3555,7 @@ class MockMasteryAPI implements IMasteryAPI {
     masteryAll[user.id_user] = userMastery
     writeMasteryStorage(masteryAll)
 
-    if (!req.is_redemption) {
-      item.is_answered = true
-      item.answered_correctly = isCorrect
-      item.used_hint = req.used_hint
-      item.time_spent_ms = Math.max(0, req.time_spent_ms)
-      item.xp_awarded += xpAwarded
-
-      if (isCorrect) {
-        round.correct_first_try += 1
-        round.current_chain += 1
-        round.best_chain = Math.max(round.best_chain, round.current_chain)
-      } else {
-        round.current_chain = 0
-      }
-    } else if (isCorrect) {
-      item.was_redeemed = true
-      item.xp_awarded += xpAwarded
-      round.redeemed_count += 1
-    } else {
-      item.xp_awarded += xpAwarded
-    }
+    applyRoundItemResult(round, item, isCorrect, req, xpAwarded)
 
     const ledgerAll = readXPLedgerStorage()
     const userLedger = ledgerAll[user.id_user] ?? []
@@ -3447,72 +3577,18 @@ class MockMasteryAPI implements IMasteryAPI {
         : user.current_streak
     const nextLongestStreak = Math.max(user.longest_streak, nextStreak)
 
-    let totalXP = user.total_xp + xpAwarded
-    const newlyUnlockedBadges: AchievementStatus[] = []
-
-    const evalAnswerBadge = (slug: string, newProg: number, inc: number) => {
-      const { badge, bonusXP } = recordMockAchievementProgress(
-        user.id_user,
-        slug,
-        newProg,
-        inc,
-        nowIso,
-      )
-      if (badge) {
-        totalXP += bonusXP
-        userLedger.unshift(
-          new XPTransactionItem({
-            id_transaction: crypto.randomUUID(),
-            amount_xp: bonusXP,
-            reason: "ACHIEVEMENT_UNLOCKED",
-            metadata_id: badge.code,
-            created_at: nowIso,
-          }),
-        )
-        newlyUnlockedBadges.push(badge)
-      }
-    }
-
-    evalAnswerBadge("primeros_pasos", 1, 0)
-    if (!req.is_redemption && isCorrect) {
-      if (round.current_chain >= 5) {
-        evalAnswerBadge("answer_chain_5", 0, 1)
-      }
-      if (round.current_chain >= 10) {
-        evalAnswerBadge("answer_chain_10", 0, 1)
-      }
-    }
-    if (req.is_redemption && isCorrect) {
-      evalAnswerBadge("redemption_arc", 0, 1)
-    }
-    if (item.modality === "REGIONAL_EQUIVALENT" && isCorrect) {
-      evalAnswerBadge("dialect_bridge", 0, 1)
-    }
-    if (updatedMastery.progress_stage === MasteryStage.StageMastered) {
-      const masteredItems = userMastery.filter(
-        (m) => m.progress_stage === MasteryStage.StageMastered,
-      )
-      evalAnswerBadge("sense_mastered", masteredItems.length, 0)
-
-      const words = readWordsStorage()
-      const regionMasteredCounts = new Map<string, number>()
-      for (const m of masteredItems) {
-        for (const w of words) {
-          const s = w.senses.find((cand) => cand.id_sense === m.id_sense)
-          if (s) {
-            regionMasteredCounts.set(
-              s.region_code,
-              (regionMasteredCounts.get(s.region_code) ?? 0) + 1,
-            )
-            break
-          }
-        }
-      }
-      const topRegionCount = Math.max(0, ...Array.from(regionMasteredCounts.values()))
-      if (topRegionCount > 0) {
-        evalAnswerBadge("chilango_master", topRegionCount, 0)
-      }
-    }
+    const { bonusXP, newlyUnlockedBadges } = evaluateAnswerBadges(
+      user.id_user,
+      round,
+      item,
+      req,
+      isCorrect,
+      updatedMastery,
+      userMastery,
+      nowIso,
+      userLedger,
+    )
+    const totalXP = user.total_xp + xpAwarded + bonusXP
 
     ledgerAll[user.id_user] = userLedger
     writeXPLedgerStorage(ledgerAll)
@@ -3627,27 +3703,17 @@ class MockMasteryAPI implements IMasteryAPI {
     const roundAchievements: AchievementStatus[] = []
 
     const evalCompleteBadge = (slug: string, newProg: number, inc: number) => {
-      const { badge, bonusXP } = recordMockAchievementProgress(
+      const bonusXP = awardBadgeAndLedgerEntry(
         user.id_user,
         slug,
         newProg,
         inc,
         nowIso,
+        userLedger,
+        roundAchievements,
       )
-      if (badge) {
-        achievementBonusXP += bonusXP
-        totalXP += bonusXP
-        userLedger.unshift(
-          new XPTransactionItem({
-            id_transaction: crypto.randomUUID(),
-            amount_xp: bonusXP,
-            reason: "ACHIEVEMENT_UNLOCKED",
-            metadata_id: badge.code,
-            created_at: nowIso,
-          }),
-        )
-        roundAchievements.push(badge)
-      }
+      achievementBonusXP += bonusXP
+      totalXP += bonusXP
     }
 
     const completedRoundsCount = rounds.filter(
@@ -3655,29 +3721,10 @@ class MockMasteryAPI implements IMasteryAPI {
     ).length
     const userMastery = readMasteryStorage()[user.id_user] ?? []
     const words = readWordsStorage()
-
-    const distinctRegions = new Set<string>()
-    const regionMasteredCounts = new Map<string, number>()
-    let masteredCount = 0
-    for (const m of userMastery) {
-      if (m.progress_stage === MasteryStage.StageMastered) {
-        masteredCount += 1
-      }
-      for (const w of words) {
-        const s = w.senses.find((cand) => cand.id_sense === m.id_sense)
-        if (s) {
-          distinctRegions.add(s.region_code)
-          if (m.progress_stage === MasteryStage.StageMastered) {
-            regionMasteredCounts.set(
-              s.region_code,
-              (regionMasteredCounts.get(s.region_code) ?? 0) + 1,
-            )
-          }
-          break
-        }
-      }
-    }
-    const topRegionCount = Math.max(0, ...Array.from(regionMasteredCounts.values()))
+    const { masteredCount, distinctRegions, topRegionCount } = collectMasteryRegionStats(
+      userMastery,
+      words,
+    )
 
     evalCompleteBadge("primeros_pasos", 1, 0)
     evalCompleteBadge("deck_finisher", completedRoundsCount, 0)
@@ -3821,7 +3868,7 @@ const MAX_PARTICIPANTS = 8
 function generateRoomCode(): string {
   let code = ""
   for (let i = 0; i < 6; i++) {
-    code += ROOM_CODE_CHARS[Math.floor(Math.random() * ROOM_CODE_CHARS.length)]
+    code += ROOM_CODE_CHARS[Math.floor(cryptoRandomFraction() * ROOM_CODE_CHARS.length)]
   }
   return code
 }
@@ -3852,9 +3899,9 @@ function writeMatchReplaysStorage(replays: MatchReplayDetail[]): void {
 
 class MockArenaAPI implements IArenaAPI {
   private rooms: PublicMatchItem[] = clone(mockPublicWaitingMatches)
-  private privateRooms = new Map<string, MatchPackage>()
-  private preparedPackages = new Map<string, MatchPackage>()
-  private socket = new MockArenaSocket()
+  private readonly privateRooms = new Map<string, MatchPackage>()
+  private readonly preparedPackages = new Map<string, MatchPackage>()
+  private readonly socket = new MockArenaSocket()
 
   private buildPackageForWaitingRoom(room: PublicMatchItem): MatchPackage {
     const decks = readDecksStorage()
@@ -4687,9 +4734,11 @@ class MockGovernanceAPI implements IGovernanceAPI {
       throw new Error("max_uses must be at least 1.")
     }
 
-    const rawCode =
-      req.code?.trim().toUpperCase() ||
-      `PAL-${Math.random().toString(36).slice(2, 6).toUpperCase()}-2026`
+    const randomSuffix = Math.floor(cryptoRandomFraction() * 36 ** 4)
+      .toString(36)
+      .padStart(4, "0")
+      .toUpperCase()
+    const rawCode = req.code?.trim().toUpperCase() || `PAL-${randomSuffix}-2026`
 
     const tickets = readTicketsStorage()
     if (tickets.some((t) => t.code.toUpperCase() === rawCode)) {
@@ -4819,10 +4868,7 @@ class MockGovernanceAPI implements IGovernanceAPI {
       role: req.role ?? target.user.role,
       updated_at: new Date().toISOString(),
     })
-    const updatedActive =
-      req.is_active !== undefined && req.is_active !== null
-        ? req.is_active
-        : target.is_active
+    const updatedActive = req.is_active ?? target.is_active
 
     accounts[idx] = {
       ...target,
@@ -4864,18 +4910,19 @@ class MockMediaAPI implements IMediaAPI {
     }
 
     const lowerName = filename.toLowerCase()
-    const mimeType = lowerName.endsWith(".png")
-      ? "image/png"
-      : lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")
-        ? "image/jpeg"
-        : "image/webp"
+    let mimeType = "image/webp"
+    if (lowerName.endsWith(".png")) {
+      mimeType = "image/png"
+    } else if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) {
+      mimeType = "image/jpeg"
+    }
 
     const uint8 = new Uint8Array(bytes)
     const chunkSize = 0x8000
     let binary = ""
     for (let i = 0; i < uint8.length; i += chunkSize) {
       const slice = uint8.subarray(i, i + chunkSize)
-      binary += String.fromCharCode(...slice)
+      binary += String.fromCodePoint(...slice)
     }
     const dataUrl = `data:${mimeType};base64,${btoa(binary)}`
 

@@ -282,7 +282,7 @@ export function buildMockMatchQuestions(
     const parentWord = wordById.get(sense.id_word)
     const lemma = parentWord?.lemma ?? `Término ${sense.id_sense}`
     const sentence = sense.examples?.[0]?.sentence
-    const escaped = lemma.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const escaped = lemma.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
     const maskedSentence = sentence
       ? sentence.replace(new RegExp(escaped, "i"), "____")
       : undefined
@@ -293,7 +293,7 @@ export function buildMockMatchQuestions(
       part_of_speech: parentWord?.part_of_speech || "expresión",
       short_definition: sense.short_definition,
       definition: sense.definition,
-      example_sentence: maskedSentence && maskedSentence.includes("____") ? maskedSentence : undefined,
+      example_sentence: maskedSentence?.includes("____") ? maskedSentence : undefined,
       image_url: sense.image_url ?? undefined,
     })
   }
@@ -427,19 +427,19 @@ export interface ConnectMockRoomOptions {
 }
 
 export class MockArenaSocket {
-  private eventListeners = new Set<(event: ArenaRoomEvent) => void>()
-  private closedListeners = new Set<(reason: string) => void>()
-  private timers = new Set<ReturnType<typeof setTimeout>>()
+  private readonly eventListeners = new Set<(event: ArenaRoomEvent) => void>()
+  private readonly closedListeners = new Set<(reason: string) => void>()
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>()
 
   private activePkg: MatchPackage | null = null
   private activeUserId: string | null = null
   private roomState: ArenaRoomState | null = null
-  private participants = new Map<string, InternalSimParticipant>()
+  private readonly participants = new Map<string, InternalSimParticipant>()
   private roundStartedAt = 0
   private roundFinished = false
-  private roundAnswered = new Set<string>()
+  private readonly roundAnswered = new Set<string>()
   private roundTimer: ReturnType<typeof setTimeout> | null = null
-  private onConsolidated?: ConnectMockRoomOptions["onConsolidated"]
+  private onConsolidated: ConnectMockRoomOptions["onConsolidated"] = undefined
 
   private scheduleTimer(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
     const id = setTimeout(() => {
@@ -500,7 +500,7 @@ export class MockArenaSocket {
     })
   }
 
-  async connect(roomCode: string, user: UserProfile, opts: ConnectMockRoomOptions): Promise<void> {
+  connect(roomCode: string, user: UserProfile, opts: ConnectMockRoomOptions): Promise<void> {
     this.clearAllTimers()
     this.participants.clear()
     this.roundAnswered.clear()
@@ -585,24 +585,26 @@ export class MockArenaSocket {
         }, 2500)
       }
     }, 25)
+    return Promise.resolve()
   }
 
-  async startMatch(): Promise<void> {
+  startMatch(): Promise<void> {
     if (!this.roomState || !this.activeUserId) {
-      throw new Error("No active connection to the arena room.")
+      return Promise.reject(new Error("No active connection to the arena room."))
     }
     const me = this.participants.get(this.activeUserId)
     if (!me?.participant.is_host) {
-      throw new Error("Only the room host can start the match.")
+      return Promise.reject(new Error("Only the room host can start the match."))
     }
     if (this.roomState.status !== MatchStatus.MatchStatusWaiting) {
-      return
+      return Promise.resolve()
     }
     this.beginMatchSequence()
+    return Promise.resolve()
   }
 
   private beginMatchSequence(): void {
-    if (!this.roomState || this.roomState.status !== MatchStatus.MatchStatusWaiting) return
+    if (this.roomState?.status !== MatchStatus.MatchStatusWaiting) return
     this.roomState.status = MatchStatus.MatchStatusInProgress
     this.broadcastRoomState()
     this.emitEvent({
@@ -664,12 +666,15 @@ export class MockArenaSocket {
     }, this.roomState.round_time_sec * 1000)
   }
 
-  async submitAnswer(roundNumber: number, selectedOption: string): Promise<void> {
+  submitAnswer(roundNumber: number, selectedOption: string): Promise<void> {
     if (!this.roomState || !this.activeUserId) {
-      throw new Error("No active connection to the arena room.")
+      return Promise.reject(new Error("No active connection to the arena room."))
     }
-    if (this.roomState.status !== MatchStatus.MatchStatusInProgress) return
+    if (this.roomState.status !== MatchStatus.MatchStatusInProgress) {
+      return Promise.resolve()
+    }
     this.recordParticipantAnswer(this.activeUserId, roundNumber, selectedOption)
+    return Promise.resolve()
   }
 
   private recordParticipantAnswer(userId: string, roundNumber: number, selectedOption: string): void {
@@ -822,7 +827,8 @@ export class MockArenaSocket {
     })
 
     const meRank = podium.find((p) => p.id_user === this.activeUserId)?.rank ?? 4
-    const xpEarned = meRank === 1 ? 150 : meRank === 2 ? 100 : meRank === 3 ? 75 : 40
+    const xpByRank: Record<number, number> = { 1: 150, 2: 100, 3: 75 }
+    const xpEarned = xpByRank[meRank] ?? 40
 
     this.onConsolidated?.(replay, xpEarned, meRank, this.activePkg.id_match)
 
@@ -841,7 +847,7 @@ export class MockArenaSocket {
     }, 50)
   }
 
-  async leaveRoom(): Promise<void> {
+  leaveRoom(): Promise<void> {
     this.clearAllTimers()
     this.activePkg = null
     this.roomState = null
@@ -849,6 +855,7 @@ export class MockArenaSocket {
     this.participants.clear()
     this.roundAnswered.clear()
     this.roundFinished = false
+    return Promise.resolve()
   }
 
   onRoomEvent(callback: (event: ArenaRoomEvent) => void): () => void {
