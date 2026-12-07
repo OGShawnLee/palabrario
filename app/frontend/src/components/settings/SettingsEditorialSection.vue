@@ -376,6 +376,7 @@ async function submitEditorApplication() {
               type="text"
               required
               maxlength="150"
+              aria-label="Institution or academy"
               placeholder="e.g. Facultad de Filosofía y Letras UNAM"
               class="field w-full bg-white text-main"
               :disabled="isSubmittingApplication"
@@ -397,6 +398,7 @@ async function submitEditorApplication() {
               v-model="applicationForm.justification"
               rows="3"
               required
+              aria-label="Linguistic and pedagogical justification"
               placeholder="Describe your teaching or philological experience and the regional variants you focus on..."
               class="field !h-auto min-h-24 py-3 w-full bg-white text-main resize-none auto-grow-textarea"
               :disabled="isSubmittingApplication"

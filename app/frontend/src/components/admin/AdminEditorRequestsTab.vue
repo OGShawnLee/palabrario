@@ -128,7 +128,7 @@ async function resolveRequest(
     const trimmedNotes = rawNotes.trim()
     await api.governance.resolveEditorRequest(req.id_request, {
       status: decision,
-      review_notes: trimmedNotes ? trimmedNotes : null,
+      review_notes: trimmedNotes || null,
     })
     delete notesByRequestId.value[req.id_request]
     const actionLabel = decision === RequestStatus.RequestApproved ? "approved" : "rejected"
@@ -161,9 +161,8 @@ async function resolveRequest(
       </button>
     </div>
 
-    <div
-      class="border-b border-light flex flex-wrap gap-6"
-      role="group"
+    <fieldset
+      class="border-t-0 border-l-0 border-r-0 border-b border-light p-0 m-0 flex flex-wrap gap-6"
       aria-label="Filter editor requests by status"
     >
       <button
@@ -181,7 +180,7 @@ async function resolveRequest(
       >
         {{ option.label }}
       </button>
-    </div>
+    </fieldset>
 
     <div v-if="isLoading" class="grid grid-cols-1 gap-4">
       <div v-for="n in 2" :key="n" class="h-48 bg-light border border-light rounded-none" />

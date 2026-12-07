@@ -78,6 +78,7 @@ async function submitPasswordChange() {
           type="password"
           required
           autocomplete="current-password"
+          aria-label="Current password"
           class="field w-full bg-white text-main"
           :disabled="isChangingPassword"
         />
@@ -96,6 +97,7 @@ async function submitPasswordChange() {
             required
             minlength="8"
             autocomplete="new-password"
+            aria-label="New password"
             class="field w-full bg-white text-main"
             :disabled="isChangingPassword"
           />
@@ -109,6 +111,7 @@ async function submitPasswordChange() {
             required
             minlength="8"
             autocomplete="new-password"
+            aria-label="Confirm new password"
             class="field w-full bg-white text-main"
             :disabled="isChangingPassword"
           />

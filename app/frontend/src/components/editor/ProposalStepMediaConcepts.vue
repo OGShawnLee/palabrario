@@ -340,6 +340,7 @@ onMounted(() => {
               id="new-concept-key"
               v-model="newConceptKey"
               type="text"
+              aria-label="Concept key"
               placeholder="e.g. street_market"
               class="field w-full bg-white"
             />
@@ -349,6 +350,7 @@ onMounted(() => {
               id="new-concept-desc"
               v-model="newConceptDescription"
               type="text"
+              aria-label="Universal description"
               placeholder="e.g. Mercado ambulante tradicional al aire libre"
               class="field w-full bg-white"
             />
@@ -366,8 +368,10 @@ onMounted(() => {
 
       <div class="flex gap-2">
         <input
+          id="proposal-concept-search"
           v-model="conceptSearch"
           type="text"
+          aria-label="Filter semantic concepts"
           placeholder="Filter semantic concepts..."
           class="field flex-1"
           @keydown.enter.prevent="loadConcepts"

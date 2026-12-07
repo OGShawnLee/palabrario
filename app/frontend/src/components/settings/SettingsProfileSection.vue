@@ -201,6 +201,7 @@ async function saveProfile() {
           type="text"
           required
           maxlength="100"
+          aria-label="Display name"
           class="field w-full bg-white text-main"
           placeholder="Your full name"
           :disabled="isSavingProfile"
@@ -212,21 +213,25 @@ async function saveProfile() {
         <p class="text-xs text-dull">
           Dictionary search and comparative notes prioritize senses from your anchor dialect.
         </p>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1" role="radiogroup" aria-label="Anchor dialect">
-          <button
+        <fieldset class="border-0 p-0 m-0 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1" aria-label="Anchor dialect">
+          <legend class="sr-only">Anchor dialect</legend>
+          <label
             v-for="region in REGIONS"
             :key="region.code"
-            type="button"
-            role="radio"
-            :aria-checked="profileForm.anchor_dialect === region.code"
-            class="button--small cursor-pointer"
+            class="button--small cursor-pointer text-center inline-flex items-center justify-center"
             :class="profileForm.anchor_dialect === region.code ? 'button-main' : 'button-side'"
-            :disabled="isSavingProfile"
-            @click="profileForm.anchor_dialect = region.code"
           >
-            {{ region.name }}
-          </button>
-        </div>
+            <input
+              v-model="profileForm.anchor_dialect"
+              type="radio"
+              name="anchor-dialect"
+              :value="region.code"
+              :disabled="isSavingProfile"
+              class="sr-only"
+            />
+            <span>{{ region.name }}</span>
+          </label>
+        </fieldset>
       </div>
 
       <div

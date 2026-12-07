@@ -147,37 +147,42 @@ function openAchievementModal(badge: AchievementStatus) {
   isAchievementModalOpen.value = true
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (isAchievementModalOpen.value) return
-  if (event.ctrlKey || event.metaKey || event.altKey) return
-  const target = event.target as HTMLElement | null
-  if (
-    target &&
-    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
-  ) {
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable
+}
+
+function handleQuestionKeydown(event: KeyboardEvent) {
+  if (!currentQuestion.value) return
+  if (event.key === "h" || event.key === "H") {
+    if (!state.value.hintRevealed && currentQuestion.value.hint_text) {
+      event.preventDefault()
+      dispatch({ type: "USE_HINT" })
+    }
     return
   }
 
-  if (state.value.phase === "QUESTION" && currentQuestion.value) {
-    if (event.key === "h" || event.key === "H") {
-      if (!state.value.hintRevealed && currentQuestion.value.hint_text) {
-        event.preventDefault()
-        dispatch({ type: "USE_HINT" })
-      }
-      return
-    }
-    const isTypedActive =
-      currentQuestion.value.accepts_typed_input && !state.value.preferChoicesOverTyped
-    if (!isTypedActive) {
-      const idx = Number(event.key) - 1
-      if (Number.isInteger(idx) && idx >= 0 && idx <= 3) {
-        const option = currentQuestion.value.options[idx]
-        if (option !== undefined) {
-          event.preventDefault()
-          void submitAnswer(option)
-        }
-      }
-    }
+  const isTypedActive =
+    currentQuestion.value.accepts_typed_input && !state.value.preferChoicesOverTyped
+  if (isTypedActive) return
+
+  const idx = Number(event.key) - 1
+  if (!Number.isInteger(idx) || idx < 0 || idx > 3) return
+  const option = currentQuestion.value.options[idx]
+  if (option !== undefined) {
+    event.preventDefault()
+    void submitAnswer(option)
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (isAchievementModalOpen.value) return
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (isEditableTarget(event.target)) return
+
+  if (state.value.phase === "QUESTION") {
+    handleQuestionKeydown(event)
   } else if (state.value.phase === "REVIEW_REVEAL" && event.key === "Enter") {
     event.preventDefault()
     void handleNext()

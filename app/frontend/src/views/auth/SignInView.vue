@@ -16,8 +16,13 @@ const isFormValid = computed(() => email.value.trim().includes("@") && password.
 
 function getSafeRedirectTarget(): string {
   const raw = route.query.redirect
-  const target = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : ""
-  if (target && target.startsWith("/") && !target.startsWith("//")) {
+  let target = ""
+  if (typeof raw === "string") {
+    target = raw
+  } else if (Array.isArray(raw) && typeof raw[0] === "string") {
+    target = raw[0]
+  }
+  if (target.startsWith("/") && !target.startsWith("//")) {
     return target
   }
   return "/dictionary"
@@ -38,9 +43,8 @@ async function onSubmit() {
 <template>
   <div class="flex flex-col gap-8">
     <AuthHeader title="Welcome back" subtitle="Pick up your streak and your decks where you left them." />
-    <div
+    <output
       v-if="sessionNotice"
-      role="status"
       class="border border-main bg-white px-4 py-3 text-sm font-medium text-main flex items-center justify-between gap-3"
     >
       <span>{{ sessionNotice }}</span>
@@ -51,13 +55,13 @@ async function onSubmit() {
       >
         Dismiss
       </button>
-    </div>
+    </output>
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <FormField field-id="email" label="Email">
-        <input id="email" v-model="email" type="email" required autocomplete="email" class="field w-full" />
+        <input id="email" v-model="email" type="email" required autocomplete="email" aria-label="Email" class="field w-full" />
       </FormField>
       <FormField field-id="password" label="Password">
-        <input id="password" v-model="password" type="password" required autocomplete="current-password" class="field w-full" />
+        <input id="password" v-model="password" type="password" required autocomplete="current-password" aria-label="Password" class="field w-full" />
       </FormField>
       <div v-if="errorMessage" role="alert" class="border border-main bg-white px-4 py-3 text-sm font-medium text-main">{{ errorMessage }}</div>
       <button type="submit" class="button-main w-full" :disabled="!isFormValid || isAuthLoading">

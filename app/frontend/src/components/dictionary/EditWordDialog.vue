@@ -202,6 +202,7 @@ async function handleSubmit() {
           v-model="lemma"
           type="text"
           required
+          aria-label="Lemma"
           class="field w-full bg-white"
           :disabled="isSaving"
         />
@@ -212,6 +213,7 @@ async function handleSubmit() {
           <select
             id="edit-word-pos"
             v-model="partOfSpeech"
+            aria-label="Part of speech"
             class="field w-full bg-white"
             :disabled="isSaving"
           >
@@ -225,6 +227,7 @@ async function handleSubmit() {
           <select
             id="edit-word-gender"
             v-model="gender"
+            aria-label="Grammatical gender"
             class="field w-full bg-white"
             :disabled="isSaving"
           >
@@ -239,6 +242,7 @@ async function handleSubmit() {
         <select
           id="edit-word-origin"
           v-model="originRegionCode"
+          aria-label="Origin region"
           class="field w-full bg-white"
           :disabled="isSaving || isLoadingRegions"
         >
@@ -254,6 +258,7 @@ async function handleSubmit() {
           id="edit-word-etymology"
           v-model="etymology"
           rows="2"
+          aria-label="Etymology"
           class="field !h-auto min-h-20 py-3 w-full bg-white resize-none auto-grow-textarea"
           placeholder="Optional historical or linguistic origin..."
           :disabled="isSaving"
@@ -265,6 +270,7 @@ async function handleSubmit() {
           id="edit-word-blurb"
           v-model="friendlyBlurb"
           rows="3"
+          aria-label="Editorial overview"
           class="field !h-auto min-h-24 py-3 w-full bg-white resize-none auto-grow-textarea"
           placeholder="Concise editorial introduction for learners..."
           :disabled="isSaving"

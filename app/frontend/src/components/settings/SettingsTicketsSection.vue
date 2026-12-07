@@ -67,6 +67,7 @@ async function redeemTicket() {
             id="settings-ticket-code"
             v-model="ticketCode"
             type="text"
+            aria-label="Ticket code"
             placeholder="e.g. PAL-UNAM-2026"
             class="field flex-1 bg-white text-main"
             :disabled="isRedeemingTicket"

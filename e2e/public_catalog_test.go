@@ -69,9 +69,9 @@ func TestE2E_GlobalSearchModal(t *testing.T) {
 	baseURL := getBaseURL()
 
 	navigateHash(t, ctx, baseURL, "/dictionary")
-	waitForSelector(t, ctx, `button[role="combobox"]`, defaultTimeout)
+	waitForSelector(t, ctx, `button[aria-label="Search words or vocabulary"]`, defaultTimeout)
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`button[role="combobox"]`, chromedp.ByQuery),
+		chromedp.Click(`button[aria-label="Search words or vocabulary"]`, chromedp.ByQuery),
 	); err != nil {
 		failWithSnapshot(t, ctx, fmt.Sprintf("open search modal failed: %v", err))
 	}

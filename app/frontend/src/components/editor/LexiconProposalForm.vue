@@ -146,11 +146,7 @@ async function submitProposal(submitForReview = true) {
       })
     }
     resetForm()
-    const notice = !submitForReview
-      ? `Draft for "${submittedLemma}" saved privately.`
-      : isAdmin.value
-        ? `Entry for "${submittedLemma}" published directly.`
-        : `Proposal for "${submittedLemma}" submitted for quorum review.`
+    const notice = formatSubmissionNotice(submittedLemma, submitForReview, isAdmin.value)
     emit("submitted", notice)
   } catch (err) {
     submitError.value =
@@ -159,6 +155,12 @@ async function submitProposal(submitForReview = true) {
     isSubmitting.value = false
   }
 }
+function formatSubmissionNotice(lemma: string, submitForReview: boolean, admin: boolean): string {
+  if (!submitForReview) return `Draft for "${lemma}" saved privately.`
+  if (admin) return `Entry for "${lemma}" published directly.`
+  return `Proposal for "${lemma}" submitted for quorum review.`
+}
+
 </script>
 
 <template>

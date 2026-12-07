@@ -50,6 +50,7 @@ const culturalNote = defineModel<string>("culturalNote", { required: true })
         type="text"
         required
         maxlength="255"
+        aria-label="Short definition"
         placeholder="e.g. Trabajo, empleo u ocupación"
         class="field w-full"
       />
@@ -61,6 +62,7 @@ const culturalNote = defineModel<string>("culturalNote", { required: true })
         v-model="definition"
         rows="3"
         required
+        aria-label="Full lexicographical definition"
         placeholder="Formal, clear definition in Spanish..."
         class="field !h-auto min-h-24 py-3 w-full resize-none auto-grow-textarea"
       />
@@ -126,6 +128,7 @@ const culturalNote = defineModel<string>("culturalNote", { required: true })
         id="sense-cultural-note"
         v-model="culturalNote"
         rows="2"
+        aria-label="Cultural note (optional)"
         placeholder="Usage notes across regions..."
         class="field !h-auto min-h-20 py-3 w-full resize-none auto-grow-textarea"
       />

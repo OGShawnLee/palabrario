@@ -1,12 +1,11 @@
 <script lang="ts">
-import { ref } from "vue"
+import { computed, ref } from "vue"
 
 /** Views set this to replace the label of the last crumb (e.g. a loaded title). */
 export const breadcrumbLeafLabel = ref<string | null>(null)
 </script>
 
 <script setup lang="ts">
-import { computed } from "vue"
 import { RouterLink, useRoute } from "vue-router"
 
 const route = useRoute()

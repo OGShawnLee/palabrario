@@ -132,9 +132,9 @@ async function submitIssueTicket() {
     const trimmedCode = ticketCode.value.trim()
     const trimmedInstitution = institutionName.value.trim()
     const created = await api.governance.createInvitationTicket({
-      code: trimmedCode ? trimmedCode : null,
+      code: trimmedCode || null,
       granted_role: grantedRole.value,
-      institution_name: trimmedInstitution ? trimmedInstitution : null,
+      institution_name: trimmedInstitution || null,
       max_uses: Math.floor(maxUses.value),
       expires_at: parsedExpiresAt,
     })
@@ -196,7 +196,7 @@ async function confirmRevoke() {
     </div>
 
     <div class="border-b border-light flex flex-wrap items-center justify-between gap-4">
-      <div class="flex flex-wrap gap-6" role="group" aria-label="Filter invitation tickets">
+      <fieldset class="border-0 p-0 m-0 flex flex-wrap gap-6" aria-label="Filter invitation tickets">
         <button
           type="button"
           class="bg-transparent rounded-none pb-2.5 -mb-px text-sm transition-colors"
@@ -223,7 +223,7 @@ async function confirmRevoke() {
         >
           All
         </button>
-      </div>
+      </fieldset>
 
       <button
         type="button"

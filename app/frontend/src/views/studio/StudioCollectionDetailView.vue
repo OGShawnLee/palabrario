@@ -47,8 +47,17 @@ const isDeleteDialogOpen = ref(false)
 const isDeletingCollection = ref(false)
 const deleteError = ref<string | null>(null)
 
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === "string") return err
+  if (err && typeof err === "object" && "message" in err && typeof err.message === "string") {
+    return err.message
+  }
+  return ""
+}
+
 function isForbiddenError(err: unknown): boolean {
-  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase()
+  const msg = extractErrorMessage(err).toLowerCase()
   return (
     msg.includes("403") ||
     msg.includes("forbidden") ||

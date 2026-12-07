@@ -180,7 +180,7 @@ async function submitVote() {
     const trimmedNotes = feedbackNotes.value.trim()
     const updated = await api.curation.submitVote(detail.value.proposal.id_sense, {
       decision: selectedDecision.value,
-      feedback_notes: trimmedNotes ? trimmedNotes : null,
+      feedback_notes: trimmedNotes || null,
     })
     detail.value = updated
     feedbackNotes.value = ""
@@ -203,7 +203,7 @@ async function submitOverride() {
     const trimmedReason = overrideReason.value.trim()
     await api.curation.adminOverrideState(detail.value.proposal.id_sense, {
       state: overrideState.value,
-      reason: trimmedReason ? trimmedReason : null,
+      reason: trimmedReason || null,
     })
     overrideReason.value = ""
     await loadProposal()
@@ -593,6 +593,7 @@ async function handleEditSaved() {
             id="vote-feedback-notes"
             v-model="feedbackNotes"
             rows="2"
+            :aria-label="requiresNotes ? 'Feedback notes (required)' : 'Feedback notes (optional)'"
             placeholder="Write constructive editorial feedback..."
             class="field !h-auto min-h-20 py-3 w-full resize-none auto-grow-textarea"
           />
@@ -677,6 +678,7 @@ async function handleEditSaved() {
             id="admin-override-reason"
             v-model="overrideReason"
             rows="2"
+            aria-label="Audit reason (optional)"
             placeholder="Record why an administrative override was applied..."
             class="field !h-auto min-h-20 py-3 w-full resize-none auto-grow-textarea"
           />

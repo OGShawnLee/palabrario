@@ -35,6 +35,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         <select
           id="sense-region"
           v-model="regionCode"
+          aria-label="Region"
           class="field w-full bg-white"
           :disabled="isSaving || isLoadingRegions"
         >
@@ -49,6 +50,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         <select
           id="sense-cefr"
           v-model="cefrLevel"
+          aria-label="CEFR level"
           class="field w-full bg-white"
           :disabled="isSaving"
         >
@@ -62,6 +64,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         <select
           id="sense-frequency"
           v-model="usageFrequency"
+          aria-label="Usage frequency"
           class="field w-full bg-white"
           :disabled="isSaving"
         >
@@ -79,6 +82,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         type="text"
         maxlength="255"
         required
+        aria-label="Short definition"
         class="field w-full bg-white"
         placeholder="Concise gloss (max 255 characters)..."
         :disabled="isSaving"
@@ -91,6 +95,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         v-model="definition"
         rows="3"
         required
+        aria-label="Full definition"
         class="field !h-auto min-h-24 py-3 w-full bg-white resize-none auto-grow-textarea"
         placeholder="Detailed semantic explanation..."
         :disabled="isSaving"
@@ -102,6 +107,7 @@ const isTabooOrVulgar = defineModel<boolean>("isTabooOrVulgar", { required: true
         id="sense-cultural-note"
         v-model="culturalNote"
         rows="2"
+        aria-label="Cultural note (optional)"
         class="field !h-auto min-h-20 py-3 w-full bg-white resize-none auto-grow-textarea"
         placeholder="Register, pragmatics, or cultural context..."
         :disabled="isSaving"

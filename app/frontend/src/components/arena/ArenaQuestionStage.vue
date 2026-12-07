@@ -134,12 +134,12 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div class="w-full h-1.5 bg-light overflow-hidden" role="progressbar" :aria-valuenow="remainingSeconds" :aria-valuemax="question.time_limit_secs">
-          <div
-            class="h-full bg-main transition-[width] duration-75 ease-linear"
-            :style="{ width: `${progressPercent}%` }"
-          />
-        </div>
+        <progress
+          class="w-full h-1.5 bg-light overflow-hidden block appearance-none [&::-webkit-progress-bar]:bg-light [&::-webkit-progress-value]:bg-main [&::-moz-progress-bar]:bg-main"
+          :value="progressPercent"
+          :max="100"
+          aria-label="Round time remaining"
+        />
       </div>
 
       <h2 class="text-xl sm:text-2xl font-bold text-main leading-snug">

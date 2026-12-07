@@ -281,15 +281,19 @@ function handleRemoveImage() {
       <div v-if="showNewConceptForm" class="border border-light bg-white p-3 flex flex-col gap-2">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input
+            id="sense-new-concept-key"
             v-model="newConceptKey"
             type="text"
+            aria-label="Concept key"
             class="field !h-10 text-sm w-full bg-white"
             placeholder="Concept key (e.g. street_market)"
             :disabled="isCreatingConcept"
           />
           <input
+            id="sense-new-concept-desc"
             v-model="newConceptDesc"
             type="text"
+            aria-label="Universal description"
             class="field !h-10 text-sm w-full bg-white"
             placeholder="Universal description"
             :disabled="isCreatingConcept"
@@ -309,8 +313,10 @@ function handleRemoveImage() {
 
       <div class="flex gap-2">
         <input
+          id="sense-concept-search"
           v-model="conceptSearch"
           type="text"
+          aria-label="Search concepts"
           class="field !h-10 text-sm w-full bg-white"
           placeholder="Search concepts..."
           @keyup.enter.prevent="loadConcepts(conceptSearch)"

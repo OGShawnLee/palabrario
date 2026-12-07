@@ -316,9 +316,8 @@ const stateFilterOptions: Array<{ value: ProposalStateFilter; label: string }> =
 
         <!-- Tab 1: Review Queue -->
         <section v-if="activeTab === 'queue'" class="flex flex-col gap-6">
-          <div
-            class="border-b border-light flex gap-5 overflow-x-auto"
-            role="group"
+          <fieldset
+            class="border-t-0 border-l-0 border-r-0 border-b border-light p-0 m-0 flex gap-5 overflow-x-auto"
             aria-label="Filter review queue by region"
           >
             <button
@@ -349,7 +348,7 @@ const stateFilterOptions: Array<{ value: ProposalStateFilter; label: string }> =
             >
               {{ region.name }}
             </button>
-          </div>
+          </fieldset>
 
           <div v-if="isLoadingQueue" class="grid grid-cols-1 gap-3">
             <div v-for="n in 3" :key="n" class="h-28 bg-light border border-light rounded-none" />
@@ -417,9 +416,8 @@ const stateFilterOptions: Array<{ value: ProposalStateFilter; label: string }> =
 
         <!-- Tab 2: My Proposals -->
         <section v-else-if="activeTab === 'proposals'" class="flex flex-col gap-6">
-          <div
-            class="border-b border-light flex gap-6 overflow-x-auto"
-            role="group"
+          <fieldset
+            class="border-t-0 border-l-0 border-r-0 border-b border-light p-0 m-0 flex gap-6 overflow-x-auto"
             aria-label="Filter your proposals by state"
           >
             <button
@@ -437,7 +435,7 @@ const stateFilterOptions: Array<{ value: ProposalStateFilter; label: string }> =
             >
               {{ option.label }}
             </button>
-          </div>
+          </fieldset>
 
           <div v-if="isLoadingProposals" class="grid grid-cols-1 gap-3">
             <div v-for="n in 3" :key="n" class="h-24 bg-light border border-light rounded-none" />

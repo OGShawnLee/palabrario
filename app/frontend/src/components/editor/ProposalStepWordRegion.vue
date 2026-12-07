@@ -97,6 +97,7 @@ async function searchExistingWords() {
               id="existing-word-search"
               v-model="wordQuery"
               type="text"
+              aria-label="Find existing word"
               placeholder="Search by Spanish lemma..."
               class="field flex-1 bg-white"
               @keydown.enter.prevent="searchExistingWords"
@@ -176,6 +177,7 @@ async function searchExistingWords() {
             v-model="lemma"
             type="text"
             required
+            aria-label="Lemma"
             placeholder="e.g. chamba"
             class="field w-full"
           />
@@ -185,6 +187,7 @@ async function searchExistingWords() {
           <select
             id="word-pos"
             v-model="partOfSpeech"
+            aria-label="Part of speech"
             class="field w-full bg-white"
           >
             <option v-for="pos in POS_OPTIONS" :key="pos.value" :value="pos.value">
@@ -197,6 +200,7 @@ async function searchExistingWords() {
           <select
             id="word-gender"
             v-model="gender"
+            aria-label="Grammatical gender"
             class="field w-full bg-white"
           >
             <option
@@ -231,6 +235,7 @@ async function searchExistingWords() {
             <select
               id="word-origin-region"
               v-model="originRegionCode"
+              aria-label="Endemic origin region (optional)"
               class="field w-full bg-white"
             >
               <option value="">General / unspecified</option>
@@ -245,6 +250,7 @@ async function searchExistingWords() {
               id="word-etymology"
               v-model="etymology"
               rows="2"
+              aria-label="Etymology (optional)"
               placeholder="Historical or indigenous linguistic root..."
               class="field !h-auto min-h-20 py-3 w-full resize-none bg-white auto-grow-textarea"
             />
@@ -255,6 +261,7 @@ async function searchExistingWords() {
               id="word-friendly-blurb"
               v-model="friendlyBlurb"
               rows="2"
+              aria-label="Editorial blurb (optional)"
               placeholder="Engaging narrative explaining the soul of the word..."
               class="field !h-auto min-h-20 py-3 w-full resize-none bg-white auto-grow-textarea"
             />

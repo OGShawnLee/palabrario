@@ -7,7 +7,7 @@ import { useAuth } from "@/composables/useAuth"
 import { REGIONS } from "@/data/regions"
 
 const USERNAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,49}$/
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
 const utf8Encoder = new TextEncoder()
 
 const router = useRouter()
@@ -103,19 +103,19 @@ async function onSubmit() {
             <template v-if="!showFullName" #action>
               <button type="button" class="bg-transparent text-xs font-bold text-main underline" @click="showFullName = true">+ Add full name</button>
             </template>
-            <input id="user_name" v-model="form.user_name" type="text" required minlength="3" autocomplete="username" class="field w-full" />
+            <input id="user_name" v-model="form.user_name" type="text" required minlength="3" autocomplete="username" aria-label="Username" class="field w-full" />
           </FormField>
           <FormField v-if="showFullName" field-id="name" label="Full name (optional)">
             <template #action>
               <button type="button" class="bg-transparent text-xs font-bold text-main underline" @click="removeFullName">Remove</button>
             </template>
-            <input id="name" v-model="form.name" type="text" autocomplete="name" class="field w-full" />
+            <input id="name" v-model="form.name" type="text" autocomplete="name" aria-label="Full name (optional)" class="field w-full" />
           </FormField>
           <FormField field-id="email" label="Email">
-            <input id="email" v-model="form.email" type="email" required autocomplete="email" class="field w-full" />
+            <input id="email" v-model="form.email" type="email" required autocomplete="email" aria-label="Email" class="field w-full" />
           </FormField>
           <FormField field-id="password" label="Password" hint="At least 8 characters">
-            <input id="password" v-model="form.password" type="password" required minlength="8" autocomplete="new-password" class="field w-full" />
+            <input id="password" v-model="form.password" type="password" required minlength="8" autocomplete="new-password" aria-label="Password" class="field w-full" />
           </FormField>
         </div>
         <button type="button" class="button-main w-full" :disabled="!isStep1Valid" @click="goToStep(2)">Continue to Region</button>

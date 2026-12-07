@@ -112,8 +112,11 @@ function goCollection(col: Collection) {
             <li
               v-for="(deck, i) in first.decks ?? []"
               :key="deck.id_deck"
+              tabindex="0"
               class="py-3 flex items-center justify-between group hover:bg-white px-2 cursor-pointer transition-colors"
               @click="router.push('/decks')"
+              @keydown.enter.prevent="router.push('/decks')"
+              @keydown.space.prevent="router.push('/decks')"
             >
               <span class="min-w-0">
                 <span class="text-xs font-bold text-dull mr-4 tabular-nums">{{ pad(i + 1) }}</span>
@@ -167,8 +170,11 @@ function goCollection(col: Collection) {
               <li
                 v-for="deck in second.decks ?? []"
                 :key="deck.id_deck"
+                tabindex="0"
                 class="py-3 flex items-start justify-between gap-4 cursor-pointer hover:bg-white px-2 transition-colors"
                 @click="router.push('/decks')"
+                @keydown.enter.prevent="router.push('/decks')"
+                @keydown.space.prevent="router.push('/decks')"
               >
                 <div class="min-w-0">
                   <p class="text-sm font-medium text-main">{{ deck.title }}</p>

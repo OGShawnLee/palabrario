@@ -170,22 +170,26 @@ async function handleSubmit() {
       <form v-else class="flex flex-col gap-5" novalidate @submit.prevent="handleSubmit">
         <div class="flex flex-col gap-2">
           <span class="text-sm font-bold text-main">Reason</span>
-          <div class="flex flex-col gap-2" role="radiogroup" aria-label="Report reason">
-            <button
+          <fieldset class="border-0 p-0 m-0 flex flex-col gap-2">
+            <legend class="sr-only">Report reason</legend>
+            <label
               v-for="option in REPORT_REASONS"
               :key="option.value"
-              type="button"
-              role="radio"
-              :aria-checked="reason === option.value"
               class="w-full text-left border px-4 py-3 flex flex-col gap-0.5 cursor-pointer"
               :class="
                 reason === option.value
                   ? 'border-main bg-main text-white'
                   : 'border-light bg-white text-main'
               "
-              :disabled="isSubmitting"
-              @click="reason = option.value"
             >
+              <input
+                v-model="reason"
+                type="radio"
+                name="report-reason"
+                :value="option.value"
+                :disabled="isSubmitting"
+                class="sr-only"
+              />
               <span class="text-sm font-bold">{{ option.label }}</span>
               <span
                 class="text-xs"
@@ -193,8 +197,8 @@ async function handleSubmit() {
               >
                 {{ option.description }}
               </span>
-            </button>
-          </div>
+            </label>
+          </fieldset>
         </div>
 
         <FormField
@@ -211,6 +215,7 @@ async function handleSubmit() {
             id="report-details"
             v-model="details"
             rows="3"
+            aria-label="Details"
             class="field !h-auto min-h-24 py-3 w-full bg-white text-main resize-none auto-grow-textarea"
             placeholder="Explain the inaccuracy, missing taboo label, or duplicate entry..."
             :disabled="isSubmitting"

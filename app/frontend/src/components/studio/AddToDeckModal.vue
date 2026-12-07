@@ -328,6 +328,7 @@ async function handleCreateAndAdd() {
             v-model="newDeckTitle"
             type="text"
             maxlength="150"
+            aria-label="Create New Private Deck"
             class="field w-full bg-white text-main"
             placeholder="e.g. Expresiones cotidianas"
             :disabled="isCreating"

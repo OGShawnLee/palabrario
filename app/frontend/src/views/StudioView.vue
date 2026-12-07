@@ -64,7 +64,7 @@ watch(
 )
 
 function isOwnedCollection(collection: Collection): boolean {
-  return Boolean(currentUser.value && collection.id_user === currentUser.value.id_user)
+  return currentUser.value?.id_user !== undefined && collection.id_user === currentUser.value.id_user
 }
 
 const ownedDecks = computed(() => decks.value.filter((deck) => !deck.is_saved_from_community))

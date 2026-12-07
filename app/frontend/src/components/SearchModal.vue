@@ -165,7 +165,7 @@ const selectableItems = computed<SelectableItem[]>(() => {
 const featuredEntry = computed<WordSearchResult | null>(() => {
   if (dictionaryResults.value.length === 0) return null
   const active = selectableItems.value[highlightedIndex.value]
-  if (active && active.type === "dictionary") {
+  if (active?.type === "dictionary") {
     return active.item as WordSearchResult
   }
   return dictionaryResults.value[0]
@@ -265,10 +265,15 @@ function onInputKeydown(e: KeyboardEvent) {
         <!-- Search Input Header -->
         <div class="h-16 px-4 md:px-6 border-b border-light flex items-center gap-3 shrink-0">
           <Search class="w-5 h-5 text-side shrink-0" />
+          <label for="search-modal-input" class="sr-only">
+            Search words, definitions, decks, and collections
+          </label>
           <input
+            id="search-modal-input"
             ref="inputRef"
             v-model="query"
             type="text"
+            aria-label="Search words, definitions, decks, and collections"
             placeholder="Search words, definitions, decks, collections..."
             class="flex-1 bg-transparent text-base md:text-lg text-main placeholder-dull outline-none border-none p-0 font-medium"
             @keydown="onInputKeydown"
@@ -417,12 +422,15 @@ function onInputKeydown(e: KeyboardEvent) {
                   <div
                     v-for="item in dictionaryResults"
                     :key="`word-${item.id_word}`"
+                    tabindex="0"
                     :class="[
                       'px-3.5 py-2.5 rounded-none cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-1 transition-colors',
                       isItemSelected(`word-${item.id_word}`) ? 'bg-ground' : '',
                     ]"
                     @click="selectDictionaryResult(item)"
                     @mouseenter="highlightItem(`word-${item.id_word}`)"
+                    @focus="highlightItem(`word-${item.id_word}`)"
+                    @keydown.enter.prevent="selectDictionaryResult(item)"
                   >
                     <div class="flex flex-col">
                       <span class="text-sm font-bold text-main">{{ item.lemma }}</span>
@@ -452,9 +460,12 @@ function onInputKeydown(e: KeyboardEvent) {
                   <div
                     v-for="col in collectionResults"
                     :key="`col-${col.id_collection}`"
+                    tabindex="0"
                     :class="['deck-item', isItemSelected(`col-${col.id_collection}`) ? 'deck-item--selected' : 'deck-item--unselected']"
                     @click="selectCollectionResult(col)"
                     @mouseenter="highlightItem(`col-${col.id_collection}`)"
+                    @focus="highlightItem(`col-${col.id_collection}`)"
+                    @keydown.enter.prevent="selectCollectionResult(col)"
                   >
                     <div class="text-sm font-bold text-main">{{ col.title }}</div>
                     <p
@@ -488,9 +499,12 @@ function onInputKeydown(e: KeyboardEvent) {
                   <div
                     v-for="deck in deckResults"
                     :key="`deck-${deck.id_deck}`"
+                    tabindex="0"
                     :class="['deck-item', isItemSelected(`deck-${deck.id_deck}`) ? 'deck-item--selected' : 'deck-item--unselected']"
                     @click="selectDeckResult(deck)"
                     @mouseenter="highlightItem(`deck-${deck.id_deck}`)"
+                    @focus="highlightItem(`deck-${deck.id_deck}`)"
+                    @keydown.enter.prevent="selectDeckResult(deck)"
                   >
                     <div class="text-sm font-bold text-main">{{ deck.title }}</div>
                     <div class="text-xs text-dull mt-1">

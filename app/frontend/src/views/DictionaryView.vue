@@ -33,9 +33,8 @@ onMounted(async () => {
 
       <button
         type="button"
-        role="combobox"
+        aria-haspopup="dialog"
         aria-label="Search words or vocabulary"
-        :aria-expanded="isOpen"
         class="w-full max-w-3xl mx-auto h-14 sm:h-16 bg-white border border-light flex items-center px-4 sm:px-6 cursor-pointer focus:outline-none focus:border-main text-left"
         @click="open"
         @keydown.enter.prevent="open"

@@ -195,6 +195,28 @@ watch(
   { immediate: true },
 )
 
+function validateSenseDetails(region: string, shortDef: string, fullDef: string): string | null {
+  if (!region) return "Region is required."
+  if (!shortDef) return "Short definition is required."
+  if (shortDef.length > 255) return "Short definition must be 255 characters or fewer."
+  if (!fullDef) return "Full definition is required."
+  return null
+}
+
+async function runSaveSense(action: () => Promise<unknown>, fallbackMessage: string) {
+  operation.value = "saving"
+  submitError.value = null
+  try {
+    await action()
+    emit("saved")
+    open.value = false
+  } catch (err) {
+    submitError.value = err instanceof Error && err.message ? err.message : fallbackMessage
+  } finally {
+    operation.value = "idle"
+  }
+}
+
 async function handleSubmit(submitForReview = true) {
   if (isBusy.value) return
 
@@ -202,16 +224,7 @@ async function handleSubmit(submitForReview = true) {
   const trimmedShort = shortDefinition.value.trim()
   const trimmedDef = definition.value.trim()
 
-  const detailValidationError = !trimmedRegion
-    ? "Region is required."
-    : !trimmedShort
-      ? "Short definition is required."
-      : trimmedShort.length > 255
-        ? "Short definition must be 255 characters or fewer."
-        : !trimmedDef
-          ? "Full definition is required."
-          : null
-
+  const detailValidationError = validateSenseDetails(trimmedRegion, trimmedShort, trimmedDef)
   if (detailValidationError) {
     activeTab.value = "details"
     submitError.value = detailValidationError
@@ -238,45 +251,29 @@ async function handleSubmit(submitForReview = true) {
       return
     }
 
-    operation.value = "saving"
-    submitError.value = null
-    try {
-      const payload: CreateSenseRequest = {
-        ...basePayload,
-        concept_ids:
-          selectedConceptIds.value.length > 0 ? [...selectedConceptIds.value] : undefined,
-        submit_for_review: submitForReview,
-        examples:
-          trimmedExample.length >= 5
-            ? [{ sentence: trimmedExample, source: initialExampleSource.value.trim() || null }]
-            : undefined,
-      }
-      await api.dictionary.createSense(props.wordId, payload)
-      emit("saved")
-      open.value = false
-    } catch (err) {
-      submitError.value =
-        err instanceof Error && err.message ? err.message : "Unable to create sense."
-    } finally {
-      operation.value = "idle"
+    const payload: CreateSenseRequest = {
+      ...basePayload,
+      concept_ids:
+        selectedConceptIds.value.length > 0 ? [...selectedConceptIds.value] : undefined,
+      submit_for_review: submitForReview,
+      examples:
+        trimmedExample.length >= 5
+          ? [{ sentence: trimmedExample, source: initialExampleSource.value.trim() || null }]
+          : undefined,
     }
+    await runSaveSense(
+      () => api.dictionary.createSense(props.wordId, payload),
+      "Unable to create sense.",
+    )
     return
   }
 
   const current = effectiveSense.value
   if (!current) return
-  operation.value = "saving"
-  submitError.value = null
-  try {
-    await api.dictionary.updateSense(current.id_sense, basePayload)
-    emit("saved")
-    open.value = false
-  } catch (err) {
-    submitError.value =
-      err instanceof Error && err.message ? err.message : "Unable to update sense."
-  } finally {
-    operation.value = "idle"
-  }
+  await runSaveSense(
+    () => api.dictionary.updateSense(current.id_sense, basePayload),
+    "Unable to update sense.",
+  )
 }
 
 async function handleConfirmDeleteSense() {

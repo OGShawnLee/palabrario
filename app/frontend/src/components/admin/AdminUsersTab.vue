@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue"
+import { onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { api } from "@/api"
 import { REGIONS } from "@/data/regions"
 import { AccountRole, type UserProfile } from "@bindings/palabrario/pkg/models/index.js"
@@ -84,13 +84,17 @@ async function loadUsers() {
 }
 
 watch(roleFilter, () => {
+  onMounted(() => {
   void loadUsers()
+})
 })
 
 watch(searchQuery, () => {
   if (searchTimeout) clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
-    void loadUsers()
+    onMounted(() => {
+  void loadUsers()
+})
   }, 200)
 })
 
@@ -98,7 +102,9 @@ onBeforeUnmount(() => {
   if (searchTimeout) clearTimeout(searchTimeout)
 })
 
-void loadUsers()
+onMounted(() => {
+  void loadUsers()
+})
 
 async function handleRoleChange(user: UserProfile, event: Event) {
   const select = event.target as HTMLSelectElement
@@ -193,9 +199,8 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
         placeholder="Search by name, username, or email..."
       />
 
-      <div
-        class="border-b border-light flex flex-wrap gap-6"
-        role="group"
+      <fieldset
+        class="border-t-0 border-l-0 border-r-0 border-b border-light p-0 m-0 flex flex-wrap gap-6"
         aria-label="Filter users by role"
       >
         <button
@@ -213,7 +218,7 @@ async function handleStatusChange(user: UserProfile, isActive: boolean) {
         >
           {{ option.label }}
         </button>
-      </div>
+      </fieldset>
     </div>
 
     <div v-if="isLoading" class="grid grid-cols-1 gap-3">

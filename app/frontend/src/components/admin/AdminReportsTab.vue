@@ -138,7 +138,7 @@ async function submitResolution() {
     const trimmedNotes = resolutionNotes.value.trim()
     await api.curation.resolveReport(activeReport.value.id_report, {
       status: resolutionStatus.value,
-      resolution_notes: trimmedNotes ? trimmedNotes : null,
+      resolution_notes: trimmedNotes || null,
     })
     isResolveOpen.value = false
     noticeMessage.value = `Report resolved as ${formatStatus(resolutionStatus.value).toLowerCase()}.`
@@ -170,9 +170,8 @@ async function submitResolution() {
       </button>
     </div>
 
-    <div
-      class="border-b border-light flex flex-wrap gap-6"
-      role="group"
+    <fieldset
+      class="border-t-0 border-l-0 border-r-0 border-b border-light p-0 m-0 flex flex-wrap gap-6"
       aria-label="Filter content reports by status"
     >
       <button
@@ -190,7 +189,7 @@ async function submitResolution() {
       >
         {{ option.label }}
       </button>
-    </div>
+    </fieldset>
 
     <div v-if="isLoading" class="grid grid-cols-1 gap-4">
       <div v-for="n in 3" :key="n" class="h-36 bg-light border border-light rounded-none" />
@@ -292,7 +291,7 @@ async function submitResolution() {
         </div>
 
         <div class="flex flex-col gap-2">
-          <label class="section-label !mb-0">Moderation outcome</label>
+          <span class="section-label !mb-0">Moderation outcome</span>
           <div class="flex flex-wrap gap-2">
             <button
               v-for="option in resolutionOptions"
