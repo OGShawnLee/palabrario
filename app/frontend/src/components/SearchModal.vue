@@ -256,7 +256,7 @@ function onInputKeydown(e: KeyboardEvent) {
     <DialogPortal>
       <DialogOverlay class="dialog-overlay" />
       <DialogContent
-        class="fixed inset-0 z-50 flex flex-col bg-white md:bottom-auto md:right-auto md:left-1/2 md:top-[15%] md:-translate-x-1/2 md:w-full md:max-w-4xl md:max-h-[80vh] md:border md:border-light md:rounded-none md:shadow-2xl outline-none overflow-hidden"
+        class="fixed inset-0 z-50 flex flex-col bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0 md:bottom-auto md:right-auto md:left-1/2 md:top-[15%] md:-translate-x-1/2 md:w-full md:max-w-4xl md:max-h-[80vh] md:border md:border-light md:rounded-none md:shadow-2xl outline-none overflow-hidden"
         @open-auto-focus="onOpenAutoFocus"
       >
         <DialogTitle class="sr-only">Global Dictionary Search</DialogTitle>

@@ -40,24 +40,28 @@ const sizeClass = computed(() => SIZE_CLASSES[props.size as DialogSize] ?? props
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <AppDialogOverlay />
-      <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-none border border-light bg-white shadow-2xl"
-        :class="sizeClass"
+      <div
+        class="pointer-events-none fixed inset-0 z-50 flex h-dvh items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        <div class="header">
-          <DialogTitle class="font-bold text-main text-base sm:text-lg">{{ title }}</DialogTitle>
-          <DialogClose
-            class="button-icon flex items-center justify-center cursor-pointer"
-            aria-label="Close"
-          >
-            <X class="size-5" />
-          </DialogClose>
-        </div>
-        <DialogDescription v-if="description" class="sr-only">{{ description }}</DialogDescription>
-        <div class="p-4 overflow-y-auto max-h-[85vh]">
-          <slot />
-        </div>
-      </DialogContent>
+        <DialogContent
+          class="pointer-events-auto flex max-h-full w-full flex-col rounded-none border border-light bg-white shadow-2xl"
+          :class="sizeClass"
+        >
+          <div class="header shrink-0">
+            <DialogTitle class="font-bold text-main text-base sm:text-lg">{{ title }}</DialogTitle>
+            <DialogClose
+              class="button-icon flex items-center justify-center cursor-pointer"
+              aria-label="Close"
+            >
+              <X class="size-5" />
+            </DialogClose>
+          </div>
+          <DialogDescription v-if="description" class="sr-only">{{ description }}</DialogDescription>
+          <div class="min-h-0 overflow-y-auto p-4 md:max-h-[85vh]">
+            <slot />
+          </div>
+        </DialogContent>
+      </div>
     </DialogPortal>
   </DialogRoot>
 </template>

@@ -34,7 +34,10 @@ function signOut() {
       </button>
     </DialogTrigger>
     <DialogPortal>
-      <DialogContent aria-describedby="undefined" class="fixed inset-x-0 top-10 bottom-0 z-50 w-screen bg-white flex flex-col md:hidden">
+      <DialogContent
+        aria-describedby="undefined"
+        class="fixed inset-x-0 top-[max(2.5rem,env(safe-area-inset-top))] bottom-0 z-50 w-screen bg-white flex flex-col pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
         <DialogTitle class="sr-only">Menu</DialogTitle>
         <div class="h-20 w-full border-b border-solid border-light px-4 flex items-center justify-between shrink-0">
           <RouterLink to="/" class="text-2xl font-black tracking-tight text-main" @click="open = false">Palabrario</RouterLink>

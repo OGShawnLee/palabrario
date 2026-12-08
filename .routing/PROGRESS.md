@@ -13,10 +13,12 @@ Live tracker for Palabrario. Ground rules live in [CONTEXT.md](CONTEXT.md); visu
 - [x] [`.tickets/040-build-studio-mastery-ledger/`](../.tickets/040-build-studio-mastery-ledger/task.md) (`superseded by 089–093`): Implemented `/studio/mastery` stage table, auditable XP ledger, and clickable repeatable milestone achievements (`AchievementDetailDialog`).
 
 ## Active Next Steps
-- [x] Commit Ticket `094` on `main` (`42dd5ad`) and push `main` (`081`–`094`) to `origin`.
-- [ ] Authorize commit & push of `.dockerignore` fix + synced `.routing/` + `.sonarcloud.properties` + SonarCloud remediation Tickets `095`–`099` (`0` regressions: `go test -race`, `wails3 task check`, `73/73` `bun test`, `19/19` E2E PASS).
-- [ ] In SonarCloud, mark `terraform:S6329` (`infra/terraform/main.tf:80`, intentional single-VM Caddy public IP) as *Accepted* so Quality Gate turns **PASSED (`A / A / A / < 3%`)**.
-- [ ] Run `Deploy to Azure VM` (`core-service` auto-applies `002` & `003` via embedded `goose`), hydrate demo data via `sql/seed_demo.sql` on both Azure VM and Vagrant VM, delete `BOOTSTRAP_ADMIN_PASSWORD` from GitHub `production` Secrets if still set, and tag `v1.0.0` for `.exe` + `.apk` GitHub Releases.
+- [x] Commit & push Tickets `094`–`099`, `101`–`102`, Go `1.26` alignment, `.routing/` sync, `README.md` production refresh, and `Taskfile.yml` Vagrant shortcuts (`main` at `119eb6a`, synced with `origin/main`).
+- [x] SonarCloud Quality Gate **PASSED (`A / A / A`, `0` Bugs, `0` Vulnerabilities, `0` Security Hotspots, `2.5%` duplication)** — `terraform:S6329` (`infra/terraform/main.tf:80`) and `go:S107` (`app/app.go:489`, `ModelBindingsBridge`) are the only intentional accepted items.
+- [ ] Authorize commit & push of pending `README.md` (English Mermaid diagrams) + updated `.routing/CONTEXT.md` and `.routing/PROGRESS.md`.
+- [ ] Export the 11 Mermaid diagrams from untracked `DIAGRAMAS-FINAL.md`, capture SonarCloud (`Figura 11`) & green GitHub Actions CI (`Figura 12`), and assemble untracked `DOCUMENTACION-FINAL.md` into Word / Google Docs → PDF.
+- [ ] Trigger `Deploy to Azure VM`, hydrate demo data via untracked `sql/seed_demo.sql` (`PGCLIENTENCODING=UTF8`) on Azure VM and Vagrant VM (`task demo:seed`), delete `BOOTSTRAP_ADMIN_PASSWORD` from GitHub `production` Secrets if still set, and tag `v1.0.0` for `.exe`, `.apk`, and unsigned `.ipa` GitHub Releases.
+- [ ] **Handoff note (keep untracked locally):** Never stage or commit `DOCUMENTACION-FINAL.md`, `DIAGRAMAS-FINAL.md`, `GUIDE.md`, `PRESENTATION-OUTLINE.md`, `AUDIT.md`, `DOC.md`, `Rúbricas-EvalFinalProyecto.xlsx`, `MOCK-ENTRY.md`, `sql/seed_demo.sql`, or draft `.tickets/100-android-runtime-server-url/`.
 
 ## Completed Milestones (99 of 102 Tickets — 2 Superseded, 1 Draft)
 

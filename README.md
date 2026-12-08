@@ -6,6 +6,77 @@ Palabrario is a distributed Pan-Hispanic Spanish dialectal dictionary, personal 
 
 Palabrario is organized as a Go 1.26 monorepo (`go.work`) backed by PostgreSQL 17, fronted by a single-origin Caddy 2 reverse proxy, and paired with a cross-platform Vue 3 + TypeScript client.
 
+```mermaid
+flowchart TB
+    subgraph Clients["Client Layer"]
+        subgraph Desktop["Desktop Client (Wails v3)"]
+            VueDesk["Vue 3 + UnoCSS<br/>WailsAdapter"]
+            BFF["Go 1.26 BFF<br/>app/*.go + single-flight 401"]
+            SessionFile["Local session.json (0600)"]
+            VueDesk <-->|"Wails IPC"| BFF
+            BFF <--> SessionFile
+        end
+
+        subgraph Rich["Web / PWA / Mobile (Capacitor)"]
+            VueWeb["Vue 3 + UnoCSS<br/>HTTPAdapter + pure state machines"]
+            WebStore["Capacitor Preferences / localStorage"]
+            VueWeb <--> WebStore
+        end
+    end
+
+    subgraph Edge["Single-Origin Gateway"]
+        Caddy["Caddy 2 Alpine<br/>Automatic TLS + Static SPA + Reverse Proxy"]
+    end
+
+    subgraph Services["Distributed Go 1.26 Services"]
+        subgraph Core["core-service :8000"]
+            ChiCore["Chi v5 Router + Option-B Auth + RBAC"]
+            SOAServices["7 SOA Modules<br/>Identity, Governance, Dictionary, Curation,<br/>Studio, Mastery/Rounds, ArenaCatalog"]
+            Goose["Embedded goose v3 migrations"]
+            SQLC["Typed sqlc queries + pgxpool"]
+            ChiCore --> SOAServices --> SQLC
+        end
+
+        subgraph Realtime["realtime-service :8001"]
+            ChiRT["Chi v5 Router + Gorilla WebSocket"]
+            ArenaHub["In-Memory ArenaHub<br/>Mutexes, RN10 timers, 10s reconnect"]
+            ChiRT --> ArenaHub
+        end
+
+        subgraph Image["image-service :8002"]
+            ChiImg["Chi v5 Router + JWT"]
+            ImgPipe["Magic bytes + NSFW filter + EXIF strip + WebP"]
+            ChiImg --> ImgPipe
+        end
+
+        Pkg["Shared pkg/<br/>models, auth (JWT/S2S), response"]
+    end
+
+    subgraph Persistence["Data & Storage Layer"]
+        PG[("PostgreSQL 17<br/>31 3NF tables, GIN FTS, pg_trgm, triggers")]
+        Uploads[("image_uploads Volume<br/>Static WebP assets")]
+    end
+
+    BFF <-->|"HTTPS REST & WSS"| Caddy
+    VueWeb <-->|"HTTPS REST & WSS"| Caddy
+
+    Caddy -->|"/api/*"| ChiCore
+    Caddy -->|"/ws/*"| ChiRT
+    Caddy -->|"/api/v1/images/* & /uploads/*"| ChiImg
+
+    ArenaHub <-->|"HTTP + S2S sub-key JWT"| ChiCore
+    SOAServices -.->|"Orphan cleanup"| ChiImg
+
+    SQLC <-->|"TCP pgxpool"| PG
+    Goose -->|"Idempotent startup DDL"| PG
+    ImgPipe <--> Uploads
+
+    Core -.-> Pkg
+    Realtime -.-> Pkg
+    Image -.-> Pkg
+    BFF -.-> Pkg
+```
+
 - **Edge Gateway (`Caddyfile`):**
   - `caddy` (`:8080` local, `:80/:443` Azure with automatic Let's Encrypt TLS): routes `/api/*` to `core-service`, `/ws/*` to `realtime-service`, `/api/v1/images/*` and `/uploads/*` to `image-service`, and serves the static Vue 3 SPA (`app/frontend/dist`) on `/*`.
 - **Backend Services (Go 1.26, Chi v5, `sqlc`, `pgxpool/v5`):**
@@ -27,6 +98,87 @@ Palabrario is organized as a Go 1.26 monorepo (`go.work`) backed by PostgreSQL 1
 2. **Tripartite Quorum and Governance:** Private editorial drafts (`DRAFT`) submitted to peer review (`PROPOSED`) require 3 independent `APPROVE` votes to auto-publish (`RN06`), with self-approval blocked by a database trigger (`RN07`). Includes editor accreditation requests, invitation tickets, and content moderation reports.
 3. **Personal Studio, Adaptive Study Rounds, and Mastery:** Manage decks and collections (`/studio`, `/decks`, `/collections`), play adaptive polycentric study rounds with accent-tolerant grading and practice-safe SM-2 (`/studio/study`), and track mastery stages, an immutable XP ledger, and 12 repeatable milestone achievements (`/studio/mastery`).
 4. **Multiplayer Arena:** PIN-based live WebSocket rooms (`/arena`, `/arena/room/:roomCode`), speed-weighted scoring (`RN10`), graceful visual fallback (`RN13`), automatic host succession, and persisted round-by-round replay history (`/arena/history`).
+
+<details>
+<summary><strong>Sequence Diagram: Tripartite Editorial Quorum (RN06 / RN07)</strong></summary>
+
+```mermaid
+sequenceDiagram
+    actor Author as Author Editor
+    actor Reviewers as Reviewing Editors (1, 2, 3)
+    participant Core as core-service
+    participant DB as PostgreSQL 17 + Triggers
+
+    Author->>Core: POST /api/v1/words (initial draft)
+    Core->>DB: Insert lemma and sense in DRAFT state
+    DB-->>Author: 201 Created (visible only to author)
+
+    Author->>Core: POST /api/v1/curation/senses/{id}/submit
+    Core->>DB: Transition DRAFT -> PROPOSED
+    DB-->>Author: 200 OK (frozen and visible in review queue)
+
+    Note over Reviewers,DB: Three independent editors evaluate the proposal
+    Reviewers->>Core: POST /api/v1/curation/senses/{id}/vote (APPROVE)
+    Core->>DB: INSERT into sense_approvals
+    DB->>DB: Trigger trg_prevent_self_approval enforces RN07
+    DB->>DB: Trigger trg_auto_approve_sense counts unique APPROVE votes
+    alt Fewer than 3 APPROVE votes
+        DB-->>Core: Remains PROPOSED
+        Core-->>Reviewers: 200 OK with updated vote tally
+    else Reaches 3 independent APPROVE votes
+        DB->>DB: Atomically promotes sense to APPROVED
+        DB-->>Core: Sense published and indexed for FTS
+        Core-->>Reviewers: 200 OK with APPROVED state
+    end
+```
+
+</details>
+
+<details>
+<summary><strong>Sequence Diagram: Multiplayer Arena &amp; S2S Consolidation (RN10 / RN13)</strong></summary>
+
+```mermaid
+sequenceDiagram
+    actor Host as Host Player
+    actor Guest as Guest Player
+    participant Core as core-service
+    participant RT as realtime-service
+    participant DB as PostgreSQL 17
+
+    Host->>Core: POST /api/v1/arena/prepare (deck >= 8 senses)
+    Core->>DB: Verify RN13 and persist WAITING match + match_rounds
+    Core-->>Host: 201 Created with 6-char room PIN
+
+    Host->>RT: WSS /ws/arena/{PIN} + Bearer JWT
+    RT->>Core: GET /api/v1/arena/{PIN}/package (S2S sub-key JWT)
+    Core->>DB: Read rounds, options, and correct answers
+    Core-->>RT: Complete match package
+    RT-->>Host: ROOM_STATE (Host role)
+
+    Guest->>RT: WSS /ws/arena/{PIN} + Bearer JWT
+    RT-->>Host: Updated ROOM_STATE (max 8 players)
+    RT-->>Guest: Updated ROOM_STATE
+
+    Host->>RT: START_MATCH
+    RT-->>Host: COUNTDOWN & QUESTION (answer withheld)
+    RT-->>Guest: COUNTDOWN & QUESTION (same monotonic clock)
+
+    Host->>RT: SUBMIT_ANSWER (t1 ms)
+    Guest->>RT: SUBMIT_ANSWER (t2 ms)
+    RT->>RT: Compute 500..1000 speed-weighted score (RN10)
+    RT-->>Host: ROUND_RESULT & leaderboard
+    RT-->>Guest: ROUND_RESULT & leaderboard
+
+    Note over RT,DB: After the final round concludes
+    RT-->>Host: Final PODIUM (tie-broken by total_time_spent_ms)
+    RT-->>Guest: Final PODIUM
+    RT->>Core: POST /api/v1/arena/consolidate (S2S sub-key JWT)
+    Core->>DB: ACID transaction: matches, match_participants, quiz_attempts, xp_transactions, user_mastery, achievements
+    DB-->>Core: Commit OK
+    Core-->>RT: 200 OK consolidated
+```
+
+</details>
 
 ## Development Quick Start
 
@@ -124,6 +276,31 @@ task test:e2e:live            # against live Docker Compose stack (:8080)
 ## Cloud Deployment and Releases
 
 Production runs on an Azure Ubuntu 24.04 VM provisioned declaratively via Terraform ([`infra/terraform/`](infra/terraform/)) and deployed automatically by GitHub Actions:
+
+```mermaid
+flowchart LR
+    Dev["Push or Pull Request to main"] --> CI["CI Workflow (ci.yml)"]
+
+    subgraph CIGates["Automated Quality Gates (198 Tests)"]
+        JobBE["backend<br/>Postgres 17 + go vet<br/>go test -race (83 tests)"]
+        JobFE["frontend-and-bff<br/>bun test (73) + vue-tsc<br/>vite build + BFF go test -race (23)"]
+        JobE2E["fullstack-e2e<br/>docker compose up + seed_dev.sql<br/>smoke.sh + 19 chromedp E2E tests"]
+    end
+
+    CI --> JobBE
+    CI --> JobFE
+    CI --> JobE2E
+
+    Tag["v* Tag or Manual Dispatch"] --> Deploy["deploy.yml<br/>production environment"]
+    Tag --> DeskRel["desktop-release.yml"]
+    Tag --> MobRel["mobile-release.yml"]
+    Tag --> IOSRel["ios-release.yml"]
+
+    Deploy --> AzureOut["Azure VM /opt/palabrario<br/>rsync + .env 0600 + Docker Compose<br/>goose migrations + HTTPS smoke.sh"]
+    DeskRel --> ExeOut["GitHub Release<br/>Palabrario-windows-amd64.exe"]
+    MobRel --> ApkOut["GitHub Release<br/>Palabrario.apk"]
+    IOSRel --> IpaOut["GitHub Release<br/>Palabrario.ipa (unsigned)"]
+```
 
 - **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs `backend` (Postgres 17 + `go vet` + Go `-race`), `frontend-and-bff` (73 Bun tests + `vue-tsc` + `vite build` + BFF Go `-race`), and `fullstack-e2e` (live Docker Compose + `smoke.sh` + 19 `chromedp` E2E tests) on every push/PR to `main`.
 - **Production Deploy ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)):** Builds `app/frontend/dist`, syncs `/opt/palabrario` over SSH, writes `0600` `.env` from GitHub `production` Secrets/Variables, rebuilds containers + Caddy, runs embedded `goose` migrations automatically, and verifies HTTPS health with `scripts/smoke.sh`.
